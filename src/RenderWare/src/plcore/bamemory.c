@@ -1,4 +1,9 @@
 #include "bamemory.h"
+#ifdef GTASA_LIBRW_SCENE
+#include "host_objects.h"
+#include "pools.h"
+static RwBool readerPools;
+#endif
 #include <stdint.h>
 
 #include <stdlib.h>
@@ -41,6 +46,10 @@ static void _RwFreeListFree(RwFreeList *freeList)
     RwLLLink *link;
     RwLLLink *lastLink;
 
+#ifdef GTASA_LIBRW_SCENE
+    if (readerPools)
+        LibrwPoolDispose(freeList);
+#endif
     lastLink = rwLinkListGetTerminator(&freeList->blockList);
     link = rwLinkListGetFirstLLLink(&freeList->blockList);
 
@@ -97,6 +106,19 @@ static RwFreeList *FreeListCreate(RwUInt32 entrySize, RwUInt32 entriesPerBlock, 
         freeList->flags = rwFREELISTFLAG_STATIC | rwFREELISTFLAG_FREEBLOCKS;
     }
 
+#ifdef GTASA_LIBRW_SCENE
+    if (readerPools)
+    {
+        if (!LibrwPoolInit(freeList, entrySize, entriesPerBlock, alignment, blocks, hint))
+        {
+            if (!(freeList->flags & rwFREELISTFLAG_STATIC))
+                RwFreeListFree(_masterFreeListPtr, freeList);
+            return NULL;
+        }
+        rwLinkListAddLLLink(&_freeListList, &freeList->link);
+        return freeList;
+    }
+#endif
     alignedBlockSize = (entrySize + alignment - 1) & ~(alignment - 1);
     heapSize = (entriesPerBlock + 7) >> 3;
 
@@ -164,6 +186,10 @@ void *_rwFreeListAllocReal(RwFreeList *freeList, RwUInt32 hint)
     RwLLLink *link;
     RwUInt32 checkEntries;
 
+#ifdef GTASA_LIBRW_SCENE
+    if (readerPools)
+        return LibrwPoolAlloc(freeList, hint);
+#endif
     heapEntries = freeList->heapSize;
     link = rwLinkListGetFirstLLLink(&freeList->blockList);
 
@@ -250,6 +276,10 @@ RwFreeList *_rwFreeListFreeReal(RwFreeList *freeList, void *entry)
     RwUInt8 *dataBlock;
     RwLLLink *link, *lastLink;
 
+#ifdef GTASA_LIBRW_SCENE
+    if (readerPools)
+        return LibrwPoolRelease(freeList, entry);
+#endif
     link = rwLinkListGetFirstLLLink(&freeList->blockList);
     heapEntries = freeList->heapSize;
     lastLink = rwLinkListGetTerminator(&freeList->blockList);
@@ -293,6 +323,10 @@ RwInt32 RwFreeListPurge(RwFreeList *freeList)
     RwLLLink *link, *lastLink, *nextLink;
     RwInt32 blocksFreed = 0;
 
+#ifdef GTASA_LIBRW_SCENE
+    if (readerPools)
+        return LibrwPoolPurge(freeList);
+#endif
     heapEntries = freeList->heapSize;
     link = rwLinkListGetFirstLLLink(&freeList->blockList);
     lastLink = rwLinkListGetTerminator(&freeList->blockList);
@@ -329,6 +363,10 @@ RwFreeList *RwFreeListForAllUsed(RwFreeList *freeList, RwFreeListCallBack fpCall
     RwUInt32 heapEntries;
     RwLLLink *link, *nextLink;
 
+#ifdef GTASA_LIBRW_SCENE
+    if (readerPools)
+        return LibrwPoolVisit(freeList, fpCallBack, pData);
+#endif
     heapEntries = freeList->heapSize;
     link = rwLinkListGetFirstLLLink(&freeList->blockList);
 
@@ -403,6 +441,11 @@ RwInt32 RwFreeListPurgeAllFreeLists(void)
 
 static RwBool _rwFreeListModuleOpen(void)
 {
+#ifdef GTASA_LIBRW_SCENE
+    readerPools = FreeListsEnabled && PortLibrwObjectsEnabled();
+    if (readerPools && !LibrwPoolsStart())
+        return FALSE;
+#endif
     rwLinkListInitialize(&_freeListList);
     _freeListModuleOpen = TRUE;
 
@@ -430,6 +473,11 @@ static void _rwFreeListModuleClose(void)
     RwFreeListDestroy(_masterFreeListPtr);
     _masterFreeListPtr = NULL;
     _freeListModuleOpen = FALSE;
+#ifdef GTASA_LIBRW_SCENE
+    if (readerPools)
+        LibrwPoolsStop();
+    readerPools = FALSE;
+#endif
 }
 
 static void *HMalloc(size_t size, RwUInt32 hint)

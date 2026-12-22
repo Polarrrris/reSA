@@ -912,8 +912,16 @@ void PortWindowShow()
         SDL_ShowWindow(window);
 }
 
+#if defined(GTASA_PORT_VULKAN)
+void PortVulkanReleaseWindow();
+#endif
+
 void PortWindowDestroy()
 {
+#if defined(GTASA_PORT_VULKAN)
+    // The presentation engine must release the native window before SDL closes the display.
+    PortVulkanReleaseWindow();
+#endif
     if (context)
         SDL_GL_DeleteContext(context);
     context = NULL;

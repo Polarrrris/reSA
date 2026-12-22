@@ -3,6 +3,7 @@
 /* The file's RCS id, which the exe holds with these bytes */
 static const char rcsid[] = "@@(#)$Id: //RenderWare/RW36Active/rwsdk/src/baimras.c#1 $";
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwImage *RwImageSetFromRaster(RwImage *image, RwRaster *raster)
 {
     if (RWSRCGLOBAL(stdFunc[rwSTANDARDIMAGEGETRASTER])(image, raster, 0))
@@ -52,6 +53,8 @@ RwImage *RwImageFindRasterFormat(RwImage *ipImage, RwInt32 nRasterType, RwInt32 
 
     return ipImage;
 }
+
+#endif
 
 RwRGBA *RwRGBAGetRasterPixel(RwRGBA *rgbOut, RwRaster *raster, RwInt32 x, RwInt32 y)
 {

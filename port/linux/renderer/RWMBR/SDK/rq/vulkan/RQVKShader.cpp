@@ -11,7 +11,40 @@
 #include <string>
 
 #include "RQVK.h"
+#ifdef GTASA_WITH_RWVK
+#include "borrowed.h"
+#include "translate.h"
+#include "stream.h"
+#endif
 #include "../../../../glue/renderer_glue.h"
+
+#ifdef GTASA_WITH_RWVK
+static RwvkWorld *graphics;
+RwvkWorld *PortLibrwWorld()
+{
+    if (!graphics)
+        graphics = rwvkWorldOpen(vk::physicalDevice, vk::device);
+    return graphics;
+}
+
+void PortLibrwWorldClose()
+{
+    if (!graphics)
+        return;
+    RwvkWorldStats stats = {};
+    rwvkWorldClose(graphics, &stats);
+    graphics = nullptr;
+    if (getenv("GTASA_PORT_TRACE"))
+        fprintf(stderr, "rwvk: world released modules=%u programs=%u pipelines=%u duplicates=%u draws=%llu "
+                        "indexed=%llu quads=%llu descriptors=%llu hits=%llu "
+                        "vertices=%llu indices=%llu staged=%llu bytes=%llu\n",
+                stats.modules, stats.programs, stats.pipelines, stats.duplicates,
+                (unsigned long long)stats.draws, (unsigned long long)stats.indexed, (unsigned long long)stats.quads,
+                (unsigned long long)stats.descriptors, (unsigned long long)stats.hits,
+                (unsigned long long)stats.vertexBuffers, (unsigned long long)stats.indexBuffers,
+                (unsigned long long)stats.staged, (unsigned long long)stats.uploadBytes);
+}
+#endif
 
 VKShader *VKShader::activeShader;
 float VKShader::colorAttribute[4] = {1.0f, 1.0f, 1.0f, 1.0f};
@@ -73,22 +106,52 @@ VKShader::~VKShader()
 bool VKShader::Build(const char *pCode, const char *vCode)
 {
     VKGLSL glsl;
+#ifdef GTASA_WITH_RWVK
+    if (LibrwGraphicsRequested())
+    {
+        RwvkBindings bindings = {{vectorNames, vectorOffsets, vectorSizes, SCV_MAX},
+                                 {matrixNames, matrixOffsets, matrixSizes, SCM_MAX}, -1, 0, 0};
+        if (!LibrwTranslate(pCode, vCode, glsl, &bindings) ||
+            bindings.paddedBytes > vk::properties.limits.maxUniformBufferRange)
+        {
+            fprintf(stderr, "rwvk: rejected shader translation (0x%x)\n", flags);
+            return false;
+        }
+        RwvkProgram program = {};
+        vertexKey = vk::SPIRVKey(glsl.vertex, true);
+        pixelKey = vk::SPIRVKey(glsl.pixel, false);
+        if (!vk::BuildLibrwProgram(glsl.vertex.c_str(), glsl.pixel.c_str(), vertexKey, pixelKey, &program))
+            return false;
+        vertexModule = program.vertex;
+        pixelModule = program.fragment;
+        id = program.id;
+        attributeMask = glsl.attributeMask;
+        samplerMask = glsl.samplerMask;
+        bonesOffset = bindings.bonesOffset;
+        bonesCapacity = bindings.bonesCapacity;
+        block.assign(bindings.paddedBytes, 0);
+        blockDirty = true;
+        return true;
+    }
+#endif
     vk::TranslateGLSL(pCode, vCode, glsl);
     uniforms = glsl.uniforms;
     attributeMask = glsl.attributeMask;
     samplerMask = glsl.samplerMask;
     unsigned offset = glsl.blockSize;
-    vertexModule = Module(glsl.vertex, true, flags);
-    pixelModule = Module(glsl.pixel, false, flags);
-    vertexKey = vk::SPIRVKey(glsl.vertex, true);
-    pixelKey = vk::SPIRVKey(glsl.pixel, false);
-    if (!vertexModule || !pixelModule)
-        return false;
-    std::pair<VkShaderModule, VkShaderModule> pair(vertexModule, pixelModule);
-    std::map<std::pair<VkShaderModule, VkShaderModule>, unsigned>::iterator found = pairIds.find(pair);
-    if (found == pairIds.end())
-        found = pairIds.insert(std::make_pair(pair, (unsigned)pairIds.size() + 1)).first;
-    id = found->second;
+    {
+        vertexModule = Module(glsl.vertex, true, flags);
+        pixelModule = Module(glsl.pixel, false, flags);
+        vertexKey = vk::SPIRVKey(glsl.vertex, true);
+        pixelKey = vk::SPIRVKey(glsl.pixel, false);
+        if (!vertexModule || !pixelModule)
+            return false;
+        std::pair<VkShaderModule, VkShaderModule> pair(vertexModule, pixelModule);
+        std::map<std::pair<VkShaderModule, VkShaderModule>, unsigned>::iterator found = pairIds.find(pair);
+        if (found == pairIds.end())
+            found = pairIds.insert(std::make_pair(pair, (unsigned)pairIds.size() + 1)).first;
+        id = found->second;
+    }
 
     // the constants' places in the block
     block.assign(offset ? (offset + 15) & ~15u : 0, 0);
@@ -161,6 +224,14 @@ void VKShader::SetColorAttribute(const float *val)
 
 void VKShader::SetBonesConstant(int boneCount, const float *val)
 {
+#ifdef GTASA_WITH_RWVK
+    if (vk::clientStream && renderQueue->multiThread)
+    {
+        const RwvkSelection sel = {this, NULL, 0, unsigned(boneCount), val};
+        LibrwQueueCommand(RWVK_SHADER, &sel, sizeof(sel));
+        return;
+    }
+#endif
     renderQueue->PrepareFor(boneCount * 4 * sizeof(float) + 64);
     renderQueue->QueueCommand(rqSelectShader);
     {
@@ -182,6 +253,40 @@ void VKShader::SetBonesConstant(int boneCount, const float *val)
 
 void VKShader::Select()
 {
+#ifdef GTASA_WITH_RWVK
+    if (vk::clientStream && renderQueue->multiThread)
+    {
+        // Compilation can still be pending. Only the consumer reads reflected offsets.
+        static_assert(unsigned(SCV_MAX) + unsigned(SCM_MAX) + 1 <= RWVK_MAX_CHANGES, "Too many shader inputs");
+        RwvkChange changes[RWVK_MAX_CHANGES];
+        unsigned count = 0;
+        for (unsigned i = 0; i < SCV_MAX; ++i)
+        {
+            auto &binding = vBindings[i];
+            if (!binding.isDirty)
+                continue;
+            if (binding.numVals)
+                changes[count++] = {i, binding.numVals, binding.value};
+            binding.isDirty = false;
+        }
+        for (unsigned i = 0; i < SCM_MAX; ++i)
+        {
+            auto &binding = mBindings[i];
+            if (!binding.isDirty)
+                continue;
+            changes[count++] = {i, i == SCM_NormalMatrix ? 9u : 16u, binding.value};
+            binding.isDirty = false;
+        }
+        if (colorAttributeDirty)
+        {
+            changes[count++] = {0, 0, colorAttribute};
+            colorAttributeDirty = false;
+        }
+        const RwvkSelection sel = {this, changes, count, 0, NULL};
+        LibrwQueueCommand(RWVK_SHADER, &sel, sizeof(sel));
+        return;
+    }
+#endif
     renderQueue->PrepareFor(1024);
     renderQueue->QueueCommand(rqSelectShader);
     {
@@ -229,6 +334,15 @@ void VKShader::Select()
 RQShader *RQCreateShader(const char *pSource, const char *vSource, unsigned int flags)
 {
     RQShader *ret = new VKShader();
+#ifdef GTASA_WITH_RWVK
+    const RwvkBuild build = {ret, pSource, vSource, flags};
+    if (LibrwSend(RWVK_BUILD, build))
+    {
+        free((void *)pSource);
+        free((void *)vSource);
+        return ret;
+    }
+#endif
     renderQueue->QueueCommand(rqBuildShader);
     {
         const void *send = ret;
@@ -252,6 +366,10 @@ RQShader *RQCreateShader(const char *pSource, const char *vSource, unsigned int 
 
 void RQDeleteShader(RQShader *toDelete)
 {
+#ifdef GTASA_WITH_RWVK
+    if (LibrwSend(RWVK_DELETE_PROGRAM, static_cast<void *>(toDelete)))
+        return;
+#endif
     renderQueue->QueueCommand(rqDeleteShader);
     {
         const RQShader *send = toDelete;
@@ -262,12 +380,8 @@ void RQDeleteShader(RQShader *toDelete)
 
 // ---- the render queue's ----
 
-void RQ_Command_rqBuildShader(char *&qData)
+static void BuildProgram(VKShader *shad, const char *p, const char *v, unsigned flags)
 {
-    VKShader *shad = RQ_PopFromQueue<VKShader *>(qData);
-    const char *p = RQ_PopFromQueue<const char *>(qData);
-    const char *v = RQ_PopFromQueue<const char *>(qData);
-    unsigned int flags = RQ_PopFromQueue<unsigned int>(qData);
     shad->flags = flags;  // before Build: a module that can't be made names its shader's flags
     // $GTASA_PORT_VULKAN_SHADER_LOG: every flag set built, for tools/vkspirv.py --merge (the Windows exe's table)
     static const char *shaderLog = getenv("GTASA_PORT_VULKAN_SHADER_LOG");
@@ -281,10 +395,36 @@ void RQ_Command_rqBuildShader(char *&qData)
             fclose(file);
         }
     }
-    if (!shad->Build(p, v))
+    const bool built = shad->Build(p, v);
+#ifdef GTASA_WITH_RWVK
+    // Failed programs are still owned until their queued delete or final close.
+    // Do not warm them or reuse a previously selected shader for their draws.
+    if (vk::clientStream) {
+        auto destroy = [](void *h) { delete static_cast<VKShader *>(static_cast<RQShader *>(h)); };
+        LibrwRequireResource(rwvkStreamAdopt(vk::clientStream, RWVK_PROGRAM, static_cast<RQShader *>(shad),
+                                             destroy, nullptr, built), "build program");
+    }
+#endif
+    if (!built)
         fprintf(stderr, "renderer: Vulkan: shader of flags 0x%x not built: its draws are skipped\n", flags);
     else
         vk::WarmPipelines(shad);  // PC: the pipeline list's of this shader, made before its draws (RQVKState.cpp)
+}
+
+#ifdef GTASA_WITH_RWVK
+void LibrwBuild(const RwvkBuild *b)
+{
+    BuildProgram(static_cast<VKShader *>(static_cast<RQShader *>(b->program)), b->pixel, b->vertex, b->flags);
+}
+#endif
+
+void RQ_Command_rqBuildShader(char *&qData)
+{
+    VKShader *shad = RQ_PopFromQueue<VKShader *>(qData);
+    const char *p = RQ_PopFromQueue<const char *>(qData);
+    const char *v = RQ_PopFromQueue<const char *>(qData);
+    unsigned int flags = RQ_PopFromQueue<unsigned int>(qData);
+    BuildProgram(shad, p, v, flags);
     free((void *)p);
     free((void *)v);
 }
@@ -292,6 +432,17 @@ void RQ_Command_rqBuildShader(char *&qData)
 // the shader and its constants, each a type, an index (none for RQCT_Bones, which has its count) and its data, up to
 // RQCT_MAX (VKShader::Select, SetBonesConstant), into the shader's block. As GL's glUniform*, a constant of another
 // type than the uniform's is not set
+#ifdef GTASA_WITH_RWVK
+void LibrwSelectShader(void *handle, RwvkBlock *out)
+{
+    VKShader *shader = static_cast<VKShader *>(handle);
+    VKShader::activeShader = shader;
+    *out = {Data(shader->block), uint32_t(shader->block.size()), &shader->blockDirty, vkConstantColor,
+            {shader->vectorOffsets, shader->vectorSizes, SCV_MAX},
+            {shader->matrixOffsets, shader->matrixSizes, SCM_MAX}, shader->bonesOffset, shader->bonesCapacity};
+}
+#endif
+
 void RQ_Command_rqSelectShader(char *&qData)
 {
     VKShader *shad = RQ_PopFromQueue<VKShader *>(qData);
@@ -368,5 +519,12 @@ void RQ_Command_rqSelectShader(char *&qData)
 void RQ_Command_rqDeleteShader(char *&qData)
 {
     VKShader *shader = RQ_PopFromQueue<VKShader *>(qData);
+#ifdef GTASA_WITH_RWVK
+    if (vk::clientStream) {
+        LibrwRequireResource(rwvkStreamRelease(vk::clientStream, RWVK_PROGRAM, static_cast<RQShader *>(shader)),
+                             "delete program");
+        return;
+    }
+#endif
     delete shader;
 }

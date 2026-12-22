@@ -1,5 +1,8 @@
 #include <rwcore.h>
 #include <string.h>
+#ifdef GTASA_LIBRW_SCENE
+#include "scene_plugins.h"
+#endif
 
 #define rwID_NODENAMEPLUGIN 0x0253F2FE
 
@@ -44,6 +47,12 @@ static RwStream *NodeNameStreamRead(RwStream *pStream, RwInt32 len, void *pData,
 {
     char *pExtData = (char *)pData + gPluginOffset;
 
+#ifdef GTASA_LIBRW_SCENE
+    extern int PortLibrwNodeName(RwStream *, RwInt32, char *, RwInt32);
+    const int imported = PortLibrwNodeName(pStream, len, pExtData, size);
+    if (imported)
+        return imported > 0 ? pStream : NULL;
+#endif
     RwStreamRead(pStream, pExtData, len);
 
     pExtData[len] = '\0';
@@ -65,6 +74,16 @@ static RwInt32 NodeNameStreamGetSize(const void *pData, RwInt32 offset, RwInt32 
 
 RwBool NodeNamePluginAttach()
 {
+#ifdef GTASA_LIBRW_SCENE
+    if (PortLibrwSceneEnabled())
+    {
+        typedef scenePlugin::Lifecycle<scenePlugin::Name> Name;
+        gPluginOffset = RwFrameRegisterPlugin(sizeof(scenePlugin::Name), scenePlugin::nodeName, Name::construct,
+                                              NodeNameDestructor, Name::copy);
+        return gPluginOffset > 0 && RwFrameRegisterPluginStream(scenePlugin::nodeName, NodeNameStreamRead,
+                                                               NodeNameStreamWrite, NodeNameStreamGetSize) >= 0;
+    }
+#endif
     gPluginOffset = RwFrameRegisterPlugin(NODE_NAME_SIZE, rwID_NODENAMEPLUGIN, NodeNameConstructor, NodeNameDestructor,
                                           NodeNameCopy);
 

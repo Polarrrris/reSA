@@ -10,7 +10,9 @@ typedef struct RwRwDeviceGlobals RwRwDeviceGlobals;
 
 struct RwRwDeviceGlobals
 {
+#ifndef GTASA_LIBRW_RASTER
     RwCamera *curCamera;
+#endif
     RwMemoryFunctions *memFuncs;
 };
 
@@ -24,6 +26,14 @@ struct RwStandard
 
 // defined in mbr/baintogl.cpp
 extern "C" RwRwDeviceGlobals dgGGlobals;
+inline RwCamera *DriverCurrentCamera()
+{
+#ifdef GTASA_LIBRW_RASTER
+    return RwCameraGetCurrentCamera();
+#else
+    return dgGGlobals.curCamera;
+#endif
+}
 
 // the driver's memory functions (macros, not in the DWARF; the names are unconfirmed). PC: RenderWare 3.6's take a
 // memory hint as well

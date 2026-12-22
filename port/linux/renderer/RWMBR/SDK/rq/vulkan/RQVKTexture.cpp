@@ -12,11 +12,20 @@
 #include <map>
 
 #include "RQVK.h"
+#ifdef GTASA_WITH_RWVK
+#include "borrowed.h"
+#include "vkmaterial.h"
+#include "stream.h"
+#endif
 #include "../RQVector.h"
 #include "../../../../OSWrapper/OS_BASE/OS/OSSystem.h"
 
+#ifdef GTASA_LIBRW_DXT
+#include "dxt_adapter.h"
+#else
 // defined in DXTTextureSwizzler.cpp
 void *ConvertDXTToRaw8888(const void *src, RQTextureFormat format, unsigned int w, unsigned int h);
+#endif
 
 class VKTexture : public RQTexture
 {
@@ -81,6 +90,15 @@ enum
 };
 
 VKTexture *slotTextures[3];
+
+VKTexture *Selected(unsigned slot)
+{
+#ifdef GTASA_WITH_RWVK
+    if (vk::clientStream)
+        return static_cast<VKTexture *>(rwvkStreamTexture(vk::clientStream, slot));
+#endif
+    return slotTextures[slot];
+}
 VKImage blackImage;
 std::map<unsigned, VkSampler> samplers;
 
@@ -93,6 +111,21 @@ bool Samples(VkFormat format, VkFormatFeatureFlags feature = VK_FORMAT_FEATURE_S
 
 VkSampler Sampler(const VKTexture *tex)
 {
+#ifdef GTASA_WITH_RWVK
+    if (vk::clientStream) {
+        static_assert(WM_Repeat == 0 && WM_Clamp == 1 && AM_Normal == 0 && AM_High == 1 &&
+                      MM_None == 0 && MM_NearestLinear == 1 && MM_LinearLinear == 2, "Unexpected sampler mapping");
+        uint32_t key;
+        VkSamplerCreateInfo info;
+        VkSampler sampler = VK_NULL_HANDLE;
+        LibrwRequireResource(rwvkStreamSamplerInfo(vk::clientStream, tex, RQHasCap(RQC_Aniso),
+                                                   vk::properties.limits.maxSamplerAnisotropy, &key, &info),
+                             "resolve sampler");
+        if (rwvkGpuSampler(vk::borrowedGpu, key, &info, &sampler) != VK_SUCCESS)
+            fprintf(stderr, "rwvk: rejected material sampler\n");
+        return sampler;
+    }
+#endif
     unsigned key = tex->wrapS | tex->wrapT << 1 | tex->mip << 2 | tex->aniso << 4;
     VkSampler &sampler = samplers[key];
     if (sampler)
@@ -123,6 +156,24 @@ VkSampler Sampler(const VKTexture *tex)
 // the image's format for PC's texture format, and how its data is converted
 VkFormat TextureFormat(RQTextureFormat format, int &conversion, VkComponentMapping &swizzle)
 {
+#ifdef GTASA_WITH_RWVK
+    if (vk::borrowedGpu)
+    {
+        static_assert(TF_RGBA_8888 == 0 && TF_RGB_888 == 1 && TF_RGB_565 == 2 && TF_RGBA_5551 == 3 &&
+                      TF_RGBA_4444 == 4 && TF_L_8 == 5 && TF_LA_88 == 6 && TF_DXT1 == 7 && TF_DXT1A == 8 &&
+                      TF_DXT3 == 9 && TF_DXT5 == 10, "PC texture format mapping");
+        RwvkMaterial material = {};
+        if (!rwvkMaterial(vk::physicalDevice, unsigned(format), vk::features.textureCompressionBC, &material))
+        {
+            swizzle = {};
+            conversion = CONVERT_UNSUPPORTED;
+            return VK_FORMAT_R8G8B8A8_UNORM;
+        }
+        swizzle = material.swizzle;
+        conversion = !material.expand ? CONVERT_NONE : format >= TF_DXT1 ? CONVERT_DXT : CONVERT_RGB888;
+        return material.format;
+    }
+#endif
     conversion = CONVERT_NONE;
     swizzle.r = swizzle.g = swizzle.b = swizzle.a = VK_COMPONENT_SWIZZLE_IDENTITY;
     switch (format)
@@ -196,6 +247,10 @@ VKSlice ConvertMip(VKTexture *tex, unsigned width, unsigned height, const void *
     {
         bytes = (VkDeviceSize)width * height * 4;
         slice = vk::Allocate(bytes, 16);
+#ifdef GTASA_LIBRW_DXT
+        if (!LibrwDecodeDXT(DxtFormat(tex->GetFormat()), width, height, data, size, slice.mapped, bytes, 4))
+            memset(slice.mapped, 0, bytes);
+#else
         void *raw = ConvertDXTToRaw8888(data, tex->GetFormat(), width, height);
         if (raw)
         {
@@ -204,6 +259,7 @@ VKSlice ConvertMip(VKTexture *tex, unsigned width, unsigned height, const void *
         }
         else
             memset(slice.mapped, 0, bytes);
+#endif
         return slice;
     }
     default:
@@ -306,8 +362,10 @@ void PrepareTextures(VKShader *shader)
 {
     for (unsigned slot = 0; slot < 3; slot++)
     {
-        VKTexture *tex = slotTextures[slot];
-        if (!(shader->samplerMask & (1u << slot)) || !tex || !tex->image.image)
+        if (!(shader->samplerMask & (1u << slot)))
+            continue;
+        VKTexture *tex = Selected(slot);
+        if (!tex || !tex->image.image)
             continue;
         if (tex->image.layout != tex->ReadLayout())
         {
@@ -332,7 +390,7 @@ void PrepareTextures(VKShader *shader)
 
 void TextureDescriptor(unsigned slot, VkDescriptorImageInfo &info)
 {
-    VKTexture *tex = slotTextures[slot];
+    VKTexture *tex = Selected(slot);
     if (tex && tex->image.image && tex->image.layout == tex->ReadLayout())
     {
         info.sampler = Sampler(tex);
@@ -342,10 +400,17 @@ void TextureDescriptor(unsigned slot, VkDescriptorImageInfo &info)
     else
     {
         // GL's texture 0 (RQES2Texture.cpp's unbound unit): black
-        static VKTexture *none;
-        if (!none)
-            none = new VKTexture(TF_RGBA_8888, 1, 1, false);
-        info.sampler = Sampler(none);
+#ifdef GTASA_WITH_RWVK
+        if (vk::clientStream)
+            info.sampler = Sampler(nullptr);
+        else
+#endif
+        {
+            static VKTexture *none;
+            if (!none)
+                none = new VKTexture(TF_RGBA_8888, 1, 1, false);
+            info.sampler = Sampler(none);
+        }
         info.imageView = blackImage.view;
         info.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     }
@@ -371,6 +436,19 @@ void TexturesShutdown() {}
 void VKTexture::UploadMip(unsigned int mipLevel, const void *data)
 {
     unsigned int mipsize = GetMipSize(mipLevel);
+#ifdef GTASA_WITH_RWVK
+    if (LibrwThreaded())
+    {
+        // A large mip need not fit the stream. Borrow only across a blocking
+        // drain; the upload callback consumes the pixels before acknowledging it.
+        const RwvkMip mip = {this, data, mipLevel, mipsize};
+        const bool borrow = mipsize > (64u << 10);
+        LibrwQueueCommand(borrow ? RWVK_BORROW_MIP : RWVK_MIP, &mip, sizeof(mip));
+        if (borrow)
+            renderQueue->Flush();
+        return;
+    }
+#endif
     // the pixels go into the queue when they fit; else the queue gets the caller's pointer and is flushed, so the
     // render thread has read them before this returns (ES2Texture::UploadMip's)
     if (renderQueue->HasFree(mipsize + 64))
@@ -409,6 +487,14 @@ void VKTexture::UploadMip(unsigned int mipLevel, const void *data)
 void VKTexture::Select(unsigned int slot)
 {
     selected[slot] = this;
+#ifdef GTASA_WITH_RWVK
+    if (vk::clientStream && renderQueue->multiThread)
+    {
+        const RwvkTextureBinding binding = {this, slot};
+        LibrwQueueCommand(RWVK_TEXTURE, &binding, sizeof(binding));
+        return;
+    }
+#endif
     renderQueue->QueueCommand(rqSelectTexture);
     {
         const VKTexture *send = this;
@@ -421,6 +507,10 @@ void VKTexture::Select(unsigned int slot)
 RQTexture *RQTexture::RQ_BACKEND_MEMBER(Create)(RQTextureFormat f, unsigned int w, unsigned int h, bool mips)
 {
     VKTexture *ret = new VKTexture(f, w, h, mips);
+#ifdef GTASA_WITH_RWVK
+    if (LibrwSend(RWVK_INIT_TEXTURE, static_cast<void *>(ret)))
+        return ret;
+#endif
     renderQueue->QueueCommand(rqInitTexture);
     {
         const VKTexture *send = ret;
@@ -437,6 +527,10 @@ void RQTexture::RQ_BACKEND_MEMBER(Delete)(RQTexture *toDelete)
         if (selected[i] == toDelete)
             selected[i] = NULL;
     }
+#ifdef GTASA_WITH_RWVK
+    if (LibrwSend(RWVK_DELETE_TEXTURE, static_cast<void *>(static_cast<VKTexture *>(toDelete))))
+        return;
+#endif
     renderQueue->QueueCommand(rqDeleteTexture);
     {
         const VKTexture *send = (VKTexture *)toDelete;
@@ -447,6 +541,15 @@ void RQTexture::RQ_BACKEND_MEMBER(Delete)(RQTexture *toDelete)
 
 void RQTexture::RQ_BACKEND_MEMBER(CopyFromBackBuffer)(RQTexture *toTexture, const int rect[8])
 {
+#ifdef GTASA_WITH_RWVK
+    if (LibrwThreaded())
+    {
+        RwvkBlitRect copy = {static_cast<VKTexture *>(toTexture), {}};
+        memcpy(copy.rect, rect, sizeof(copy.rect));
+        LibrwQueueCommand(RWVK_COPY_BACK, &copy, sizeof(copy));
+        return;
+    }
+#endif
     renderQueue->QueueCommand(rqTextureFromBackBuffer);
     {
         const VKTexture *send = (VKTexture *)toTexture;
@@ -460,6 +563,10 @@ RQRenderTarget *RQRenderTarget::RQ_BACKEND_MEMBER(Create)(unsigned int width, un
                                        RQTargetDepthType depthType)
 {
     VKRenderTarget *ret = new VKRenderTarget(width, height, colorType, depthType);
+#ifdef GTASA_WITH_RWVK
+    if (LibrwSend(RWVK_CREATE_TARGET, static_cast<void *>(ret)))
+        return ret;
+#endif
     renderQueue->QueueCommand(rqTargetCreate);
     {
         const VKRenderTarget *send = ret;
@@ -473,6 +580,10 @@ RQRenderTarget *RQRenderTarget::RQ_BACKEND_MEMBER(Create)(unsigned int width, un
                                        RQRenderTarget *sharedDepth)
 {
     VKRenderTarget *ret = new VKRenderTarget(width, height, colorType, (VKRenderTarget *)sharedDepth);
+#ifdef GTASA_WITH_RWVK
+    if (LibrwSend(RWVK_CREATE_TARGET, static_cast<void *>(ret)))
+        return ret;
+#endif
     renderQueue->QueueCommand(rqTargetCreate);
     {
         const VKRenderTarget *send = ret;
@@ -482,24 +593,25 @@ RQRenderTarget *RQRenderTarget::RQ_BACKEND_MEMBER(Create)(unsigned int width, un
     return ret;
 }
 
+static void QueueTarget(VKRenderTarget *target)
+{
+#ifdef GTASA_WITH_RWVK
+    if (LibrwSend(RWVK_SELECT_TARGET, static_cast<void *>(target)))
+        return;
+#endif
+    renderQueue->QueueCommand(rqTargetSelect);
+    renderQueue->QueueData(&target, sizeof(target));
+    renderQueue->ApplyQueued();
+}
+
 void RQRenderTarget::RQ_BACKEND_MEMBER(Select)(RQRenderTarget *toSelect, bool force)
 {
     if (selected != toSelect || force)
     {
         selected = toSelect;
-        renderQueue->QueueCommand(rqTargetSelect);
-        {
-            const VKRenderTarget *send = (VKRenderTarget *)toSelect;
-            renderQueue->QueueData(&send, sizeof(send));
-        }
-        renderQueue->ApplyQueued();
+        QueueTarget(static_cast<VKRenderTarget *>(toSelect));
         // culling is turned off while a square target is selected, back on otherwise (RQES2Texture.cpp's)
-        renderQueue->QueueCommand(rqDisableCull);
-        {
-            const unsigned int send = toSelect && toSelect->GetWidth() == toSelect->GetHeight();
-            renderQueue->QueueData(&send, sizeof(send));
-        }
-        renderQueue->ApplyQueued();
+        RQ_QueueState(rqDisableCull, unsigned(toSelect && toSelect->GetWidth() == toSelect->GetHeight()));
     }
 }
 
@@ -507,14 +619,13 @@ void RQRenderTarget::RQ_BACKEND_MEMBER(Delete)(RQRenderTarget *toDelete)
 {
     if (selected == toDelete)
     {
-        renderQueue->QueueCommand(rqTargetSelect);
-        {
-            const VKRenderTarget *send = NULL;
-            renderQueue->QueueData(&send, sizeof(send));
-        }
-        renderQueue->ApplyQueued();
+        QueueTarget(nullptr);
         selected = NULL;
     }
+#ifdef GTASA_WITH_RWVK
+    if (LibrwSend(RWVK_DELETE_TARGET, static_cast<void *>(static_cast<VKRenderTarget *>(toDelete))))
+        return;
+#endif
     renderQueue->QueueCommand(rqTargetDelete);
     {
         const VKRenderTarget *send = (VKRenderTarget *)toDelete;
@@ -527,9 +638,13 @@ void RQRenderTarget::RQ_BACKEND_MEMBER(Delete)(RQRenderTarget *toDelete)
 
 void RQ_Command_rqCleanup(char *&qData) {}
 
-void RQ_Command_rqInitTexture(char *&qData)
+static void ApplyInitTexture(VKTexture *tex)
 {
-    VKTexture *tex = RQ_PopFromQueue<VKTexture *>(qData);
+#ifdef GTASA_WITH_RWVK
+    if (vk::clientStream)
+        LibrwRequireResource(rwvkStreamAdopt(vk::clientStream, RWVK_IMAGE, tex,
+                                             [](void *h) { delete static_cast<VKTexture *>(h); }), "init texture");
+#endif
     VkComponentMapping swizzle;
     VkFormat format = TextureFormat(tex->GetFormat(), tex->conversion, swizzle);
     if (tex->conversion == CONVERT_UNSUPPORTED)
@@ -540,16 +655,44 @@ void RQ_Command_rqInitTexture(char *&qData)
                     VK_IMAGE_ASPECT_COLOR_BIT, &swizzle);
 }
 
+void RQ_Command_rqInitTexture(char *&qData)
+{
+    VKTexture *tex = RQ_PopFromQueue<VKTexture *>(qData);
+    ApplyInitTexture(tex);
+}
+
 void RQ_Command_rqDeleteTexture(char *&qData)
 {
     VKTexture *toDelete = RQ_PopFromQueue<VKTexture *>(qData);
+#ifdef GTASA_WITH_RWVK
+    if (vk::clientStream) {
+        LibrwRequireResource(rwvkStreamRelease(vk::clientStream, RWVK_IMAGE, toDelete), "delete texture");
+        return;
+    }
+#endif
     delete toDelete;
 }
+
+#ifdef GTASA_WITH_RWVK
+void LibrwSelectTexture(const RwvkTextureBinding *binding)
+{
+    if (binding->slot < 3)
+        LibrwRequireResource(rwvkStreamSelectTexture(vk::clientStream, binding->slot, binding->texture), "bind texture");
+}
+#endif
 
 void RQ_Command_rqSelectTexture(char *&qData)
 {
     VKTexture *tex = RQ_PopFromQueue<VKTexture *>(qData);
     unsigned int slot = RQ_PopFromQueue<unsigned int>(qData);
+#ifdef GTASA_WITH_RWVK
+    if (vk::clientStream)
+    {
+        const RwvkTextureBinding binding = {tex, slot};
+        LibrwSelectTexture(&binding);
+        return;
+    }
+#endif
     if (slot < 3)
         slotTextures[slot] = tex;
 }
@@ -558,12 +701,24 @@ void RQ_Command_rqTextureMipMode(char *&qData)
 {
     VKTexture *tex = RQ_PopFromQueue<VKTexture *>(qData);
     tex->mip = (RQMipMode)RQ_PopFromQueue<unsigned int>(qData);
+#ifdef GTASA_WITH_RWVK
+    if (vk::clientStream) {
+        RwvkSampling change = {tex, RWVK_FILTER, unsigned(tex->mip), 0};
+        LibrwRequireResource(rwvkStreamSampling(vk::clientStream, &change), "synchronous filter");
+    }
+#endif
 }
 
 void RQ_Command_rqTextureAniso(char *&qData)
 {
     VKTexture *tex = RQ_PopFromQueue<VKTexture *>(qData);
     tex->aniso = (RQAnisoMode)RQ_PopFromQueue<unsigned int>(qData);
+#ifdef GTASA_WITH_RWVK
+    if (vk::clientStream) {
+        RwvkSampling change = {tex, RWVK_ANISO, unsigned(tex->aniso), 0};
+        LibrwRequireResource(rwvkStreamSampling(vk::clientStream, &change), "synchronous anisotropy");
+    }
+#endif
 }
 
 void RQ_Command_rqTextureWrap(char *&qData)
@@ -571,6 +726,72 @@ void RQ_Command_rqTextureWrap(char *&qData)
     VKTexture *tex = RQ_PopFromQueue<VKTexture *>(qData);
     tex->wrapS = (RQWrapMode)RQ_PopFromQueue<unsigned int>(qData);
     tex->wrapT = (RQWrapMode)RQ_PopFromQueue<unsigned int>(qData);
+#ifdef GTASA_WITH_RWVK
+    if (vk::clientStream) {
+        RwvkSampling change = {tex, RWVK_WRAP, unsigned(tex->wrapS), unsigned(tex->wrapT)};
+        LibrwRequireResource(rwvkStreamSampling(vk::clientStream, &change), "synchronous wrap");
+    }
+#endif
+}
+
+static void ApplyTextureMip(VKTexture *tex, unsigned level, unsigned size, const void *imgData)
+{
+    if (level >= tex->image.mips || !imgData || tex->conversion == CONVERT_UNSUPPORTED)
+        return;
+    VkBuffer buffer;
+    VkBufferImageCopy copy = {};
+#ifdef GTASA_WITH_RWVK
+    if (vk::borrowedGpu)
+    {
+        vk::Cmd();  // Start the frame before reserving ring storage.
+        RwvkSlice slice = {};
+        const VkResult result = rwvkStageMip(vk::borrowedGpu, unsigned(tex->GetFormat()),
+                                             {tex->image.width, tex->image.height}, level,
+                                             tex->conversion != CONVERT_NONE, imgData, size, &slice, &copy);
+        if (result != VK_SUCCESS)
+        {
+            fprintf(stderr, "rwvk: rejected texture mip level=%u format=%d bytes=%u result=%d\n",
+                    level, int(tex->GetFormat()), size, int(result));
+            LibrwRequireResource(result == VK_ERROR_INITIALIZATION_FAILED, "stage mip");
+            return;
+        }
+        vk::UploadImage(tex->image, slice.buffer, copy);
+        return;
+    }
+#endif
+    {
+        unsigned width = RQMax(tex->GetWidth() >> level, 1u);
+        unsigned height = RQMax(tex->GetHeight() >> level, 1u);
+        VkDeviceSize bytes;
+        unsigned convertWidth = width, convertHeight = height;
+#ifndef GTASA_LIBRW_DXT
+        // Only the legacy decoder needs a minimum 4x4 destination.
+        if (tex->conversion == CONVERT_DXT)
+        {
+            convertWidth = RQMax(width, 4u);
+            convertHeight = RQMax(height, 4u);
+        }
+#endif
+        VKSlice slice = ConvertMip(tex, convertWidth, convertHeight, imgData, size, bytes);
+        buffer = slice.buffer;
+        copy.bufferOffset = slice.offset;
+        copy.bufferRowLength = convertWidth != width ? convertWidth : 0;
+        copy.bufferImageHeight = convertHeight != height ? convertHeight : 0;
+        copy.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        copy.imageSubresource.mipLevel = level;
+        copy.imageSubresource.layerCount = 1;
+        copy.imageExtent.width = width;
+        copy.imageExtent.height = height;
+        copy.imageExtent.depth = 1;
+    }
+    // through the upload commands, before the frame's, unless the frame's commands have used the image already (a
+    // texture changed after it was drawn with: GL's later draws see the new mip, the earlier ones the old)
+    if (!tex->isTarget && vk::UploadImage(tex->image, buffer, copy))
+        return;
+    vk::EndRendering();
+    if (tex->image.layout != VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
+        vk::Transition(tex->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+    vkCmdCopyBufferToImage(vk::Cmd(), buffer, tex->image.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
 }
 
 void RQ_Command_rqTextureMip(char *&qData)
@@ -584,41 +805,12 @@ void RQ_Command_rqTextureMip(char *&qData)
         imgData = RQ_GetDataQueue(qData, size);
     else
         imgData = RQ_PopFromQueueAligned<const void *>(qData);
-    if (level >= tex->image.mips || !imgData || tex->conversion == CONVERT_UNSUPPORTED)
-        return;
-    unsigned width = RQMax(tex->GetWidth() >> level, 1u);
-    unsigned height = RQMax(tex->GetHeight() >> level, 1u);
-    VkDeviceSize bytes;
-    // DXT's data is whole 4x4 blocks (RQTexture::GetMipDimensions); its decompression is at those sizes
-    unsigned convertWidth = width, convertHeight = height;
-    if (tex->conversion == CONVERT_DXT)
-    {
-        convertWidth = RQMax(width, 4u);
-        convertHeight = RQMax(height, 4u);
-    }
-    VKSlice slice = ConvertMip(tex, convertWidth, convertHeight, imgData, size, bytes);
-    VkBufferImageCopy copy = {};
-    copy.bufferOffset = slice.offset;
-    copy.bufferRowLength = convertWidth != width ? convertWidth : 0;
-    copy.bufferImageHeight = convertHeight != height ? convertHeight : 0;
-    copy.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-    copy.imageSubresource.mipLevel = level;
-    copy.imageSubresource.layerCount = 1;
-    copy.imageExtent.width = width;
-    copy.imageExtent.height = height;
-    copy.imageExtent.depth = 1;
-    // through the upload commands, before the frame's, unless the frame's commands have used the image already (a
-    // texture changed after it was drawn with: GL's later draws see the new mip, the earlier ones the old)
-    if (!tex->isTarget && vk::UploadImage(tex->image, slice.buffer, copy))
-        return;
-    vk::EndRendering();
-    if (tex->image.layout != VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
-        vk::Transition(tex->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-    vkCmdCopyBufferToImage(vk::Cmd(), slice.buffer, tex->image.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
+    ApplyTextureMip(tex, level, size, imgData);
 }
 
-// the live render targets, whose colour images Smooth Gradients' change makes again (#5614, vk::TargetsSetFormat)
-static std::vector<VKRenderTarget *> liveTargets;
+// Only the original backend tracks targets here. The stream owns its list
+// across worker shutdown and synchronous renderer reopens on the same device.
+static std::vector<VKRenderTarget *> nativeTargets;
 
 // the target's colour image in the targets' format (vk::ColourFormat: R16G16B16A16_UNORM with Smooth Gradients' 16-bit
 // targets, unorm, which clamps as PC's 8-bit ones do; else R8G8B8A8_UNORM), cleared to transparent black
@@ -635,24 +827,68 @@ static void MakeTargetColour(VKRenderTarget *target)
                         VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
                     VK_IMAGE_ASPECT_COLOR_BIT, &swizzle);
     vk::EndRendering();
+#ifdef GTASA_WITH_RWVK
+    if (vk::borrowedGpu)
+    {
+        rwvkInitTarget(vk::Cmd(), texture->image.image, false);
+        texture->image.layout = VK_IMAGE_LAYOUT_GENERAL;
+        texture->image.recorded = vkFrameSerial;
+        return;
+    }
+#endif
     vk::Transition(texture->image, VK_IMAGE_LAYOUT_GENERAL);
     VkClearColorValue clear = {{0.0f, 0.0f, 0.0f, 0.0f}};
     VkImageSubresourceRange range = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
     vkCmdClearColorImage(vk::Cmd(), texture->image.image, VK_IMAGE_LAYOUT_GENERAL, &clear, 1, &range);
 }
 
+#ifdef GTASA_WITH_RWVK
+static void ConfigureTarget(VKRenderTarget *target)
+{
+    if (!vk::borrowedGpu) return;
+    auto *shared = static_cast<VKRenderTarget *>(target->GetSharedDepth());
+    const VkImage parent = shared ? shared->Texture()->image.image : VK_NULL_HANDLE;
+    LibrwRequireResource(rwvkGpuSetTarget(vk::borrowedGpu, target->Texture()->image.image, target->depth.image,
+                                          parent, VK_NULL_HANDLE) == VK_SUCCESS, "configure target");
+}
+#endif
+
 void vk::TargetsSetFormat(VkFormat format)
 {
-    for (size_t i = 0; i < liveTargets.size(); i++)
-    {
-        VKTexture *texture = liveTargets[i]->Texture();
+    auto update = [format](VKRenderTarget *target) {
+        VKTexture *texture = target->Texture();
         if (texture->image.format == format)
-            continue;
-        if (liveTargets[i] == vk::currentTarget)
+            return;
+        if (target == vk::currentTarget)
             vk::EndRendering();
+#ifdef GTASA_WITH_RWVK
+        if (vk::borrowedGpu)
+        {
+            // Inherit the registered depth before retiring the old color. Do not
+            // follow a shared PC wrapper again or depend on target list order.
+            VKImage previous = texture->image;
+            texture->image = VKImage();
+            MakeTargetColour(target);
+            LibrwRequireResource(rwvkGpuSetTarget(vk::borrowedGpu, texture->image.image, VK_NULL_HANDLE,
+                                                  previous.image, VK_NULL_HANDLE) == VK_SUCCESS, "replace target");
+            vk::DestroyImage(previous);
+            return;
+        }
+#endif
         vk::DestroyImage(texture->image);
-        MakeTargetColour(liveTargets[i]);
-    }
+        MakeTargetColour(target);
+    };
+#ifdef GTASA_WITH_RWVK
+    if (vk::clientStream) {
+        // Only the colour image changes, never the wrapper or its sampler alias.
+        void *const *targets;
+        const size_t count = rwvkStreamTargets(vk::clientStream, &targets);
+        for (size_t i = 0; i < count; ++i)
+            update(static_cast<VKRenderTarget *>(targets[i]));
+    } else
+#endif
+        for (auto *target : nativeTargets)
+            update(target);
     // the clears before the targets are drawn to or sampled
     vk::Barrier(VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
                 VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
@@ -661,20 +897,40 @@ void vk::TargetsSetFormat(VkFormat format)
                     VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT);
 }
 
-void RQ_Command_rqTargetCreate(char *&qData)
+#ifdef GTASA_WITH_RWVK
+static void ApplyTargetDelete(VKRenderTarget *target);
+#endif
+
+static void ApplyTargetCreate(VKRenderTarget *target)
 {
-    VKRenderTarget *target = RQ_PopFromQueue<VKRenderTarget *>(qData);
     VKTexture *texture = target->Texture();
+#ifdef GTASA_WITH_RWVK
+    if (vk::clientStream) {
+        auto destroy = [](void *h) { ApplyTargetDelete(static_cast<VKRenderTarget *>(h)); };
+        LibrwRequireResource(rwvkStreamAdopt(vk::clientStream, RWVK_TARGET, target, destroy, texture),
+                             "create target");
+    } else
+#endif
+        nativeTargets.push_back(target);
     const unsigned int width = texture->GetWidth();
     const unsigned int height = texture->GetHeight();
     MakeTargetColour(target);
-    liveTargets.push_back(target);
     if (!target->GetSharedDepth() && target->GetDepthType() != TDT_None)
         // cleared below by vkCmdClearDepthStencilImage, a transfer: VK_IMAGE_USAGE_TRANSFER_DST_BIT (#4719)
         vk::CreateImage(target->depth, width, height, 1, vk::depthFormat,
                         VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
                         VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT);
     vk::EndRendering();
+#ifdef GTASA_WITH_RWVK
+    ConfigureTarget(target);
+    if (target->depth.image && vk::borrowedGpu)
+    {
+        rwvkInitTarget(vk::Cmd(), target->depth.image, true);
+        target->depth.layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+        target->depth.recorded = vkFrameSerial;
+    }
+    else
+#endif
     if (target->depth.image)
     {
         vk::Transition(target->depth, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
@@ -692,9 +948,14 @@ void RQ_Command_rqTargetCreate(char *&qData)
                     VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT);
 }
 
-void RQ_Command_rqTargetSelect(char *&qData)
+void RQ_Command_rqTargetCreate(char *&qData)
 {
     VKRenderTarget *target = RQ_PopFromQueue<VKRenderTarget *>(qData);
+    ApplyTargetCreate(target);
+}
+
+static void ApplyTargetSelect(VKRenderTarget *target)
+{
     if (target != vk::currentTarget)
         vk::EndRendering();
     vk::currentTarget = target;
@@ -708,15 +969,14 @@ void RQ_Command_rqTargetSelect(char *&qData)
     vk::TargetChanged();
 }
 
-void RQ_Command_rqTargetDelete(char *&qData)
+void RQ_Command_rqTargetSelect(char *&qData)
 {
     VKRenderTarget *target = RQ_PopFromQueue<VKRenderTarget *>(qData);
-    for (size_t i = 0; i < liveTargets.size(); i++)
-        if (liveTargets[i] == target)
-        {
-            liveTargets.erase(liveTargets.begin() + i);
-            break;
-        }
+    ApplyTargetSelect(target);
+}
+
+static void ApplyTargetDelete(VKRenderTarget *target)
+{
     if (target == vk::currentTarget)
     {
         vk::EndRendering();
@@ -726,6 +986,24 @@ void RQ_Command_rqTargetDelete(char *&qData)
         delete target->GetTexture();
     vk::DestroyImage(target->depth);
     delete target;
+}
+
+void RQ_Command_rqTargetDelete(char *&qData)
+{
+    VKRenderTarget *target = RQ_PopFromQueue<VKRenderTarget *>(qData);
+#ifdef GTASA_WITH_RWVK
+    if (vk::clientStream) {
+        LibrwRequireResource(rwvkStreamRelease(vk::clientStream, RWVK_TARGET, target), "delete target");
+        return;
+    }
+#endif
+    for (size_t i = 0; i < nativeTargets.size(); i++)
+        if (nativeTargets[i] == target)
+        {
+            nativeTargets.erase(nativeTargets.begin() + i);
+            break;
+        }
+    ApplyTargetDelete(target);
 }
 
 // one axis of a blit's two rectangles clipped to their images' sizes (0..srcSize and 0..dstSize), as
@@ -757,41 +1035,55 @@ static bool ClipBlit(int32_t &s0, int32_t &s1, int32_t &d0, int32_t &d1, int32_t
 
 // the camera's copy into a texture (basprigl.cpp), glBlitFramebuffer's rectangles: the back buffer's and the
 // texture's top mip's, either upside down by its corners' order
-void RQ_Command_rqTextureFromBackBuffer(char *&qData)
+static void ApplyTextureFromBackBuffer(VKTexture *texture, const int *rect)
 {
-    VKTexture *texture = RQ_PopFromQueue<VKTexture *>(qData);
-    int rect[8];
-    for (int i = 0; i < 8; i++)
-        rect[i] = RQ_PopFromQueue<int>(qData);
     if (!texture->image.image || !Samples(texture->image.format, VK_FORMAT_FEATURE_BLIT_DST_BIT))
         return;
     vk::ResolveBack();
     VKImage *back = vk::BackColor();
     VkImageBlit blit = {};
-    blit.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-    blit.srcSubresource.layerCount = 1;
-    blit.dstSubresource = blit.srcSubresource;
-    for (int corner = 0; corner < 2; corner++)
+#ifdef GTASA_WITH_RWVK
+    if (vk::borrowedGpu)
     {
-        blit.srcOffsets[corner].x = rect[corner * 2];
-        blit.srcOffsets[corner].y = rect[corner * 2 + 1];
-        blit.srcOffsets[corner].z = corner;
-        blit.dstOffsets[corner].x = rect[4 + corner * 2];
-        blit.dstOffsets[corner].y = rect[4 + corner * 2 + 1];
-        blit.dstOffsets[corner].z = corner;
+        if (!rwvkClipBlit(rect, {back->width, back->height}, {texture->image.width, texture->image.height}, &blit))
+            return;
     }
-    // inside both images, as glBlitFramebuffer clips: a part of one rectangle that is outside its image takes the
-    // matching part of the other with it, so the copy keeps its scale (clamping each alone stretched a 640-wide
-    // camera's copy, whose rectangles are as wide as the 800-wide one it had before a mode change, #4719)
-    if (!ClipBlit(blit.srcOffsets[0].x, blit.srcOffsets[1].x, blit.dstOffsets[0].x, blit.dstOffsets[1].x,
-                  (int32_t)back->width, (int32_t)texture->image.width) ||
-        !ClipBlit(blit.srcOffsets[0].y, blit.srcOffsets[1].y, blit.dstOffsets[0].y, blit.dstOffsets[1].y,
-                  (int32_t)back->height, (int32_t)texture->image.height))
-        return;
+    else
+#endif
+    {
+        blit.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        blit.srcSubresource.layerCount = 1;
+        blit.dstSubresource = blit.srcSubresource;
+        for (int corner = 0; corner < 2; corner++)
+        {
+            blit.srcOffsets[corner].x = rect[corner * 2];
+            blit.srcOffsets[corner].y = rect[corner * 2 + 1];
+            blit.srcOffsets[corner].z = corner;
+            blit.dstOffsets[corner].x = rect[4 + corner * 2];
+            blit.dstOffsets[corner].y = rect[4 + corner * 2 + 1];
+            blit.dstOffsets[corner].z = corner;
+        }
+        // inside both images, as glBlitFramebuffer clips: a part of one rectangle that is outside its image takes the
+        // matching part of the other with it, so the copy keeps its scale (clamping each alone stretched a 640-wide
+        // camera's copy, whose rectangles are as wide as the 800-wide one it had before a mode change, #4719)
+        if (!ClipBlit(blit.srcOffsets[0].x, blit.srcOffsets[1].x, blit.dstOffsets[0].x, blit.dstOffsets[1].x,
+                      (int32_t)back->width, (int32_t)texture->image.width) ||
+            !ClipBlit(blit.srcOffsets[0].y, blit.srcOffsets[1].y, blit.dstOffsets[0].y, blit.dstOffsets[1].y,
+                      (int32_t)back->height, (int32_t)texture->image.height))
+            return;
+    }
     vk::EndRendering();
     VkImageLayout layout = texture->image.layout;
     if (layout != VK_IMAGE_LAYOUT_GENERAL)
         vk::Transition(texture->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+#ifdef GTASA_WITH_RWVK
+    if (vk::borrowedGpu)
+    {
+        rwvkBlit(vk::Cmd(), back->image, texture->image.image, texture->image.layout, &blit);
+        texture->image.recorded = vkFrameSerial;
+        return;
+    }
+#endif
     // the back buffer's drawing before the copy reads it; a target texture's draws and samples before it's written
     vk::Barrier(VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
                     VK_PIPELINE_STAGE_TRANSFER_BIT,
@@ -805,6 +1097,15 @@ void RQ_Command_rqTextureFromBackBuffer(char *&qData)
                 VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
                     VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
                 VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
+}
+
+void RQ_Command_rqTextureFromBackBuffer(char *&qData)
+{
+    VKTexture *texture = RQ_PopFromQueue<VKTexture *>(qData);
+    int rect[8];
+    for (int i = 0; i < 8; i++)
+        rect[i] = RQ_PopFromQueue<int>(qData);
+    ApplyTextureFromBackBuffer(texture, rect);
 }
 
 void RQ_Command_rqTargetViewport(char *&qData)
@@ -834,12 +1135,32 @@ void RQ_Command_rqTargetScissor(char *&qData)
 
 // glClear's: inside the scissor when it's on, depth only while it's written (glDepthMask), stencil while its write
 // mask has bits
-void RQ_Command_rqTargetClear(char *&qData)
+static void ApplyTargetClear(unsigned flags, const RQVector *clearColor, float clearDepth, int stencil,
+                             const int *clip = nullptr)
 {
-    unsigned int flags = RQ_PopFromQueue<unsigned int>(qData);
-    const RQVector *clearColor = RQ_GetFromQueue<RQVector>(qData);
-    float clearDepth = RQ_PopFromQueue<float>(qData);
-    int stencil = RQ_PopFromQueue<int>(qData);
+#ifdef GTASA_WITH_RWVK
+    if (vk::borrowedGpu)
+    {
+        const bool depth = rwvkGpuHasDepth(vk::borrowedGpu, vk::TargetColor(vk::currentTarget)->image);
+        VkImageAspectFlags aspects = 0;
+        if (depth && (flags & CC_Depth) && vk::DepthWriteEnabled())
+            aspects |= VK_IMAGE_ASPECT_DEPTH_BIT;
+        if (depth && (flags & CC_Stencil) && vk::StencilWriteMask())
+            aspects |= VK_IMAGE_ASPECT_STENCIL_BIT;
+        if (!aspects && !(flags & CC_Color))
+            return;
+        unsigned width, height;
+        vk::TargetSize(vk::currentTarget, width, height);
+        // Only the borrowed GPU has a typed stream. Its per-clear clip never changes draw state.
+        int rect[4];
+        if (!clip && vk::ClearRect(rect[0], rect[1], rect[2], rect[3]))
+            clip = rect;
+        vk::BeginRendering();
+        rwvkClearTarget(vk::Cmd(), {width, height}, clip,
+                        flags & CC_Color ? clearColor->arr : nullptr, aspects, clearDepth, stencil);
+        return;
+    }
+#endif
     VKImage *depth = vk::TargetDepth(vk::currentTarget);
     VkClearAttachment attachments[2];
     uint32_t count = 0;
@@ -883,3 +1204,41 @@ void RQ_Command_rqTargetClear(char *&qData)
     vk::BeginRendering();
     vkCmdClearAttachments(vk::Cmd(), count, attachments, 1, &rect);
 }
+
+void RQ_Command_rqTargetClear(char *&qData)
+{
+    unsigned int flags = RQ_PopFromQueue<unsigned int>(qData);
+    const RQVector *clearColor = RQ_GetFromQueue<RQVector>(qData);
+    float clearDepth = RQ_PopFromQueue<float>(qData);
+    int stencil = RQ_PopFromQueue<int>(qData);
+    ApplyTargetClear(flags, clearColor, clearDepth, stencil);
+}
+
+#ifdef GTASA_WITH_RWVK
+void LibrwInitTexture(void *handle) { ApplyInitTexture(static_cast<VKTexture *>(handle)); }
+void LibrwCreateTarget(void *handle) { ApplyTargetCreate(static_cast<VKRenderTarget *>(handle)); }
+void LibrwSelectTarget(void *handle) { ApplyTargetSelect(static_cast<VKRenderTarget *>(handle)); }
+
+void LibrwMip(const RwvkMip *m)
+{
+    ApplyTextureMip(static_cast<VKTexture *>(m->texture), m->level, m->bytes, m->data);
+}
+
+void LibrwCopyBack(const RwvkBlitRect *copy)
+{
+    ApplyTextureFromBackBuffer(static_cast<VKTexture *>(copy->texture), copy->rect);
+}
+
+void LibrwViewport(const RwvkViewport *view)
+{
+    vk::SetViewport(view->x, view->y, view->width, view->height);
+}
+
+void LibrwClear(const RwvkClear *clear)
+{
+    RQVector color;
+    memcpy(color.arr, clear->color, sizeof(color.arr));
+    ApplyTargetClear(clear->flags, &color, clear->depth, clear->stencil,
+                     clear->rect[2] ? clear->rect : nullptr);
+}
+#endif

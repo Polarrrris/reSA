@@ -95,7 +95,9 @@ void ES2TargetsSetHighPrecision(bool on);
 // render_null.cpp's D3D9 device: PC's gamma ramp (CGamma::setGamma's), 256 16-bit entries a channel as D3DGAMMARAMP
 // has them, applied from the next swap on as the back buffer goes to the window (docs/linux-port.md#gamma)
 void PortRendererSetGammaRamp(const unsigned short *red, const unsigned short *green, const unsigned short *blue);
-// from _rwOpenGLRasterShowRaster, before it queues the swap: the flip's flags (rwRASTERFLIPWAITVSYNC,
+// The reader's display callback. Only the flip flags cross into the swap path.
+RwBool PortShowRaster(void *, void *, RwInt32 flags);
+// Before queueing the swap: the flip's flags (rwRASTERFLIPWAITVSYNC,
 // PORT_RASTERFLIPMAILBOX)
 void PortRendererSetSwapFlags(RwInt32 flags);
 // the render queue's thread waits until hasWork() (called under the wake mutex) is true; the main thread wakes it

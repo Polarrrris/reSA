@@ -1,4 +1,7 @@
 #include "PipelinePlugin.h"
+#ifdef GTASA_LIBRW_SCENE
+#include "scene_plugins.h"
+#endif
 
 #define rwID_PIPELINEPLUGIN 0x0253F2F3
 
@@ -25,6 +28,12 @@ static RwStream *PipelineStreamRead(RwStream *pStream, RwInt32 len, void *pData,
 {
     char *pipelineID = (char *)pData + gPluginOffset;
 
+#ifdef GTASA_LIBRW_SCENE
+    extern int PortLibrwPipelineID(RwStream *, RwInt32, char *, RwInt32);
+    const int imported = PortLibrwPipelineID(pStream, len, pipelineID, size);
+    if (imported)
+        return imported > 0 ? pStream : NULL;
+#endif
     RwStreamRead(pStream, pipelineID, len);
 
     return pStream;
@@ -38,8 +47,17 @@ static RwInt32 PipelineStreamGetSize(const void *pData, RwInt32 offset, RwInt32 
 
 RwBool PipelinePluginAttach()
 {
-    gPluginOffset =
-        RpAtomicRegisterPlugin(sizeof(uint32), rwID_PIPELINEPLUGIN, PipelineConstructor, NULL, PipelineCopy);
+#ifdef GTASA_LIBRW_SCENE
+    if (PortLibrwSceneEnabled())
+    {
+        typedef scenePlugin::Lifecycle<scenePlugin::Pipeline> Pipeline;
+        gPluginOffset = RpAtomicRegisterPlugin(sizeof(scenePlugin::Pipeline), scenePlugin::pipelineID,
+                                               Pipeline::construct, NULL, Pipeline::copy);
+    }
+    else
+#endif
+        gPluginOffset =
+            RpAtomicRegisterPlugin(sizeof(uint32), rwID_PIPELINEPLUGIN, PipelineConstructor, NULL, PipelineCopy);
 
     if (gPluginOffset != -1)
     {

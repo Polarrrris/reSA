@@ -227,7 +227,7 @@ enum
 static void Run(const char *name, const RwMatrixWeights *weights, RwUInt32 lockMode, RwUInt32 expectedSkinBytes)
 {
     // header storage for a resource entry, its header and one mesh's instance data, as _rxOpenGLInstance lays it out
-    static RwUInt8 resEntryMemory[sizeof(RwResEntry) + sizeof(RxOpenGLResEntryHeader) +
+    alignas(RwResEntry) static RwUInt8 resEntryMemory[sizeof(RwResEntry) + sizeof(RxOpenGLResEntryHeader) +
                                   sizeof(RxOpenGLMeshInstanceData)];
     RwResEntry *resEntry = (RwResEntry *)resEntryMemory;
     RxOpenGLMeshInstanceData *instanceData = (RxOpenGLMeshInstanceData *)((RxOpenGLResEntryHeader *)(resEntry + 1) + 1);
@@ -240,6 +240,9 @@ static void Run(const char *name, const RwMatrixWeights *weights, RwUInt32 lockM
     RpAtomic atomic;
     RpMeshHeader meshHeader;
 
+#ifdef GTASA_LIBRW_MESH_ENTRY
+    CHECK((uintptr_t)instanceData % alignof(RxOpenGLMeshInstanceData) == 0);
+#endif
     memset(resEntryMemory, 0, sizeof(resEntryMemory));
     memset(&morphTarget, 0, sizeof(morphTarget));
     memset(&geometry, 0, sizeof(geometry));

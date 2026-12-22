@@ -1,4 +1,11 @@
 #include "baraster.h"
+#ifdef GTASA_LIBRW_OBJECT_ABI
+#include "raster_abi.h"
+#endif
+#ifdef GTASA_LIBRW_SCENE
+#include "host_objects.h"
+static LibrwObjectStore *rasterStore;
+#endif
 
 #include "plcore/baerr.h"
 
@@ -13,7 +20,12 @@ static const char rcsid[] = "@@@@(#)$Id: //RenderWare/RW36Active/rwsdk/src/baras
 #define rwRASTERLOCKMIPLEVELSHIFT 8  /* real name unknown */
 
 /* Android's (sizeof(RwRaster) is the original's 0x34): the first of the file's .data (8e2518) */
+#ifdef GTASA_LIBRW_OBJECT_ABI
+#include "registry.h"
+#define rasterTKList (*LibrwRwRasterRegistry())
+#else
 RwPluginRegistry rasterTKList = {sizeof(RwRaster), sizeof(RwRaster), 0, 0, NULL, NULL};
+#endif
 
 static RwInt32 _rwRasterFreeListBlockSize = 128; /* a free list's default block size */
 static RwInt32 _rwRasterFreeListPreallocBlocks = 1;
@@ -30,6 +42,7 @@ RwInt32 RwRasterGetPluginOffset(RwUInt32 pluginID)
     return result;
 }
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwRaster *RwRasterGetCurrentContext(void)
 {
     RwInt32 top = RWRASTERGLOBAL(rasterSP);
@@ -37,14 +50,18 @@ RwRaster *RwRasterGetCurrentContext(void)
 
     return raster;
 }
+#endif
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwRaster *RwRasterRenderScaled(RwRaster *raster, RwRect *rect)
 {
     RWSRCGLOBAL(stdFunc[rwSTANDARDRASTERRENDERSCALED])(raster, rect, 0);
 
     return raster;
 }
+#endif
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwRaster *RwRasterGetOffset(RwRaster *raster, RwInt16 *xOffset, RwInt16 *yOffset)
 {
     *xOffset = raster->nOffsetX;
@@ -52,14 +69,18 @@ RwRaster *RwRasterGetOffset(RwRaster *raster, RwInt16 *xOffset, RwInt16 *yOffset
 
     return raster;
 }
+#endif
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwRaster *RwRasterUnlock(RwRaster *raster)
 {
     RWSRCGLOBAL(stdFunc[rwSTANDARDRASTERUNLOCK])(NULL, raster, 0);
 
     return raster;
 }
+#endif
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwBool RwRasterClear(RwInt32 pixelValue)
 {
     RwBool result;
@@ -77,14 +98,18 @@ RwBool RwRasterClear(RwInt32 pixelValue)
 
     return result;
 }
+#endif
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwBool RwRasterValidatePlugins(const RwRaster *raster)
 {
     RwBool ret = TRUE;
 
     return ret;
 }
+#endif
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwRaster *RwRasterRenderFast(RwRaster *raster, RwInt32 x, RwInt32 y)
 {
     RwRect rRect;
@@ -96,7 +121,9 @@ RwRaster *RwRasterRenderFast(RwRaster *raster, RwInt32 x, RwInt32 y)
 
     return raster;
 }
+#endif
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwBool RwRasterClearRect(RwRect *rect, RwInt32 pixelValue)
 {
     RwStandardFunc RasterClearRectFunc = RWSRCGLOBAL(stdFunc[rwSTANDARDRASTERCLEARRECT]);
@@ -105,7 +132,9 @@ RwBool RwRasterClearRect(RwRect *rect, RwInt32 pixelValue)
 
     return TRUE;
 }
+#endif
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwRaster *RwRasterRender(RwRaster *raster, RwInt32 x, RwInt32 y)
 {
     RwRect rRect;
@@ -117,7 +146,9 @@ RwRaster *RwRasterRender(RwRaster *raster, RwInt32 x, RwInt32 y)
 
     return raster;
 }
+#endif
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwRaster *RwRasterUnlockPalette(RwRaster *raster)
 {
     RwStandardFunc RasterUnlockPaletteFunc = RWSRCGLOBAL(stdFunc[rwSTANDARDRASTERUNLOCKPALETTE]);
@@ -129,18 +160,64 @@ RwRaster *RwRasterUnlockPalette(RwRaster *raster)
 
     return raster;
 }
+#endif
 
+static void RasterFree(RwRaster *raster)
+{
+#ifdef GTASA_LIBRW_SCENE
+    if (rasterStore)
+    {
+        LibrwObjectFree(rasterStore, raster);
+        return;
+    }
+#endif
+    RwFreeListFree(RWRASTERGLOBAL(rasterFreeList), raster);
+}
+
+#ifdef GTASA_LIBRW_OBJECT_ABI
+static RwRaster *RasterAllocate(void)
+{
+    return RwFreeListAlloc(RWRASTERGLOBAL(rasterFreeList), rwMEMHINTDUR_EVENT | rwID_RASTERMODULE);
+}
+
+static void RasterEmptyContext(void)
+{
+    RWERRORCORE((E_RW_RASTERSTACKEMPTY));
+}
+
+static void RasterBind(void)
+{
+    LibrwRasterHost host = {
+        .plugins = &rasterTKList,
+#ifdef GTASA_LIBRW_SCENE
+        .store = rasterStore,
+#endif
+        .allocate = RasterAllocate,
+        .release = RasterFree,
+        .services = &RWSRCGLOBAL(stdFunc[0]),
+        .stack = RWRASTERGLOBAL(rasterStack),
+        .sp = &RWRASTERGLOBAL(rasterSP),
+        .purge = _rwResourcesPurge,
+        .emptyContext = RasterEmptyContext
+    };
+    LibrwBindRasters(&host);
+}
+#endif
+
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwBool RwRasterDestroy(RwRaster *raster)
 {
     _rwPluginRegistryDeInitObject(&rasterTKList, raster);
 
     RWSRCGLOBAL(stdFunc[rwSTANDARDRASTERDESTROY])(NULL, raster, 0);
 
-    RwFreeListFree(RWRASTERGLOBAL(rasterFreeList), raster);
+    RasterFree(raster);
 
     return TRUE;
 }
+#endif
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwRaster *RwRasterPushContext(RwRaster *raster)
 {
     if (RWSRCGLOBAL(stdFunc[rwSTANDARDSETRASTERCONTEXT])(NULL, raster, 0))
@@ -155,7 +232,9 @@ RwRaster *RwRasterPushContext(RwRaster *raster)
 
     return NULL;
 }
+#endif
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwInt32 RwRasterRegisterPlugin(RwInt32 size, RwUInt32 pluginID, RwPluginObjectConstructor constructCB,
                                RwPluginObjectDestructor destructCB, RwPluginObjectCopy copyCB)
 {
@@ -165,8 +244,10 @@ RwInt32 RwRasterRegisterPlugin(RwInt32 size, RwUInt32 pluginID, RwPluginObjectCo
 
     return plug;
 }
+#endif
 
 /* VC6 keeps palettePtr in lockMode's argument slot */
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwUInt8 *RwRasterLockPalette(RwRaster *raster, RwInt32 lockMode)
 {
     RwUInt8 *palettePtr;
@@ -178,7 +259,9 @@ RwUInt8 *RwRasterLockPalette(RwRaster *raster, RwInt32 lockMode)
 
     return NULL;
 }
+#endif
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwRaster *RwRasterPopContext(void)
 {
     RwInt32 top;
@@ -200,7 +283,9 @@ RwRaster *RwRasterPopContext(void)
 
     return NULL;
 }
+#endif
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwInt32 RwRasterGetNumLevels(RwRaster *raster)
 {
     RwStandardFunc GetMipLevelsFunc;
@@ -219,7 +304,9 @@ RwInt32 RwRasterGetNumLevels(RwRaster *raster)
 
     return -1;
 }
+#endif
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwRaster *RwRasterShowRaster(RwRaster *raster, void *dev, RwUInt32 flags)
 {
     RwStandardFunc RasterShowRasterFunc;
@@ -235,7 +322,9 @@ RwRaster *RwRasterShowRaster(RwRaster *raster, void *dev, RwUInt32 flags)
 
     return NULL;
 }
+#endif
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwRaster *RwRasterSubRaster(RwRaster *subRaster, RwRaster *raster, RwRect *rect)
 {
     if (subRaster->cFlags & rwRASTERDONTALLOCATE)
@@ -255,12 +344,19 @@ RwRaster *RwRasterSubRaster(RwRaster *subRaster, RwRaster *raster, RwRect *rect)
 
     return NULL;
 }
+#endif
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwRaster *RwRasterCreate(RwInt32 width, RwInt32 height, RwInt32 depth, RwInt32 flags)
 {
     RwRaster *raster;
 
-    raster = (RwRaster *)RwFreeListAlloc(RWRASTERGLOBAL(rasterFreeList), rwMEMHINTDUR_EVENT | rwID_RASTERMODULE);
+#ifdef GTASA_LIBRW_SCENE
+    if (rasterStore)
+        raster = (RwRaster *)LibrwObjectNew(rasterStore);
+    else
+#endif
+        raster = (RwRaster *)RwFreeListAlloc(RWRASTERGLOBAL(rasterFreeList), rwMEMHINTDUR_EVENT | rwID_RASTERMODULE);
     if (raster)
     {
         const RwStandardFunc RasterCreateFunc = RWSRCGLOBAL(stdFunc[rwSTANDARDRASTERCREATE]);
@@ -278,7 +374,7 @@ RwRaster *RwRasterCreate(RwInt32 width, RwInt32 height, RwInt32 depth, RwInt32 f
 
         if (!RasterCreateFunc(NULL, raster, flags))
         {
-            RwFreeListFree(RWRASTERGLOBAL(rasterFreeList), raster);
+            RasterFree(raster);
             return NULL;
         }
 
@@ -289,7 +385,9 @@ RwRaster *RwRasterCreate(RwInt32 width, RwInt32 height, RwInt32 depth, RwInt32 f
 
     return NULL;
 }
+#endif
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwUInt8 *RwRasterLock(RwRaster *raster, RwUInt8 level, RwInt32 lockMode)
 {
     RwUInt8 *pixelPtr;
@@ -303,9 +401,21 @@ RwUInt8 *RwRasterLock(RwRaster *raster, RwUInt8 level, RwInt32 lockMode)
 
     return NULL;
 }
+#endif
 
 void *_rwRasterClose(void *instance, RwInt32 offset, RwInt32 size)
 {
+#ifdef GTASA_LIBRW_OBJECT_ABI
+    LibrwBindRasters(NULL);
+#endif
+#ifdef GTASA_LIBRW_SCENE
+    if (rasterStore)
+    {
+        LibrwObjectsClose(rasterStore, NULL);
+        rasterStore = NULL;
+    }
+    else
+#endif
     if (RWRASTERGLOBAL(rasterFreeList))
     {
         RwFreeListDestroy(RWRASTERGLOBAL(rasterFreeList));
@@ -338,6 +448,19 @@ void *_rwRasterOpen(void *instance, RwInt32 offset, RwInt32 size)
 
     RWRASTERGLOBAL(rasterSP) = 0;
     RWRASTERGLOBAL(rasterStack[0]) = &RWRASTERGLOBAL(dummyRaster);
+#ifdef GTASA_LIBRW_SCENE
+    if (PortLibrwObjectsEnabled())
+    {
+        rasterStore = LibrwObjectsOpen(LIBRW_RASTER, rasterTKList.sizeOfStruct);
+        if (!rasterStore)
+            return NULL;
+#ifdef GTASA_LIBRW_OBJECT_ABI
+        RasterBind();
+#endif
+        rasterModule.numInstances++;
+        return instance;
+    }
+#endif
 
     RWRASTERGLOBAL(rasterFreeList) =
         RwFreeListCreateAndPreallocateSpace(rasterTKList.sizeOfStruct, _rwRasterFreeListBlockSize, sizeof(RwUInt32),
@@ -348,6 +471,9 @@ void *_rwRasterOpen(void *instance, RwInt32 offset, RwInt32 size)
         return NULL;
     }
 
+#ifdef GTASA_LIBRW_OBJECT_ABI
+    RasterBind();
+#endif
     rasterModule.numInstances++;
 
     return instance;

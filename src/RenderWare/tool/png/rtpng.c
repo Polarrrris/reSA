@@ -161,6 +161,7 @@ static void PNGFree(png_structp png_ptr, png_voidp memPtr)
     RwFree(memPtr);
 }
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 static void PNGWrite(png_structp png_ptr, png_bytep data, png_size_t length)
 {
     RwStream *stream;
@@ -324,6 +325,7 @@ RwImage *RtPNGImageWrite(RwImage *image, const RwChar *imageName)
 
     return image;
 }
+#endif
 
 RwImage *RtPNGImageRead(const RwChar *imageName)
 {

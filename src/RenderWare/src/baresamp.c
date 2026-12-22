@@ -1,3 +1,6 @@
+#ifdef GTASA_LIBRW_OBJECT_ABI
+#include "resample_abi.h"
+#else
 #include <rwcore.h>
 
 /* The number left in this file is the 32 bits a pixel of the images it resamples in (#4452) */
@@ -208,3 +211,5 @@ RwImage *RwImageCreateResample(const RwImage *srcImage, RwInt32 width, RwInt32 h
 
     return dstImage;
 }
+
+#endif /* GTASA_LIBRW_OBJECT_ABI */

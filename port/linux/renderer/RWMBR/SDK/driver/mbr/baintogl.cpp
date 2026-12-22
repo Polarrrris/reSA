@@ -2,6 +2,7 @@
 #include <string.h>
 
 #include "baintogl.h"
+static void ClearTarget(const RwRGBA *color, RwInt32 mask, const RwRect *clip);
 #include "barstate.h"
 #include "../common/barwtyp.h"
 #include "../../gl2toes2/emuinternal.h"
@@ -386,9 +387,7 @@ RwBool _rwOpenGLCameraClear(void *inOut, void *in, RwInt32 nIn)
     RwCamera *camera = (RwCamera *)inOut;
     RwRaster *camRaster = camera->frameBuffer;
     RwRaster *rasParent;
-    RwBool clearSubRect;
-    GLbitfield clearType;
-    RwBool stencilOn, depthWriteOn;
+    RwRect clip = {camRaster->nOffsetX, camRaster->nOffsetY, camRaster->width, camRaster->height};
     RwCamera *oldCamera = dgGGlobals.curCamera;
     RQRenderTarget *prevTarget = RQRenderTarget::GetSelectedTarget();
 
@@ -404,9 +403,23 @@ RwBool _rwOpenGLCameraClear(void *inOut, void *in, RwInt32 nIn)
         dgGGlobals.curCamera = camera;
     }
 
+    rasParent = camRaster;
+    while (rasParent != rasParent->parent) rasParent = rasParent->parent;
+    bool sub = rasParent->width != clip.w || rasParent->height != clip.h ||
+               rasParent->nOffsetX != clip.x || rasParent->nOffsetY != clip.y;
+    ClearTarget((const RwRGBA *)in, nIn, sub ? &clip : NULL);
+    dgGGlobals.curCamera = oldCamera;
+    RQRenderTarget::Select(prevTarget, false);
+    return TRUE;
+}
+
+static void ClearTarget(const RwRGBA *in, RwInt32 nIn, const RwRect *clip)
+{
+    GLbitfield clearType;
+    RwBool stencilOn, depthWriteOn;
     if (nIn & rwCAMERACLEARIMAGE)
     {
-        RwRGBA *col = (RwRGBA *)in;
+        const RwRGBA *col = (const RwRGBA *)in;
 
         emu_glClearColor((RwReal)col->red * (1.0f / 255.0f), (RwReal)col->green * (1.0f / 255.0f),
                          (RwReal)col->blue * (1.0f / 255.0f), (RwReal)col->alpha * (1.0f / 255.0f));
@@ -422,25 +435,10 @@ RwBool _rwOpenGLCameraClear(void *inOut, void *in, RwInt32 nIn)
         clearType |= GL_STENCIL_BUFFER_BIT;
     }
 
-    rasParent = camRaster;
-    while (rasParent != rasParent->parent)
-    {
-        rasParent = rasParent->parent;
-    }
-
-    if ((rasParent->width == camRaster->width) && (rasParent->height == camRaster->height) &&
-        (rasParent->nOffsetX == camRaster->nOffsetX) && (rasParent->nOffsetY == camRaster->nOffsetY))
-    {
-        clearSubRect = FALSE;
-    }
-    else
-    {
+    if (clip) {
         emu_glEnable(GL_SCISSOR_TEST);
-        emu_glScissor(camRaster->nOffsetX, _rwOpenGLGetEngineWindowHeight() - camRaster->nOffsetY - camRaster->height,
-                      camRaster->width, camRaster->height);
-        clearSubRect = TRUE;
+        emu_glScissor(clip->x, _rwOpenGLGetEngineWindowHeight() - clip->y - clip->h, clip->w, clip->h);
     }
-
     _rwOpenGLGetRenderState(rwRENDERSTATESTENCILENABLE, &stencilOn);
     _rwOpenGLGetRenderState(rwRENDERSTATEZWRITEENABLE, &depthWriteOn);
 
@@ -452,28 +450,12 @@ RwBool _rwOpenGLCameraClear(void *inOut, void *in, RwInt32 nIn)
         }
     }
 
-    if ((nIn & rwCAMERACLEARZ) && !depthWriteOn)
-    {
-        renderQueue->QueueCommand(rqEnableDepthWrite);
-        {
-            const unsigned int send = 1;
-            renderQueue->QueueData(&send, sizeof(send));
-        }
-        renderQueue->ApplyQueued();
-
-        emu_glClear(clearType);
-
-        renderQueue->QueueCommand(rqEnableDepthWrite);
-        {
-            const unsigned int send = 0;
-            renderQueue->QueueData(&send, sizeof(send));
-        }
-        renderQueue->ApplyQueued();
-    }
-    else
-    {
-        emu_glClear(clearType);
-    }
+    const bool enableDepth = (nIn & rwCAMERACLEARZ) && !depthWriteOn;
+    if (enableDepth)
+        RQ_QueueState(rqEnableDepthWrite, 1u);
+    emu_glClear(clearType);
+    if (enableDepth)
+        RQ_QueueState(rqEnableDepthWrite, 0u);
 
     if (nIn & rwCAMERACLEARSTENCIL)
     {
@@ -483,15 +465,8 @@ RwBool _rwOpenGLCameraClear(void *inOut, void *in, RwInt32 nIn)
         }
     }
 
-    if (clearSubRect == TRUE)
-    {
+    if (clip)
         emu_glDisable(GL_SCISSOR_TEST);
-    }
-
-    dgGGlobals.curCamera = oldCamera;
-    RQRenderTarget::Select(prevTarget, false);
-
-    return TRUE;
 }
 
 RwBool _rwOpenGLRasterLock(void *pPixels, void *rasterIn, RwInt32 accessMode)
@@ -1200,6 +1175,18 @@ RwBool _rwOpenGLRasterDestroy(void *inOut, void *ras, RwInt32 flags)
 
     return TRUE;
 }
+
+#ifdef GTASA_RWVK_STATES
+extern "C" void PortLibrwTextureAniso(RwRaster *raster, int level)
+{
+    if (raster && RQHasCap(RQC_Aniso))
+    {
+        RQTexture *tex = RASTEREXTFROMRASTER(raster)->tex;
+        if (tex)
+            tex->SetAniso(level >= 4 ? AM_High : level >= 2 ? AM_Normal : AM_Disabled);
+    }
+}
+#endif
 
 RwBool _rwOpenGLTextureSetRaster(void *inOut, void *ras, RwInt32 flags)
 {

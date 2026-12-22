@@ -9,6 +9,7 @@ static const char rcsid[] = "@@(#)$Id: //RenderWare/RW36Active/rwsdk/world/bamat
 /* how many entries a full material list grows by: name ours, not the original's (unconfirmed) */
 #define rpMATERIALLISTGRANULARITY 20
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RpMaterialList *_rpMaterialListDeinitialize(RpMaterialList *matList)
 {
     RpMaterial **materialArray = matList->materials;
@@ -33,6 +34,7 @@ RpMaterialList *_rpMaterialListDeinitialize(RpMaterialList *matList)
 
     return matList;
 }
+#endif
 
 RpMaterialList *_rpMaterialListInitialize(RpMaterialList *matList)
 {
@@ -115,6 +117,7 @@ RpMaterialList *_rpMaterialListSetSize(RpMaterialList *matList, RwInt32 size)
     return matList;
 }
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwInt32 _rpMaterialListAppendMaterial(RpMaterialList *matList, RpMaterial *material)
 {
     RpMaterial **materials;
@@ -166,6 +169,7 @@ RwInt32 _rpMaterialListFindMaterialIndex(const RpMaterialList *matList, const Rp
 
     return numMats;
 }
+#endif
 
 static RwUInt32 MaterialListStreamGetSizeActual(const RpMaterialList *matList)
 {
@@ -241,6 +245,7 @@ const RpMaterialList *_rpMaterialListStreamWrite(const RpMaterialList *matList, 
     return matList;
 }
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RpMaterialList *_rpMaterialListStreamRead(RwStream *stream, RpMaterialList *matList)
 {
     RwInt32 len;
@@ -331,3 +336,5 @@ RpMaterialList *_rpMaterialListStreamRead(RwStream *stream, RpMaterialList *matL
     RWERROR((E_RW_BADVERSION));
     return NULL;
 }
+
+#endif

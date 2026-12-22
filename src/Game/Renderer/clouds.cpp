@@ -116,6 +116,11 @@ void CClouds::Init()
 
 void CClouds::Shutdown()
 {
+    if (gpMoonMask)
+    {
+        RwTextureDestroy(gpMoonMask);
+        gpMoonMask = NULL;
+    }
     RwTextureDestroy(gpCloudTex[0]);
     gpCloudTex[0] = NULL;
     RwTextureDestroy(gpCloudTex[1]);

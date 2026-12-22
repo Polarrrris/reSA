@@ -1,3 +1,24 @@
+#ifdef GTASA_LIBRW_OBJECT_ABI
+#include "dictionary_abi.h"
+
+/* The existing schema-init call is the allocator binding point. */
+static void *dictionaryAllocate(RwUInt32 bytes, RwUInt32 hint)
+{
+    return RwMalloc(bytes, hint);
+}
+
+static void dictionaryRelease(void *object)
+{
+    RwFree(object);
+}
+
+RtDictSchema *RtDictSchemaInit(RtDictSchema *schema)
+{
+    const LibrwDictionaryHost host = {dictionaryAllocate, dictionaryRelease};
+    LibrwBindDictionary(&host);
+    return LibrwDictionarySchemaInit(schema);
+}
+#else
 #include <rwcore.h>
 #include <rpcriter.h>
 #include <rtdict.h>
@@ -356,3 +377,5 @@ RwBool RtDictSchemaForAllDictionaries(RtDictSchema *schema, RtDictCallBack *call
 
     return TRUE;
 }
+
+#endif /* GTASA_LIBRW_OBJECT_ABI */

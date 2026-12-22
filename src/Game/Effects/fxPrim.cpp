@@ -47,11 +47,10 @@ FxPrimBP_c::~FxPrimBP_c()
         m_texturePtr3 = NULL;
     }
 
-    // this build tests the third one twice, and never the fourth
-    if (m_texturePtr3)
+    if (m_texturePtr4)
     {
-        RwTextureDestroy(m_texturePtr3);
-        m_texturePtr3 = NULL;
+        RwTextureDestroy(m_texturePtr4);
+        m_texturePtr4 = NULL;
     }
 }
 

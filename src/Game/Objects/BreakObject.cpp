@@ -1,4 +1,7 @@
 #include "BreakObject.h"
+#ifdef GTASA_LIBRW_RECORDS
+#include "game_input.h"
+#endif
 #include "Object.h"
 #include "ObjectData.h"
 #include "../Collision/ColModel.h"
@@ -124,6 +127,46 @@ RwStream *BreakableStreamRead(RwStream *pStream, RwInt32 len, void *pData, RwInt
 {
     BreakInfo_t **ppInfo = RWPLUGINOFFSET(BreakInfo_t *, pData, g_BreakablePlugin);
 
+#ifdef GTASA_LIBRW_RECORDS
+    LibrwGameInput input;
+    if (!input.read(pStream, len, LIBRW_BREAK)) return NULL;
+    const LibrwFragments &record = input.record.fragments;
+    BreakInfo_t *next = NULL;
+    if (record.arrays)
+    {
+        // Keep native pointers before the byte arrays. The wire data ends on
+        // a four-byte boundary, insufficient for a pointer on LP64.
+        const size_t handles = record.groups * sizeof(RwTexture *);
+        char *storage = new char[sizeof(BreakInfo_t) + handles + record.bytes];
+        if (!storage) return NULL;
+        next = (BreakInfo_t *)storage;
+        next->version = record.version;
+        next->numVerts = record.vertices;
+        next->numTris = record.triangles;
+        next->numGroups = record.groups;
+        next->pTexture = (RwTexture **)(storage + sizeof(BreakInfo_t));
+        char *arrays = storage + sizeof(BreakInfo_t) + handles;
+        memcpy(arrays, record.arrays, record.bytes);
+        next->verts = (float *)arrays;
+        next->texCoords = (float *)(arrays + record.uv);
+        next->preLitCols = (uint8 *)(arrays + record.colours);
+        next->vtxIndices = (uint16 *)(arrays + record.indices);
+        next->groupId = (uint16 *)(arrays + record.groupIds);
+        next->texNames = (Name32_t *)(arrays + record.names);
+        next->texMaskNames = (Name32_t *)(arrays + record.masks);
+        next->matCols = (float *)(arrays + record.materials);
+        for (uint32 i = 0; i < record.groups; ++i)
+        {
+            char name[33] = {}, mask[33] = {};
+            memcpy(name, next->texNames[i].name, 32);
+            memcpy(mask, next->texMaskNames[i].name, 32);
+            next->pTexture[i] = RwTextureRead(name, mask[0] ? mask : NULL);
+        }
+    }
+    if (*ppInfo) BreakableDestructor(pData, offset, size);
+    *ppInfo = next;
+    return pStream;
+#else
     // the ports' (#4421): PC's 32-bit presence value, then PC's 0x34-byte header
     fakePtr Present = 0;
     RwStreamRead(pStream, &Present, sizeof(Present));
@@ -211,6 +254,7 @@ RwStream *BreakableStreamRead(RwStream *pStream, RwInt32 len, void *pData, RwInt
     }
 
     return pStream;
+#endif
 }
 
 RwInt32 BreakableStreamGetSize(const void *pData, RwInt32 offset, RwInt32 size)

@@ -1,6 +1,10 @@
 // Partial: declarations are added as decompiled units need them.
 #pragma once
 
+#ifdef GTASA_LIBRW_OBJECT_ABI
+#include "device_light_abi.h"
+#endif
+
 #include "../../../../os/mbr/ostypes.h"
 #include "../../../../src/plcore/bacolor.h"
 #include "../../../balight.h"
@@ -32,7 +36,9 @@ extern "C" RwReal _rwOpenGLOpaqueBlack[4];
 extern "C" RwBool _rwOpenGLLightingEnabled;
 extern "C" RwBool _rwOpenGLColorMaterialEnabled;
 extern "C" RwBool _rwOpenGLNormalizeEnabled;
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwBool _rpOpenGLLightPluginAttach();
+#endif
 RwBool _rwOpenGLLightsOpen();
 RwBool _rwOpenGLLightsClose();
 void _rwOpenGLLightsEnable(const RwBool enableLighting);

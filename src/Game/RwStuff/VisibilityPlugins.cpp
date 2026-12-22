@@ -35,6 +35,12 @@
 
 typedef RwBool (*ClumpVisibilityCallback)(RpClump *);
 
+#ifdef GTASA_LIBRW_SCENE
+#include "scene_plugins.h"
+typedef scenePlugin::AtomicVisibility AtomicVisibilityPlugin;
+typedef scenePlugin::FrameVisibility FrameVisibilityPlugin;
+typedef scenePlugin::ClumpVisibility<RpClump> ClumpVisibilityPlugin;
+#else
 struct AtomicVisibilityPlugin
 {
     int16 m_modelId;
@@ -51,6 +57,7 @@ struct ClumpVisibilityPlugin
     ClumpVisibilityCallback m_visibilityCB;
     int32 m_alpha;
 };
+#endif
 
 #define ATOMICPLG(atom, var) (RWPLUGINOFFSET(AtomicVisibilityPlugin, atom, ms_atomicPluginOffset)->var)
 #define FRAMEPLG(frame, var) (RWPLUGINOFFSET(FrameVisibilityPlugin, frame, ms_framePluginOffset)->var)
@@ -155,6 +162,21 @@ void *CVisibilityPlugins::ClumpDestructor(void *pClump, RwInt32 offset, RwInt32 
 
 RwBool CVisibilityPlugins::PluginAttach()
 {
+#ifdef GTASA_LIBRW_SCENE
+    if (PortLibrwSceneEnabled())
+    {
+        typedef scenePlugin::Lifecycle<AtomicVisibilityPlugin> Atomic;
+        typedef scenePlugin::Lifecycle<FrameVisibilityPlugin> Frame;
+        typedef scenePlugin::Lifecycle<ClumpVisibilityPlugin> Clump;
+        ms_atomicPluginOffset = RpAtomicRegisterPlugin(sizeof(AtomicVisibilityPlugin), scenePlugin::atomicVisibility,
+                                                       Atomic::construct, NULL, Atomic::copy);
+        ms_framePluginOffset = RwFrameRegisterPlugin(sizeof(FrameVisibilityPlugin), scenePlugin::frameVisibility,
+                                                     Frame::construct, NULL, Frame::copy);
+        ms_clumpPluginOffset = RpClumpRegisterPlugin(sizeof(ClumpVisibilityPlugin), scenePlugin::clumpVisibility,
+                                                     Clump::construct, NULL, Clump::copy);
+        return ms_atomicPluginOffset > 0 && ms_framePluginOffset > 0 && ms_clumpPluginOffset > 0;
+    }
+#endif
     ms_atomicPluginOffset = RpAtomicRegisterPlugin(sizeof(AtomicVisibilityPlugin), rwID_VISIBILITYATOMIC,
                                                    AtomicConstructor, AtomicDestructor, AtomicCopyConstructor);
 

@@ -15,6 +15,7 @@
 bool MissingAssetsShown();
 // at start-up (CStreaming::Init2), when shown: the checker and the MISSING textures
 void MissingAssetsInit();
+void MissingAssetsShutdown();
 // the dictionary every stand-in TXD has as its parent: CTxdStore::TxdStoreFindCB gives the checker when it gets there.
 // NULL when not shown
 RwTexDictionary *MissingAssetsParentTxd();

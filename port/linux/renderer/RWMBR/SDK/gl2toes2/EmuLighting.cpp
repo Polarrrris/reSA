@@ -188,7 +188,8 @@ void emu_glLightfv(GLenum lightId, GLenum pname, const GLfloat *params)
         break;
     }
     case GL_SPOT_DIRECTION:
-        isDirty = light.spotDirection.Set(params[0], params[1], params[2], params[3]);
+        // GL_SPOT_DIRECTION has three components
+        isDirty = light.spotDirection.Set(params[0], params[1], params[2], 0.0f);
         break;
     case GL_SPOT_CUTOFF:
         if (light.spotCutoff != params[0])

@@ -5,6 +5,10 @@
 /* RWERROR: rpdbgerr.h's release one, with the world plugin's ID from this folder's rpplugin.h */
 #include <rpdbgerr.h>
 #include "bamateri.h"
+#ifdef GTASA_LIBRW_SCENE
+#include "host_objects.h"
+static LibrwObjectStore *materialStore;
+#endif
 
 /* The numbers left in this file: the free list's block size and a new material's opaque white (#4452) */
 
@@ -15,8 +19,15 @@ static const char rcsid[] = "@@(#)$Id: //RenderWare/RW36Active/rwsdk/world/bamat
 #define RWMATERIALGLOBAL(var) (RWPLUGINOFFSET(rpMaterialGlobals, RwEngineInstance, materialModule.globalsOffset)->var)
 
 /* Android's, static there too, with its values, which are the original's: the file's .data (8d62a4-8d62d0) */
+#ifdef GTASA_LIBRW_OBJECT_ABI
+#include "registry.h"
+#define materialTKList (*LibrwMaterialRegistry())
+#else
 static RwPluginRegistry materialTKList = {sizeof(RpMaterial), sizeof(RpMaterial), 0, 0, NULL, NULL};
+#endif
+#ifndef GTASA_LIBRW_OBJECT_ABI
 static RwSurfaceProperties defaultSurfaceProperties = {1.0f, 1.0f, 1.0f};
+#endif
 static RwInt32 _rpMaterialFreeListBlockSize = 256; /* a free list's default block size */
 static RwInt32 _rpMaterialFreeListPreallocBlocks = 1;
 static RwFreeList _rpMaterialFreeList;
@@ -25,10 +36,13 @@ static RwFreeList _rpMaterialFreeList;
    rights). The module (Android's static) comes after them, and it and the plugin ID are set to 0: the original's .bss
    has the four as the value, the free list, the plugin ID and the module (c924e8-c92518), which VC6 gives only with
    the last two initialised, in this order (symptom 2026-11-19-2241) */
+#ifndef GTASA_LIBRW_OBJECT_ABI
 static RwUInt32 materialRightsPlugin = 0;
 static RwUInt32 materialRightsValue;
+#endif
 static RwModuleInfo materialModule = {0, 0};
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwStream *_rpReadMaterialRights(RwStream *s, RwInt32 len, void *obj, RwInt32 off, RwInt32 size)
 {
     if (!RwStreamReadInt32(s, (RwInt32 *)&materialRightsPlugin, sizeof(RwInt32)))
@@ -46,6 +60,8 @@ RwStream *_rpReadMaterialRights(RwStream *s, RwInt32 len, void *obj, RwInt32 off
 
     return s;
 }
+
+#endif
 
 RwStream *_rpWriteMaterialRights(RwStream *s, RwInt32 len, const void *obj, RwInt32 off, RwInt32 size)
 {
@@ -76,6 +92,7 @@ RwInt32 _rpSizeMaterialRights(const void *obj, RwInt32 off, RwInt32 size)
     return 0;
 }
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 void _rpMaterialSetDefaultSurfaceProperties(const RwSurfaceProperties *surfaceProps)
 {
     if (!surfaceProps)
@@ -90,15 +107,52 @@ void _rpMaterialSetDefaultSurfaceProperties(const RwSurfaceProperties *surfacePr
     }
 }
 
+#endif
+
 void RpMaterialSetFreeListCreateParams(RwInt32 blockSize, RwInt32 numBlocksToPrealloc)
 {
     _rpMaterialFreeListBlockSize = blockSize;
     _rpMaterialFreeListPreallocBlocks = numBlocksToPrealloc;
 }
 
+#ifdef GTASA_LIBRW_OBJECT_ABI
+#include "object_abi.h"
+
+static RpMaterial *allocateMaterial(void)
+{
+    return (RpMaterial *)RwFreeListAlloc(RWMATERIALGLOBAL(matFreeList), rwMEMHINTDUR_EVENT | rwID_MATERIAL);
+}
+
+static void releaseMaterial(RpMaterial *material)
+{
+    RwFreeListFree(RWMATERIALGLOBAL(matFreeList), material);
+}
+
+static void bindMaterials(void)
+{
+    const LibrwMaterialHost host = {&materialTKList, materialStore,
+                                    allocateMaterial, releaseMaterial};
+    LibrwBindMaterials(&host);
+}
+#endif
+
 void *_rpMaterialOpen(void *instance, RwInt32 offset, RwInt32 size)
 {
     materialModule.globalsOffset = offset;
+#ifdef GTASA_LIBRW_SCENE
+    if (PortLibrwObjectsEnabled())
+    {
+        materialStore = LibrwObjectsOpen(LIBRW_MATERIAL, materialTKList.sizeOfStruct);
+        if (!materialStore)
+            return NULL;
+        RWMATERIALGLOBAL(matFreeList) = NULL;
+#ifdef GTASA_LIBRW_OBJECT_ABI
+        bindMaterials();
+#endif
+        materialModule.numInstances++;
+        return instance;
+    }
+#endif
 
     RWMATERIALGLOBAL(matFreeList) =
         RwFreeListCreateAndPreallocateSpace(materialTKList.sizeOfStruct, _rpMaterialFreeListBlockSize, sizeof(RwUInt32),
@@ -107,13 +161,28 @@ void *_rpMaterialOpen(void *instance, RwInt32 offset, RwInt32 size)
     if (!RWMATERIALGLOBAL(matFreeList))
         instance = NULL;
     else
+    {
+#ifdef GTASA_LIBRW_OBJECT_ABI
+        bindMaterials();
+#endif
         materialModule.numInstances++;
+    }
 
     return instance;
 }
 
 void *_rpMaterialClose(void *instance, RwInt32 offset, RwInt32 size)
 {
+#ifdef GTASA_LIBRW_SCENE
+#ifdef GTASA_LIBRW_OBJECT_ABI
+    LibrwBindMaterials(NULL);
+#endif
+    if (materialStore)
+    {
+        LibrwObjectsClose(materialStore, NULL);
+        materialStore = NULL;
+    }
+#endif
     if (RWMATERIALGLOBAL(matFreeList))
     {
         RwFreeListDestroy(RWMATERIALGLOBAL(matFreeList));
@@ -125,12 +194,18 @@ void *_rpMaterialClose(void *instance, RwInt32 offset, RwInt32 size)
     return instance;
 }
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RpMaterial *RpMaterialCreate(void)
 {
     RpMaterial *material;
     RwRGBA color;
 
-    material = (RpMaterial *)RwFreeListAlloc(RWMATERIALGLOBAL(matFreeList), rwMEMHINTDUR_EVENT | rwID_MATERIAL);
+#ifdef GTASA_LIBRW_SCENE
+    if (materialStore)
+        material = (RpMaterial *)LibrwObjectNew(materialStore);
+    else
+#endif
+        material = (RpMaterial *)RwFreeListAlloc(RWMATERIALGLOBAL(matFreeList), rwMEMHINTDUR_EVENT | rwID_MATERIAL);
     if (!material)
         return NULL;
 
@@ -160,7 +235,12 @@ RwBool RpMaterialDestroy(RpMaterial *material)
 
         RpMaterialSetTexture(material, NULL);
 
-        RwFreeListFree(RWMATERIALGLOBAL(matFreeList), material);
+#ifdef GTASA_LIBRW_SCENE
+        if (materialStore)
+            LibrwObjectFree(materialStore, material);
+        else
+#endif
+            RwFreeListFree(RWMATERIALGLOBAL(matFreeList), material);
     }
     else
         material->refCount--;
@@ -217,18 +297,24 @@ RpMaterial *RpMaterialSetTexture(RpMaterial *material, RwTexture *texture)
     return material;
 }
 
+#endif
+
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwInt32 RpMaterialRegisterPlugin(RwInt32 size, RwUInt32 pluginID, RwPluginObjectConstructor constructCB,
                                  RwPluginObjectDestructor destructCB, RwPluginObjectCopy copyCB)
 {
     return _rwPluginRegistryAddPlugin(&materialTKList, size, pluginID, constructCB, destructCB, copyCB);
 }
+#endif
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwInt32 RpMaterialRegisterPluginStream(RwUInt32 pluginID, RwPluginDataChunkReadCallBack readCB,
                                        RwPluginDataChunkWriteCallBack writeCB,
                                        RwPluginDataChunkGetSizeCallBack getSizeCB)
 {
     return _rwPluginRegistryAddPluginStream(&materialTKList, pluginID, readCB, writeCB, getSizeCB);
 }
+#endif
 
 RwInt32 RpMaterialSetStreamAlwaysCallBack(RwUInt32 pluginID, RwPluginDataChunkAlwaysCallBack alwaysCB)
 {
@@ -284,6 +370,7 @@ RpMaterialChunkInfo *_rpMaterialChunkInfoRead(RwStream *stream, RpMaterialChunkI
     return materialChunkInfo;
 }
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RpMaterial *RpMaterialStreamRead(RwStream *stream)
 {
     RwUInt32 size, version;
@@ -349,6 +436,8 @@ RpMaterial *RpMaterialStreamRead(RwStream *stream)
         return NULL;
     }
 }
+
+#endif
 
 RwUInt32 RpMaterialStreamGetSize(const RpMaterial *material)
 {

@@ -1,0 +1,47 @@
+if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT GTASA_PORT_ARCH MATCHES "^(x86_64|aarch64)$" OR NOT SDL2_FOUND)
+  message(FATAL_ERROR "GTASA_LIBRW_DIR requires the x86_64 or aarch64 Linux SDL2 port")
+endif()
+if(NOT EXISTS "${GTASA_LIBRW_DIR}/rw.h")
+  message(FATAL_ERROR "GTASA_LIBRW_DIR must point to a librw source tree")
+endif()
+
+# Keep both GL loaders and RenderWare implementations in separate symbol scopes.
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+set(CMAKE_C_VISIBILITY_PRESET hidden)
+set(CMAKE_CXX_VISIBILITY_PRESET hidden)
+set(CMAKE_VISIBILITY_INLINES_HIDDEN ON)
+set(BUILD_SHARED_LIBS OFF)
+set(LIBRW_PLATFORM GL3 CACHE STRING "librw platform")
+set(LIBRW_GL3_GFXLIB SDL2 CACHE STRING "librw window system")
+if(NOT LIBRW_PLATFORM STREQUAL "GL3" OR NOT LIBRW_GL3_GFXLIB STREQUAL "SDL2")
+  message(FATAL_ERROR "The librw check needs GL3 with SDL2")
+endif()
+add_subdirectory("${GTASA_LIBRW_DIR}" upstream EXCLUDE_FROM_ALL)
+# Build the same upstream sources for a CPU-only reader. The GL3 raster plugin
+# calls GL even on D3D9 texture destruction, so changing the device at runtime
+# cannot stand in for RW_NULL. Only the callback ABI is exported by this DSO.
+if(GL_BACKEND_FOUND)
+  get_target_property(reader_sources librw SOURCES)
+  get_target_property(reader_root librw SOURCE_DIR)
+  list(FILTER reader_sources EXCLUDE REGEX "gl/glad/glad[.]c$")
+  list(TRANSFORM reader_sources PREPEND "${reader_root}/" REGEX "^[^/]")
+  add_library(gtasa_librw_ui SHARED ui.cpp scene.cpp nodename.cpp pipelineid.cpp host_objects.cpp ${reader_sources})
+  target_include_directories(gtasa_librw_ui PRIVATE "${GTASA_LIBRW_DIR}")
+  target_compile_definitions(gtasa_librw_ui PRIVATE RW_NULL LODEPNG_NO_COMPILE_CPP)
+  set_target_properties(gtasa_librw_ui PROPERTIES CXX_STANDARD 11 CXX_EXTENSIONS OFF)
+
+  # Reuse the hidden RW_NULL objects without exporting plugin internals.
+  enable_testing()
+  foreach(test IN ITEMS pipelineid nodename lifecycle objects)
+    add_executable(librw_${test}_test ${test}_test.cpp $<TARGET_OBJECTS:gtasa_librw_ui>)
+    target_include_directories(librw_${test}_test PRIVATE "${GTASA_LIBRW_DIR}")
+    target_compile_definitions(librw_${test}_test PRIVATE RW_NULL)
+    target_compile_options(librw_${test}_test PRIVATE -UNDEBUG)
+    add_test(NAME librw_${test} COMMAND librw_${test}_test)
+  endforeach()
+  add_test(NAME librw_scene_plugins COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/nodename_scene_test.py
+           $<TARGET_FILE:gtasa_librw_ui>)
+endif()
+add_library(gtasa_librw SHARED check.cpp model.cpp)
+target_link_libraries(gtasa_librw PRIVATE librw::librw)
+target_compile_features(gtasa_librw PRIVATE cxx_std_11)

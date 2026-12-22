@@ -15,6 +15,10 @@
 #include <vector>
 
 #include "RQVK.h"
+#ifdef GTASA_WITH_RWVK
+#include "borrowed.h"
+#include "stream.h"
+#endif
 
 // defined in rq/RenderQueue.cpp
 unsigned long long RQ_Nanoseconds();
@@ -22,6 +26,10 @@ unsigned long long RQ_Nanoseconds();
 namespace {
 
 // GL's state, as RQES2State.cpp sets it, from GL's defaults
+#ifdef GTASA_WITH_RWVK
+struct GLState : RwvkRenderState
+{
+#else
 struct GLState
 {
     bool blend = false;
@@ -39,6 +47,7 @@ struct GLState
     RQCullMode cullMode = RCM_None;
     RQWindingOrder winding = WO_CCW;
     bool depthBias = false;
+#endif
     int viewport[4] = {0, 0, 640, 480};
     bool scissor = false;
     int scissorRect[4] = {0, 0, 0, 0};
@@ -127,6 +136,10 @@ VkStencilOp StencilOpFromRQ(RQStencilOp op)
 
 // what a pipeline is made of apart from its shader: its key's and MakePipeline's, so a pipeline can be made away from
 // the draw (the warm-up's, below)
+#ifdef GTASA_WITH_RWVK
+static_assert(VAT_MAX == 8, "Unexpected Vulkan attribute count");
+using PipelineState = RwvkPipelineState;
+#else
 struct PipelineState
 {
     VkPrimitiveTopology topology;
@@ -139,10 +152,19 @@ struct PipelineState
     VkFormat formats[VAT_MAX];
     uint32_t strides[VAT_MAX];
 };
+#endif
 
 // the pipelines' map's key: the shader's (its modules', RQVKShader.cpp's id), then the state
 std::string PipelineKey(unsigned shaderId, const PipelineState &st)
 {
+#ifdef GTASA_WITH_RWVK
+    if (LibrwGraphicsRequested())
+    {
+        RwvkPipelineKey key;
+        rwvkPipelineKey(shaderId, &st, &key);
+        return std::string(reinterpret_cast<const char *>(key.words), sizeof(key.words));
+    }
+#endif
     std::string key;
     key.reserve(64);
     key.append((const char *)&shaderId, sizeof(shaderId));
@@ -220,14 +242,21 @@ VkPipeline MakePipeline(VkShaderModule vertexModule, VkShaderModule pixelModule,
     multisample.rasterizationSamples = samples;
     VkPipelineDepthStencilStateCreateInfo depth = {VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
     VkPipelineColorBlendAttachmentState attachment = {};
-    attachment.blendEnable = st.blend;
-    attachment.srcColorBlendFactor = st.src;
-    attachment.dstColorBlendFactor = st.dst;
-    attachment.colorBlendOp = VK_BLEND_OP_ADD;
-    attachment.srcAlphaBlendFactor = st.srcAlpha;
-    attachment.dstAlphaBlendFactor = st.dstAlpha;
-    attachment.alphaBlendOp = VK_BLEND_OP_ADD;
-    attachment.colorWriteMask = st.colorWriteMask;
+#ifdef GTASA_WITH_RWVK
+    if (LibrwGraphicsRequested())
+        rwvkPipelineBlend(&st, &attachment);
+    else
+#endif
+    {
+        attachment.blendEnable = st.blend;
+        attachment.srcColorBlendFactor = st.src;
+        attachment.dstColorBlendFactor = st.dst;
+        attachment.colorBlendOp = VK_BLEND_OP_ADD;
+        attachment.srcAlphaBlendFactor = st.srcAlpha;
+        attachment.dstAlphaBlendFactor = st.dstAlpha;
+        attachment.alphaBlendOp = VK_BLEND_OP_ADD;
+        attachment.colorWriteMask = st.colorWriteMask;
+    }
     VkPipelineColorBlendStateCreateInfo blend = {VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
     blend.attachmentCount = 1;
     blend.pAttachments = &attachment;
@@ -268,9 +297,25 @@ VkPipeline MakePipeline(VkShaderModule vertexModule, VkShaderModule pixelModule,
     info.pDynamicState = &dynamic;
     info.layout = vk::pipelineLayout;
     VkPipeline pipeline = VK_NULL_HANDLE;
-    if (vkCreateGraphicsPipelines(vk::device, vk::pipelineCache, 1, &info, NULL, &pipeline) != VK_SUCCESS)
+    VkResult result;
+#ifdef GTASA_WITH_RWVK
+    if (LibrwVulkanRequested())
     {
-        fprintf(stderr, "renderer: Vulkan: a pipeline of shader %u doesn't build\n", shaderId);
+        const RwvkPipeline state = {vk::pipelineLayout, VK_NULL_HANDLE, &rendering, vertexModule, pixelModule,
+                                    topology, samples, &input, &raster, &depth, &attachment, &dynamic};
+        result = rwvkCreatePipeline(vk::device, vk::pipelineCache, &state, &pipeline);
+        if (result == VK_SUCCESS && getenv("GTASA_PORT_TRACE"))
+        {
+            static std::once_flag traced;
+            std::call_once(traced, [] { fprintf(stderr, "rwvk: librw Vulkan pipeline on host device\n"); });
+        }
+    }
+    else
+#endif
+        result = vkCreateGraphicsPipelines(vk::device, vk::pipelineCache, 1, &info, NULL, &pipeline);
+    if (result != VK_SUCCESS)
+    {
+        fprintf(stderr, "renderer: Vulkan: a pipeline of shader %u doesn't build (%d)\n", shaderId, (int)result);
         pipeline = VK_NULL_HANDLE;
     }
     return pipeline;
@@ -480,7 +525,19 @@ void Warm(VKShader *shader, const PipelineEntry &entry, std::vector<WarmJob> &jo
     // the targets' colour format now (Smooth Gradients', #5614): the list's entries are the same in both
     job.st.colorFormat = vk::ColourFormat();
     job.key = PipelineKey(shader->id, job.st);
-    if (pipelines.count(job.key) || !warmQueued.insert(job.key).second)
+#ifdef GTASA_WITH_RWVK
+    if (LibrwGraphicsRequested())
+    {
+        if (rwvkWorldPipeline(PortLibrwWorld(), job.key.data(), job.key.size(), VK_NULL_HANDLE))
+            return;
+    }
+    else
+#endif
+    {
+        if (pipelines.count(job.key))
+            return;
+    }
+    if (!warmQueued.insert(job.key).second)
         return;
     job.vertexModule = shader->vertexModule;
     job.pixelModule = shader->pixelModule;
@@ -492,6 +549,27 @@ void SetDynamicState(VkCommandBuffer cmd)
 {
     unsigned width, height;
     vk::TargetSize(vk::currentTarget, width, height);
+#ifdef GTASA_WITH_RWVK
+    if (vk::borrowedGpu)
+    {
+        static_assert(RCM_None == 0 && RCM_Front == 1 && RCM_Back == 2 && RCM_All == 3, "Cull mapping");
+        RwvkDynamic dyn = {};
+        memcpy(dyn.viewport, state.viewport, sizeof(dyn.viewport));
+        memcpy(dyn.scissor, state.scissorRect, sizeof(dyn.scissor));
+        dyn.clip = state.scissor;
+        dyn.bias = state.depthBias;
+        dyn.depthTest = state.depthTest;
+        dyn.depthWrite = state.depthWrite;
+        dyn.stencil = state.stencil;
+        dyn.depthOp = state.depthOp;
+        dyn.ops = {state.fail, state.pass, state.depthFail, state.stencilOp, state.stencilMask,
+                   state.stencilWriteMask, state.stencilRef};
+        dyn.cull = state.cullDisabled ? 0u : unsigned(state.cullMode);
+        dyn.front = state.winding == WO_CCW ? VK_FRONT_FACE_CLOCKWISE : VK_FRONT_FACE_COUNTER_CLOCKWISE;
+        rwvkDynamic(cmd, {width, height}, &dyn);
+        return;
+    }
+#endif
     VkViewport viewport = {(float)state.viewport[0], (float)state.viewport[1], (float)state.viewport[2],
                            (float)state.viewport[3], 0.0f, 1.0f};
     vkCmdSetViewport(cmd, 0, 1, &viewport);
@@ -602,6 +680,15 @@ void WarmDrain()
     }
     for (size_t i = 0; i < made.size(); i++)
     {
+#ifdef GTASA_WITH_RWVK
+        // Only the render thread publishes worker results. A loser was never bound.
+        if (LibrwGraphicsRequested())
+        {
+            const auto &key = made[i].first;
+            rwvkWorldPipeline(PortLibrwWorld(), key.data(), key.size(), made[i].second);
+            continue;
+        }
+#endif
         if (!pipelines.insert(made[i]).second)
             vkDestroyPipeline(device, made[i].second, NULL);  // a draw made it first; this one was never bound
     }
@@ -638,7 +725,12 @@ bool PrepareDraw(VKShader *shader, VkPrimitiveTopology topology, const uint32_t 
     if (!shader || !shader->vertexModule || !shader->pixelModule || state.viewport[2] <= 0 || state.viewport[3] <= 0)
         return false;
     VkCommandBuffer cmd = Cmd();
+#ifdef GTASA_WITH_RWVK
+    bool hasDepth = borrowedGpu ? rwvkGpuHasDepth(borrowedGpu, TargetColor(currentTarget)->image)
+                                : TargetDepth(currentTarget) != NULL;
+#else
     bool hasDepth = TargetDepth(currentTarget) != NULL;
+#endif
     // the back buffer's samples (PC's Antialiasing), a render target's one
     VkSampleCountFlagBits samples = currentTarget ? VK_SAMPLE_COUNT_1_BIT : BackSamples();
     PipelineState st;
@@ -646,36 +738,72 @@ bool PrepareDraw(VKShader *shader, VkPrimitiveTopology topology, const uint32_t 
     st.hasDepth = hasDepth;
     st.samples = samples;
     st.colorFormat = ColourFormat();
-    st.blend = state.blend;
-    st.src = state.src;
-    st.dst = state.dst;
-    st.srcAlpha = state.srcAlpha;
-    st.dstAlpha = state.dstAlpha;
-    st.colorWriteMask = state.colorWriteMask;
-    for (int i = 0; i < VAT_MAX; i++)
+#ifdef GTASA_WITH_RWVK
+    if (LibrwGraphicsRequested())
+        rwvkPipelineMaterial(&st, &state, formats, strides);
+    else
+#endif
     {
-        st.formats[i] = formats[i];
-        st.strides[i] = formats[i] == VK_FORMAT_UNDEFINED ? 0 : strides[i];
+        st.blend = state.blend;
+        st.src = state.src;
+        st.dst = state.dst;
+        st.srcAlpha = state.srcAlpha;
+        st.dstAlpha = state.dstAlpha;
+        st.colorWriteMask = state.colorWriteMask;
+        for (int i = 0; i < VAT_MAX; i++)
+        {
+            st.formats[i] = formats[i];
+            st.strides[i] = formats[i] == VK_FORMAT_UNDEFINED ? 0 : strides[i];
+        }
     }
     std::string key = PipelineKey(shader->id, st);
-    std::map<std::string, VkPipeline>::iterator found = pipelines.find(key);
-    if (found == pipelines.end())
+    VkPipeline pipeline;
+    auto found = pipelines.end();
+#ifdef GTASA_WITH_RWVK
+    RwvkWorld *world = LibrwGraphicsRequested() ? PortLibrwWorld() : nullptr;
+    if (world)
     {
-        // the warm-up thread's, if it has made it; else made here, and noted in the list for the next start
-        WarmDrain();
-        found = pipelines.find(key);
+        pipeline = rwvkWorldPipeline(world, key.data(), key.size(), VK_NULL_HANDLE);
+        if (!pipeline)
+        {
+            WarmDrain();
+            pipeline = rwvkWorldPipeline(world, key.data(), key.size(), VK_NULL_HANDLE);
+        }
     }
+    else
+#endif
+    {
+        // Native caches build failures as null entries. Test membership, not the handle.
+        found = pipelines.find(key);
+        if (found == pipelines.end())
+        {
+            WarmDrain();
+            found = pipelines.find(key);
+        }
+    }
+#ifdef GTASA_WITH_RWVK
+    if (world ? !pipeline : found == pipelines.end())
+#else
     if (found == pipelines.end())
+#endif
     {
         unsigned long long start = RQ_Nanoseconds();
         VkPipeline made = MakePipeline(shader->vertexModule, shader->pixelModule, shader->id, st);
         CachePipelineMade();
         stats.pipelines++;
         stats.pipelineNs += RQ_Nanoseconds() - start;
-        found = pipelines.insert(std::make_pair(key, made)).first;
+#ifdef GTASA_WITH_RWVK
+        if (world)
+            pipeline = rwvkWorldPipeline(world, key.data(), key.size(), made);
+        else
+#endif
+            found = pipelines.insert(std::make_pair(key, made)).first;
         CacheNotePipeline(EntryText(shader, st));
     }
-    VkPipeline pipeline = found->second;
+#ifdef GTASA_WITH_RWVK
+    if (!world)
+#endif
+        pipeline = found->second;
     if (!pipeline)
         return false;
     if (pipeline != boundPipeline)
@@ -696,6 +824,25 @@ bool PrepareDraw(VKShader *shader, VkPrimitiveTopology topology, const uint32_t 
     uint32_t numWrites = 0;
     if (!shader->block.empty())
     {
+#ifdef GTASA_WITH_RWVK
+        if (borrowedGpu)
+        {
+            RwvkUniformSlice cache = {{shader->blockBuffer, shader->blockOffset, shader->block.size()},
+                                      shader->blockFrame};
+            VkResult result = rwvkGpuUniform(borrowedGpu, Data(shader->block), shader->block.size(),
+                                             shader->blockDirty, &cache);
+            if (result != VK_SUCCESS)
+            {
+                fprintf(stderr, "rwvk: uniform upload failed (%d)\n", int(result));
+                return false;
+            }
+            shader->blockBuffer = cache.descriptor.buffer;
+            shader->blockOffset = cache.descriptor.offset;
+            shader->blockFrame = cache.frame;
+            shader->blockDirty = false;
+        }
+        else
+#endif
         if (shader->blockDirty || shader->blockFrame != vkFrameSerial)
         {
             VKSlice slice = Allocate(shader->block.size(), properties.limits.minUniformBufferOffsetAlignment);
@@ -708,13 +855,28 @@ bool PrepareDraw(VKShader *shader, VkPrimitiveTopology topology, const uint32_t 
         uniforms.buffer = shader->blockBuffer;
         uniforms.offset = shader->blockOffset;
         uniforms.range = shader->block.size();
-        VkWriteDescriptorSet write = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-        write.dstBinding = 0;
-        write.descriptorCount = 1;
-        write.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-        write.pBufferInfo = &uniforms;
-        writes[numWrites++] = write;
+#ifdef GTASA_WITH_RWVK
+        if (!world)
+#endif
+        {
+            VkWriteDescriptorSet write = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+            write.dstBinding = 0;
+            write.descriptorCount = 1;
+            write.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+            write.pBufferInfo = &uniforms;
+            writes[numWrites++] = write;
+        }
     }
+#ifdef GTASA_WITH_RWVK
+    if (world)
+    {
+        for (unsigned slot = 0; slot < 3; ++slot)
+            if (shader->samplerMask & (1u << slot))
+                TextureDescriptor(slot, images[slot]);
+        return rwvkWorldDescriptors(world, cmd, pipelineLayout, cmdPushDescriptorSet,
+                                    uniforms.buffer ? &uniforms : nullptr, images, shader->samplerMask);
+    }
+#endif
     for (unsigned slot = 0; slot < 3; slot++)
     {
         if (!(shader->samplerMask & (1u << slot)))
@@ -771,6 +933,15 @@ uint32_t StencilWriteMask() { return state.stencilWriteMask; }
 void TargetChanged() { dynamicDirty = true; }
 
 }  // namespace vk
+
+#ifdef GTASA_WITH_RWVK
+RwvkRenderState *LibrwState(bool dynamic)
+{
+    if (dynamic)
+        dynamicDirty = true;
+    return &state;
+}
+#endif
 
 // ---- the commands ----
 

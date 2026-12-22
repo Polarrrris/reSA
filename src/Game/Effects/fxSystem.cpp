@@ -92,6 +92,11 @@ void *FxSystemBP_c::operator new(size_t nSize)
 
 void FxSystemBP_c::Unload()
 {
+    // The arena frees storage, not the references acquired by LoadTextures.
+    for (int32 i = 0; i < m_numFxPrimBPs; i++)
+        m_fxPrimBPPtrs[i]->~FxPrimBP_c();
+    m_numFxPrimBPs = 0;
+    m_fxPrimBPPtrs = NULL;
 }
 
 int32 FxSystemBP_c::Update(float deltaTime)

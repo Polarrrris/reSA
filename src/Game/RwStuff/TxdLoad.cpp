@@ -12,6 +12,9 @@
 #include "../Text/text.h"
 #include "../skeleton/skeleton.h"
 #include <rwcore.h>
+#ifdef GTASA_LIBRW_OBJECT_ABI
+#include "txd_abi.h"
+#endif
 #include <rpanisot.h>
 // the original's file works out Camera.h's constants at startup (8556a0, #383)
 #include "../Core/Camera.h"
@@ -66,7 +69,13 @@ RwTexture *RwTextureGtaStreamRead(RwStream *stream)
 
     float t = CTimer::GetCurrentTimeInCycles() / (float)CTimer::GetCyclesPerMillisecond();
 
+#ifdef GTASA_LIBRW_OBJECT_ABI
+    if (version < rwLIBRARYBASEVERSION || version > rwLIBRARYCURRENTVERSION) return NULL;
+    pTexture = LibrwReadNativeTexture(stream, size, FALSE);
+    if (!pTexture)
+#else
     if (!RWSRCGLOBAL(stdFunc[rwSTANDARDNATIVETEXTUREREAD])(stream, &pTexture, size))
+#endif
     {
         return NULL;
     }
@@ -95,7 +104,11 @@ RwTexture *RwTextureGtaStreamRead(RwStream *stream)
         RwTextureSetFilterMode(pTexture, rwFILTERMIPLINEAR);
     }
 
+#ifdef GTASA_RWVK_STATES
+    if (RpAnisotGetMaxSupportedMaxAnisotropy() > 1)
+#else
     if (AnisoAvailable)
+#endif
     {
         if (RpAnisotTextureGetMaxAnisotropy(pTexture) >= 1 && g_fx.GetFxQuality() >= FX_QUALITY_HIGH)
         {
@@ -117,6 +130,9 @@ RwTexDictionary *RwTexDictionaryGtaStreamRead(RwStream *pStream)
         return NULL;
     }
 
+#ifdef GTASA_LIBRW_OBJECT_ABI
+    if (size != sizeof(binTexDict)) return NULL;
+#endif
     if (RwStreamRead(pStream, &binTexDict, size) != size)
     {
         return NULL;
@@ -151,13 +167,21 @@ RwTexDictionary *RwTexDictionaryGtaStreamRead1(RwStream *pStream)
     rwStreamTexDictionary binTexDict;
     RwTexDictionary *texDict;
 
+#ifdef GTASA_LIBRW_OBJECT_ABI
+    numberTextures = -1;
+    if (!pStream || pStream->type != rwSTREAMMEMORY) return NULL;
+#else
     numberTextures = 0;
+#endif
 
     if (!RwStreamFindChunk(pStream, rwID_STRUCT, &size, &version))
     {
         return NULL;
     }
 
+#ifdef GTASA_LIBRW_OBJECT_ABI
+    if (size != sizeof(binTexDict)) return NULL;
+#endif
     if (RwStreamRead(pStream, &binTexDict, size) != size)
     {
         return NULL;
@@ -169,9 +193,13 @@ RwTexDictionary *RwTexDictionaryGtaStreamRead1(RwStream *pStream)
         return NULL;
     }
 
+#ifdef GTASA_LIBRW_OBJECT_ABI
+    const int32 remaining = binTexDict.numTextures / 2;
+    while (binTexDict.numTextures > remaining)
+#else
     numberTextures = binTexDict.numTextures / 2;
-
     while (binTexDict.numTextures > numberTextures)
+#endif
     {
         RwTexture *pTexture = RwTextureGtaStreamRead(pStream);
 
@@ -186,6 +214,12 @@ RwTexDictionary *RwTexDictionaryGtaStreamRead1(RwStream *pStream)
         binTexDict.numTextures--;
     }
 
+#ifdef GTASA_LIBRW_OBJECT_ABI
+    if (pStream->Type.memory.position > 0x7fffffffu) {
+        RwTexDictionaryDestroy(texDict);
+        return NULL;
+    }
+#endif
     numberTextures = binTexDict.numTextures;
     streamPosition = pStream->Type.memory.position;
 
@@ -194,9 +228,24 @@ RwTexDictionary *RwTexDictionaryGtaStreamRead1(RwStream *pStream)
 
 RwTexDictionary *RwTexDictionaryGtaStreamRead2(RwStream *pStream, RwTexDictionary *texDict)
 {
+#ifdef GTASA_LIBRW_OBJECT_ABI
+    const int32 savedCount = numberTextures;
+    numberTextures = -1;
+    if (!texDict || !pStream || savedCount < 0 || streamPosition < 0 || pStream->type != rwSTREAMMEMORY ||
+        (RwUInt32)streamPosition < pStream->Type.memory.position ||
+        !RwStreamSkip(pStream, (RwUInt32)streamPosition - pStream->Type.memory.position)) {
+        if (texDict) RwTexDictionaryDestroy(texDict);
+        return NULL;
+    }
+#else
     RwStreamSkip(pStream, streamPosition - pStream->Type.memory.position);
+#endif
 
+#ifdef GTASA_LIBRW_OBJECT_ABI
+    for (int32 i = 0; i < savedCount; ++i)
+#else
     while (numberTextures--)
+#endif
     {
         RwTexture *pTexture = RwTextureGtaStreamRead(pStream);
 

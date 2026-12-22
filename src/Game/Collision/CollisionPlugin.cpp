@@ -1,6 +1,9 @@
 #include <rwcore.h>
 #include <rpworld.h>
 #include "CollisionPlugin.h"
+#ifdef GTASA_LIBRW_RECORDS
+#include "game_input.h"
+#endif
 #include "ColModel.h"
 #include "../Core/FileLoader.h"
 #include "../ModelInfo/ClumpModelInfo.h"
@@ -61,6 +64,25 @@ enum
 
 static RwStream *ClumpCollisionStreamRead(RwStream *pStream, RwInt32 len, void *pData, RwInt32 offset, RwInt32 size)
 {
+#ifdef GTASA_LIBRW_RECORDS
+    // Keep the destination stable across nested reads. The model loader
+    // needs an aligned, mutable source only for the duration of this call.
+    CClumpModelInfo *owner = gpCollisionModelInfo;
+    LibrwGameInput input;
+    if (!owner || !input.read(pStream, len, LIBRW_COLLISION)) return NULL;
+    const uint32 bytes = input.record.collision.bytes;
+    uint8 *model = (uint8 *)RwMalloc(bytes, rwMEMHINTDUR_FUNCTION);
+    if (!model) return NULL;
+    memcpy(model, input.record.collision.model, bytes);
+    CColModel *pColModel = new CColModel;
+    if (input.record.collision.version == 3)
+        CFileLoader::LoadCollisionModelVer3(model, bytes, *pColModel, NULL);
+    else if (input.record.collision.version == 2)
+        CFileLoader::LoadCollisionModelVer2(model, bytes, *pColModel, NULL);
+    else
+        CFileLoader::LoadCollisionModel(model, *pColModel, NULL);
+    RwFree(model);
+#else
     CMemoryMgr::LockScratchPad();
 
     uint8 *pBuffer = (uint8 *)PC_Scratch;
@@ -108,12 +130,16 @@ static RwStream *ClumpCollisionStreamRead(RwStream *pStream, RwInt32 len, void *
         break;
     }
 
+    CClumpModelInfo *owner = gpCollisionModelInfo;
+#endif
     pColModel->MakeMultipleAlloc();
 
-    gpCollisionModelInfo->SetColModel(pColModel, true);
-    gpCollisionModelInfo->SetCollisionWasStreamedWithModel(true);
+    owner->SetColModel(pColModel, true);
+    owner->SetCollisionWasStreamedWithModel(true);
 
+#ifndef GTASA_LIBRW_RECORDS
     CMemoryMgr::ReleaseScratchPad();
+#endif
 
     return pStream;
 }

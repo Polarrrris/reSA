@@ -42,11 +42,18 @@ bool8 FxManager_c::Init()
     return true;
 }
 
+void FxManager_c::UnloadBlueprints()
+{
+    for (FxSystemBP_c *bp = (FxSystemBP_c *)m_fxSystemBPList.GetHead(); bp;
+         bp = (FxSystemBP_c *)m_fxSystemBPList.GetNext(bp))
+        bp->Unload();
+    m_fxSystemBPList.RemoveAll();
+}
+
 void FxManager_c::Exit()
 {
     DestroyAllFxSystems();
-
-    m_fxSystemBPList.RemoveAll();
+    UnloadBlueprints();
 
     m_emitterParticles = NULL;
     m_emitterParticleList.RemoveAll();
@@ -154,7 +161,7 @@ void FxManager_c::UnloadFxProject()
 {
     DestroyAllFxSystems();
 
-    m_fxSystemBPList.RemoveAll();
+    UnloadBlueprints();
 
     m_fxMemPool.Reset();
 

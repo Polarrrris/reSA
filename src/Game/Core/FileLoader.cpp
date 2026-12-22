@@ -172,6 +172,10 @@ RpAtomic *CFileLoader::SetRelatedModelInfoCB(RpAtomic *pAtomic, void *data)
     return pAtomic;
 }
 
+#ifdef GTASA_LIBRW_SCENE
+extern RpClump *PortLibrwClump(RwStream *, bool);
+#endif
+
 bool CFileLoader::LoadAtomicFile(RwStream *pStream, uint32 index)
 {
     RpClump *pClump;
@@ -186,7 +190,11 @@ bool CFileLoader::LoadAtomicFile(RwStream *pStream, uint32 index)
 
     if (RwStreamFindChunk(pStream, rwID_CLUMP, NULL, NULL))
     {
+#ifdef GTASA_LIBRW_SCENE
+        pClump = PortLibrwClump(pStream, true);
+#else
         pClump = RpClumpStreamRead(pStream);
+#endif
 
         if (pClump)
         {
@@ -239,7 +247,11 @@ bool CFileLoader::LoadClumpFile(RwStream *pStream, uint32 index)
 
         while (RwStreamFindChunk(pStream, rwID_CLUMP, NULL, NULL))
         {
+#ifdef GTASA_LIBRW_SCENE
+            pClump = PortLibrwClump(pStream, false);
+#else
             pClump = RpClumpStreamRead(pStream);
+#endif
 
             if (pClump == NULL)
                 return false;
@@ -264,7 +276,11 @@ bool CFileLoader::LoadClumpFile(RwStream *pStream, uint32 index)
             CVehicleModelInfo::UseCommonVehicleTexDicationary();
         }
 
+#ifdef GTASA_LIBRW_SCENE
+        pClump = PortLibrwClump(pStream, pModelInfo->GetModelType() == MI_TYPE_CLUMP && !pModelInfo->GetIsAnimated());
+#else
         pClump = RpClumpStreamRead(pStream);
+#endif
 
         if (bIsVehicle)
         {

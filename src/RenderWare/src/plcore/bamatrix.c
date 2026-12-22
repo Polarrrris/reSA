@@ -6,6 +6,11 @@
 
 #include <math.h>
 
+#ifdef GTASA_LIBRW_OBJECT_ABI
+#include "math_abi.h"
+#include "quaternion_abi.h"
+#endif
+
 /* The numbers left in this file: a matrix's four rows (right, up, at, pos; row 3 the position), the degrees in a
    half turn (180), and the free list's 256 is its block size (#4452) */
 
@@ -30,6 +35,31 @@ static RwModuleInfo matrixModule = {0, 0};
 
 static RwInt32 _rwMatrixFreeListBlockSize = 256; /* a free list's default block size */
 static RwInt32 _rwMatrixFreeListPreallocBlocks = 1;
+
+#ifdef GTASA_LIBRW_OBJECT_ABI
+/* Keep allocation and error reporting in the host engine. */
+static RwMatrix *MathAllocate(void)
+{
+    return (RwMatrix *)RwFreeListAlloc(RWMATRIXGLOBAL(matrixFreeList), rwMEMHINTDUR_EVENT | rwID_MATRIX);
+}
+
+static void MathRelease(RwMatrix *matrix)
+{
+    RwFreeListFree(RWMATRIXGLOBAL(matrixFreeList), matrix);
+}
+
+static void MathError(RwBool zeroLength)
+{
+    if (zeroLength)
+    {
+        RWERRORCORE((E_RW_ZEROLENGTH));
+    }
+    else
+    {
+        RWERRORCORE((E_RW_BADPARAM, "Invalid combination type"));
+    }
+}
+#endif
 
 /* _rwMatrixSetMultFn to RwMatrixOptimize (7f12c0-7f189f) are this file's in Android, though config/functions.csv lists them
  * under baframe.cpp (#361). */
@@ -78,6 +108,10 @@ static void MatrixMultiply(RwMatrix *dstMat, const RwMatrix *matA, const RwMatri
 
 RwBool _rwMatrixSetMultFn(rwMatrixMultFn multMat)
 {
+#ifdef GTASA_LIBRW_OBJECT_ABI
+    /* NULL selects the native implementation, not the host fallback. */
+    LibrwMatrixOverride(multMat);
+#endif
     if (!multMat)
     {
         multMat = MatrixMultiply;
@@ -179,6 +213,10 @@ RwReal _rwMatrixIdentityError(const RwMatrix *matrix)
 
 void *_rwMatrixClose(void *instance, RwInt32 offset, RwInt32 size)
 {
+#ifdef GTASA_LIBRW_OBJECT_ABI
+    LibrwBindQuaternion(NULL);
+    LibrwBindMath(NULL);
+#endif
     if (RWMATRIXGLOBAL(matrixFreeList))
     {
         RwFreeListDestroy(RWMATRIXGLOBAL(matrixFreeList));
@@ -220,6 +258,17 @@ void *_rwMatrixOpen(void *instance, RwInt32 offset, RwInt32 size)
 
     RWMATRIXGLOBAL(multMatrix) = MatrixMultiply;
     RWMATRIXGLOBAL(tolerance) = tolerance;
+
+#ifdef GTASA_LIBRW_OBJECT_ABI
+    {
+        const LibrwMathHost host = {
+            MathAllocate, MathRelease, _rwSqrt, _rwInvSqrt, MathError,
+            &RWMATRIXGLOBAL(matrixOptimizations)
+        };
+        LibrwBindMath(&host);
+        LibrwInitQuaternionHost();
+    }
+#endif
 
     matrixModule.numInstances++;
 
@@ -571,15 +620,18 @@ static const RwMatrix *MatrixQueryRotate(const RwMatrix *matrix, RwV3d *unitAxis
     return matrix;
 }
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwMatrix *RwMatrixUpdate(RwMatrix *matrix)
 {
     rwMatrixSetFlags(matrix, rwMatrixGetFlags(matrix) & ~(rwMATRIXINTERNALIDENTITY | rwMATRIXTYPEORTHONORMAL));
 
     return matrix;
 }
+#endif
 
 /* PC's skips the multiply when either matrix is flagged as the identity (and the engine optimises for it), copying the
  * other, where Android's always multiplies. */
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwMatrix *RwMatrixMultiply(RwMatrix *dst, const RwMatrix *src1, const RwMatrix *src2)
 {
     const RwInt32 matrixIn1Flags = rwMatrixGetFlags(src1);
@@ -603,16 +655,20 @@ RwMatrix *RwMatrixMultiply(RwMatrix *dst, const RwMatrix *src1, const RwMatrix *
 
     return dst;
 }
+#endif
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwMatrix *RwMatrixOrthoNormalize(RwMatrix *dst, const RwMatrix *src)
 {
     return MatrixOrthoNormalize(dst, src);
 }
+#endif
 
 /* Written as libGTASA's rows have it (#2287, r15c-checked): the SDK header's RwV3dScale, vLeading's rows with the
  * product bracketed twice more, and the axes' rows as ((vCrossed.c) +/- (vScaled.c)). Each concatenation returns after
  * its copy (the original gives each its own epilogue), and vLeading's and vCrossed's products have each operand
  * bracketed, as an SDK macro expands them, which the x87 instructions' order needs (rw3a). */
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwMatrix *RwMatrixRotateOneMinusCosineSine(RwMatrix *matrix, const RwV3d *unitAxis, RwReal oneMinusCosine, RwReal sine,
                                            RwOpCombineType combineOp)
 {
@@ -669,7 +725,9 @@ RwMatrix *RwMatrixRotateOneMinusCosineSine(RwMatrix *matrix, const RwV3d *unitAx
 
     return matrix;
 }
+#endif
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwMatrix *RwMatrixRotate(RwMatrix *matrix, const RwV3d *axis, RwReal angle, RwOpCombineType combineOp)
 {
     RwV3d unitAxis;
@@ -693,9 +751,11 @@ RwMatrix *RwMatrixRotate(RwMatrix *matrix, const RwV3d *axis, RwReal angle, RwOp
 
     return matrix;
 }
+#endif
 
 /* Matches under VC6 with a return after each inversion; the inlined MatrixInvertOrthoNormalized takes its position
  * from RwV3dDotProduct (the SDK macro's brackets set the products' load order) */
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwMatrix *RwMatrixInvert(RwMatrix *dst, const RwMatrix *src)
 {
     if (rwMatrixGetFlags(src) & RWMATRIXGLOBAL(matrixOptimizations) & rwMATRIXINTERNALIDENTITY)
@@ -713,10 +773,12 @@ RwMatrix *RwMatrixInvert(RwMatrix *dst, const RwMatrix *src)
     MatrixInvertGeneric(dst, src);
     return dst;
 }
+#endif
 
 
 /* rwCOMBINEPRECONCAT is RwV3dScale; rwCOMBINEPOSTCONCAT's products are bracketed as a macro would give them, which steers
  * which operand VC6 loads first */
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwMatrix *RwMatrixScale(RwMatrix *matrix, const RwV3d *scale, RwOpCombineType combineOp)
 {
     switch (combineOp)
@@ -756,9 +818,11 @@ RwMatrix *RwMatrixScale(RwMatrix *matrix, const RwV3d *scale, RwOpCombineType co
 
     return matrix;
 }
+#endif
 
 /* The up and at products are summed first, and rwCOMBINEPOSTCONCAT is the SDK's RwV3dAddMacro (Android writes both
  * out flat, which VC6 schedules otherwise) */
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwMatrix *RwMatrixTranslate(RwMatrix *matrix, const RwV3d *translation, RwOpCombineType combineOp)
 {
     switch (combineOp)
@@ -790,7 +854,9 @@ RwMatrix *RwMatrixTranslate(RwMatrix *matrix, const RwV3d *translation, RwOpComb
 
     return matrix;
 }
+#endif
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwMatrix *RwMatrixTransform(RwMatrix *matrix, const RwMatrix *transform, RwOpCombineType combineOp)
 {
     switch (combineOp)
@@ -822,6 +888,7 @@ RwMatrix *RwMatrixTransform(RwMatrix *matrix, const RwMatrix *transform, RwOpCom
 
     return matrix;
 }
+#endif
 
 /* MatrixQueryRotate inlined; VC6 only gives the original's code with MatrixInvertGeneric defined above */
 const RwMatrix *RwMatrixQueryRotate(const RwMatrix *matrix, RwV3d *unitAxis, RwReal *angle, RwV3d *center)
@@ -831,13 +898,16 @@ const RwMatrix *RwMatrixQueryRotate(const RwMatrix *matrix, RwV3d *unitAxis, RwR
     return matrix;
 }
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwBool RwMatrixDestroy(RwMatrix *matrix)
 {
     RwFreeListFree(RWMATRIXGLOBAL(matrixFreeList), matrix);
 
     return TRUE;
 }
+#endif
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwMatrix *RwMatrixCreate(void)
 {
     RwMatrix *matrix;
@@ -851,3 +921,4 @@ RwMatrix *RwMatrixCreate(void)
 
     return matrix;
 }
+#endif

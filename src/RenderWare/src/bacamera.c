@@ -1,4 +1,8 @@
 #include "bacamera.h"
+#ifdef GTASA_LIBRW_SCENE
+#include "host_objects.h"
+static LibrwObjectStore *cameraStore;
+#endif
 
 #include "pipe/p2/bapipe.h"
 #include "plcore/baerr.h"
@@ -464,6 +468,14 @@ static RwCamera *CameraBeginUpdate(RwCamera *camera)
 
 void *_rwCameraClose(void *instance, RwInt32 offset, RwInt32 size)
 {
+#ifdef GTASA_LIBRW_SCENE
+    if (cameraStore)
+    {
+        LibrwObjectsClose(cameraStore, NULL);
+        cameraStore = NULL;
+    }
+    else
+#endif
     if (RWCAMERAGLOBAL(cameraFreeList))
     {
         RwFreeListDestroy(RWCAMERAGLOBAL(cameraFreeList));
@@ -484,6 +496,16 @@ void RwCameraSetFreeListCreateParams(RwInt32 blockSize, RwInt32 numBlocksToPreal
 void *_rwCameraOpen(void *instance, RwInt32 offset, RwInt32 size)
 {
     cameraModule.globalsOffset = offset;
+#ifdef GTASA_LIBRW_SCENE
+    if (PortLibrwObjectsEnabled())
+    {
+        cameraStore = LibrwObjectsOpen(LIBRW_CAMERA, cameraTKList.sizeOfStruct);
+        if (!cameraStore)
+            return NULL;
+        cameraModule.numInstances++;
+        return instance;
+    }
+#endif
 
     RWCAMERAGLOBAL(cameraFreeList) =
         RwFreeListCreateAndPreallocateSpace(cameraTKList.sizeOfStruct, _rwCameraFreeListBlockSize, sizeof(RwUInt32),
@@ -691,7 +713,12 @@ RwBool RwCameraDestroy(RwCamera *camera)
 
     _rwObjectHasFrameReleaseFrame(camera);
 
-    RwFreeListFree(RWCAMERAGLOBAL(cameraFreeList), camera);
+#ifdef GTASA_LIBRW_SCENE
+    if (cameraStore)
+        LibrwObjectFree(cameraStore, camera);
+    else
+#endif
+        RwFreeListFree(RWCAMERAGLOBAL(cameraFreeList), camera);
 
     return TRUE;
 }
@@ -700,7 +727,12 @@ RwCamera *RwCameraCreate(void)
 {
     RwCamera *camera;
 
-    camera = (RwCamera *)RwFreeListAlloc(RWCAMERAGLOBAL(cameraFreeList), rwMEMHINTDUR_EVENT | rwID_CAMERA);
+#ifdef GTASA_LIBRW_SCENE
+    if (cameraStore)
+        camera = (RwCamera *)LibrwObjectNew(cameraStore);
+    else
+#endif
+        camera = (RwCamera *)RwFreeListAlloc(RWCAMERAGLOBAL(cameraFreeList), rwMEMHINTDUR_EVENT | rwID_CAMERA);
     if (!camera)
     {
         return NULL;

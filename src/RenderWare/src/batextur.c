@@ -2,6 +2,19 @@
 #include <rwcore.h>
 
 #include "batextur.h"
+#ifdef GTASA_LIBRW_SCENE
+#include "host_objects.h"
+static LibrwObjectStore *textureStore, *dictionaryStore;
+
+static void CloseTextureStores(void)
+{
+    if (dictionaryStore)
+        LibrwObjectsClose(dictionaryStore, NULL);
+    if (textureStore)
+        LibrwObjectsClose(textureStore, NULL);
+    dictionaryStore = textureStore = NULL;
+}
+#endif
 #include "plcore/baerr.h"
 
 /* The numbers left in this file: image depths in bits a pixel (4 and 8 palettised, 32 true colour), the free lists'
@@ -27,8 +40,17 @@ static const char rcsid[] = "@@(#)$Id: //RenderWare/RW36Active/rwsdk/src/batextu
 
 /* Android's (sizeof(RwTexture) is the original's 0x58, sizeof(RwTexDictionary) 0x18): the first of the file's .data
    (8e23cc) */
+#ifdef GTASA_LIBRW_OBJECT_ABI
+#include "registry.h"
+#define textureTKList (*LibrwRwTextureRegistry())
+#else
 RwPluginRegistry textureTKList = {sizeof(RwTexture), sizeof(RwTexture), 0, 0, NULL, NULL};
+#endif
+#ifdef GTASA_LIBRW_OBJECT_ABI
+#define texDictTKList (*LibrwRwTexDictionaryRegistry())
+#else
 RwPluginRegistry texDictTKList = {sizeof(RwTexDictionary), sizeof(RwTexDictionary), 0, 0, NULL, NULL};
+#endif
 
 static RwModuleInfo textureModule;
 
@@ -44,6 +66,7 @@ static RwTexture *TextureDefaultMipmapRead(const RwChar *name, const RwChar *mas
 extern RwBool PalettizeMipmaps(RwRGBA *MipPalette, RwImage *sourceImage, RwImage **mipArray, RwInt32 totalMipLevels,
                                RwInt32 depth);
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwBool RwTextureSetFindCallBack(RwTextureCallBackFind fpCallBack)
 {
     RWTEXTUREGLOBAL(textureFindFunc) = fpCallBack;
@@ -91,7 +114,9 @@ RwBool RwTextureGetAutoMipmapping(void)
 {
     return RWTEXTUREGLOBAL(autoMipmapping);
 }
+#endif
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwBool _rwTextureSetAutoMipMapState(RwBool enable)
 {
     RwTextureSetMipmapping(enable);
@@ -104,7 +129,78 @@ RwBool _rwTextureGetAutoMipMapState(void)
 {
     return RWTEXTUREGLOBAL(autoMipmapping);
 }
+#endif
 
+
+
+#ifdef GTASA_LIBRW_OBJECT_ABI
+#include "textures_abi.h"
+#include "txd_abi.h"
+#include "plcore/badevice.h"
+static RwBool TxdHostNativeSize(RwUInt32 *size, const RwTexture *texture)
+{
+    return RWSRCGLOBAL(stdFunc[rwSTANDARDNATIVETEXTUREGETSIZE])(size, (void *)texture, 0);
+}
+static RwBool TxdHostNativeWrite(RwStream *stream, const RwTexture *texture, RwUInt32 size)
+{
+    return RWSRCGLOBAL(stdFunc[rwSTANDARDNATIVETEXTUREWRITE])(stream, (void *)texture, size);
+}
+static RwUInt16 TxdHostDeviceId(void)
+{
+    RwUInt16 id = 0;
+    _rwDeviceSystemRequest(&RWSRCGLOBAL(dOpenDevice), rwDEVICESYSTEMGETID, &id, NULL, 0);
+    return id & 0xFF;
+}
+static void *TextureHostAllocate(LibrwObjectKind kind)
+{
+    return kind == LIBRW_TEXTURE ?
+        RwFreeListAlloc(RWTEXTUREGLOBAL(textureFreeList), rwMEMHINTDUR_EVENT | rwID_TEXTURE) :
+        RwFreeListAlloc(RWTEXTUREGLOBAL(texDictFreeList), rwMEMHINTDUR_EVENT | rwID_TEXDICTIONARY);
+}
+static void TextureHostRelease(LibrwObjectKind kind, void *object)
+{
+    if (kind == LIBRW_TEXTURE) RwFreeListFree(RWTEXTUREGLOBAL(textureFreeList), object);
+    else RwFreeListFree(RWTEXTUREGLOBAL(texDictFreeList), object);
+}
+static void TextureHostTruncated(const RwChar *source, size_t length)
+{
+    RWERRORCORE((E_RW_STRING_TRUNCATION, source, length, length - 1, source[length - 1]));
+}
+static void TextureHostReadFailed(const RwChar *name, const RwChar *maskName)
+{
+    RWERRORCORE((E_RW_READTEXMASK, name, maskName ? maskName : RWSTRING("(null)")));
+}
+static void BindTextureHost(void)
+{
+    LibrwTextureHost host = {
+        .textures = &textureTKList, .dictionaries = &texDictTKList,
+        .dictionaryList = &RWTEXTUREGLOBAL(texDictList),
+        .current = &RWTEXTUREGLOBAL(currentTexDict),
+        .allocate = TextureHostAllocate, .release = TextureHostRelease,
+        .truncated = TextureHostTruncated,
+        .textureFindFunc = &RWTEXTUREGLOBAL(textureFindFunc),
+        .textureReadFunc = &RWTEXTUREGLOBAL(textureReadFunc),
+        .mipmapping = &RWTEXTUREGLOBAL(mipmapping),
+        .autoMipmapping = &RWTEXTUREGLOBAL(autoMipmapping),
+        .mipmapGenerationFunc = &RWTEXTUREGLOBAL(mipmapGenerationFunc),
+        .mipmapNameFunc = &RWTEXTUREGLOBAL(mipmapNameFunc),
+        .readFailed = TextureHostReadFailed
+    };
+#ifdef GTASA_LIBRW_SCENE
+    host.textureStore = textureStore;
+    host.dictionaryStore = dictionaryStore;
+#endif
+    LibrwTxdHost txdHost = {
+        .nativeSize = TxdHostNativeSize,
+        .nativeWrite = TxdHostNativeWrite,
+        .deviceId = TxdHostDeviceId
+    };
+    LibrwBindTxd(&txdHost);
+    LibrwBindTextures(&host);
+}
+#endif
+
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwTexture *RwTextureSetRaster(RwTexture *texture, RwRaster *raster)
 {
     if (raster)
@@ -126,7 +222,12 @@ RwTexDictionary *RwTexDictionaryCreate(void)
 {
     RwTexDictionary *dict;
 
-    dict = (RwTexDictionary *)RwFreeListAlloc(RWTEXTUREGLOBAL(texDictFreeList), rwMEMHINTDUR_EVENT | rwID_TEXDICTIONARY);
+#ifdef GTASA_LIBRW_SCENE
+    if (dictionaryStore)
+        dict = (RwTexDictionary *)LibrwObjectNew(dictionaryStore);
+    else
+#endif
+        dict = (RwTexDictionary *)RwFreeListAlloc(RWTEXTUREGLOBAL(texDictFreeList), rwMEMHINTDUR_EVENT | rwID_TEXDICTIONARY);
     if (!dict)
     {
         return NULL;
@@ -153,7 +254,12 @@ RwBool RwTexDictionaryDestroy(RwTexDictionary *dict)
 
     rwLinkListRemoveLLLink(&dict->lInInstance);
 
-    RwFreeListFree(RWTEXTUREGLOBAL(texDictFreeList), dict);
+#ifdef GTASA_LIBRW_SCENE
+    if (dictionaryStore)
+        LibrwObjectFree(dictionaryStore, dict);
+    else
+#endif
+        RwFreeListFree(RWTEXTUREGLOBAL(texDictFreeList), dict);
 
     return TRUE;
 }
@@ -212,7 +318,12 @@ RwTexture *RwTextureCreate(RwRaster *raster)
 {
     RwTexture *texture;
 
-    texture = (RwTexture *)RwFreeListAlloc(RWTEXTUREGLOBAL(textureFreeList), rwMEMHINTDUR_EVENT | rwID_TEXTURE);
+#ifdef GTASA_LIBRW_SCENE
+    if (textureStore)
+        texture = (RwTexture *)LibrwObjectNew(textureStore);
+    else
+#endif
+        texture = (RwTexture *)RwFreeListAlloc(RWTEXTUREGLOBAL(textureFreeList), rwMEMHINTDUR_EVENT | rwID_TEXTURE);
     if (texture)
     {
         texture->dict = NULL;
@@ -250,7 +361,12 @@ RwBool RwTextureDestroy(RwTexture *texture)
         }
 
         texture->refCount--;
-        RwFreeListFree(RWTEXTUREGLOBAL(textureFreeList), texture);
+#ifdef GTASA_LIBRW_SCENE
+        if (textureStore)
+            LibrwObjectFree(textureStore, texture);
+        else
+#endif
+            RwFreeListFree(RWTEXTUREGLOBAL(textureFreeList), texture);
     }
 
     return TRUE;
@@ -383,6 +499,24 @@ RwTexDictionary *RwTexDictionaryGetCurrent(void)
     return RWTEXTUREGLOBAL(currentTexDict);
 }
 
+#else
+/* RenderWare's bounded string copy (Android's form: its DWARF has the block locals n and trunc) */
+#define rwstrncpyChecked(_dst, _src, _size)                                                                           \
+    {                                                                                                                  \
+        const size_t n = (_size);                                                                                      \
+        rwstrncpy(_dst, _src, n);                                                                                      \
+        {                                                                                                              \
+            const size_t trunc = n - 1;                                                                                \
+            if (rwstrlen(_src) >= n)                                                                                   \
+            {                                                                                                          \
+                RWERRORCORE((E_RW_STRING_TRUNCATION, _src, n, trunc, (_src)[trunc]));                                  \
+                (_dst)[trunc] = '\0';                                                                                  \
+            }                                                                                                          \
+        }                                                                                                              \
+    }
+
+#endif
+
 /* The original copies mipLevel's slot to itself before the tail jump (`mov ecx, [esp + 0xc]`, `mov [esp + 0xc], ecx`) */
 RwBool RwTextureGenerateMipmapName(RwChar *name, RwChar *maskName, RwUInt8 mipLevel, RwInt32 format)
 {
@@ -394,6 +528,7 @@ RwBool RwTextureGenerateMipmapName(RwChar *name, RwChar *maskName, RwUInt8 mipLe
     return FALSE;
 }
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwTexture *RwTextureRead(const RwChar *name, const RwChar *maskName)
 {
     RwTexture *texture;
@@ -428,12 +563,15 @@ RwTexture *RwTextureRead(const RwChar *name, const RwChar *maskName)
 
     return texture;
 }
+#endif
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwInt32 RwTextureRegisterPlugin(RwInt32 size, RwUInt32 pluginID, RwPluginObjectConstructor constructCB,
                                 RwPluginObjectDestructor destructCB, RwPluginObjectCopy copyCB)
 {
     return _rwPluginRegistryAddPlugin(&textureTKList, size, pluginID, constructCB, destructCB, copyCB);
 }
+#endif
 
 RwInt32 RwTextureGetPluginOffset(RwUInt32 pluginID)
 {
@@ -445,22 +583,27 @@ RwBool RwTextureValidatePlugins(const RwTexture *texture)
     return TRUE;
 }
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwInt32 RwTexDictionaryRegisterPlugin(RwInt32 size, RwUInt32 pluginID, RwPluginObjectConstructor constructCB,
                                       RwPluginObjectDestructor destructCB, RwPluginObjectCopy copyCB)
 {
     return _rwPluginRegistryAddPlugin(&texDictTKList, size, pluginID, constructCB, destructCB, copyCB);
 }
+#endif
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwInt32 RwTexDictionaryGetPluginOffset(RwUInt32 pluginID)
 {
     return _rwPluginRegistryGetPluginOffset(&texDictTKList, pluginID);
 }
+#endif
 
 RwBool RwTexDictionaryValidatePlugins(const RwTexDictionary *dict)
 {
     return TRUE;
 }
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwBool RwTextureSetMipmapGenerationCallBack(RwTextureCallBackMipmapGeneration callback)
 {
     RWTEXTUREGLOBAL(mipmapGenerationFunc) = callback;
@@ -484,6 +627,7 @@ RwTextureCallBackMipmapName RwTextureGetMipmapNameCallBack(void)
 {
     return RWTEXTUREGLOBAL(mipmapNameFunc);
 }
+#endif
 
 RwBool RwTextureRasterGenerateMipmaps(RwRaster *raster, RwImage *image)
 {
@@ -538,7 +682,11 @@ void *_rwTextureClose(void *instance, RwInt32 offset, RwInt32 size)
         RWTEXTUREGLOBAL(scratchMemSize) = 0;
     }
 
-    if (RWTEXTUREGLOBAL(textureFreeList) && RWTEXTUREGLOBAL(texDictFreeList))
+    if (
+#ifdef GTASA_LIBRW_SCENE
+        dictionaryStore ||
+#endif
+        (RWTEXTUREGLOBAL(textureFreeList) && RWTEXTUREGLOBAL(texDictFreeList)))
     {
         RwLLLink *cur, *end;
 
@@ -561,6 +709,9 @@ void *_rwTextureClose(void *instance, RwInt32 offset, RwInt32 size)
         }
     }
 
+#ifdef GTASA_LIBRW_SCENE
+    CloseTextureStores();
+#endif
     if (RWTEXTUREGLOBAL(textureFreeList))
     {
         RwFreeListDestroy(RWTEXTUREGLOBAL(textureFreeList));
@@ -573,6 +724,10 @@ void *_rwTextureClose(void *instance, RwInt32 offset, RwInt32 size)
         RWTEXTUREGLOBAL(texDictFreeList) = NULL;
     }
 
+#ifdef GTASA_LIBRW_OBJECT_ABI
+    LibrwBindTextures(NULL);
+    LibrwBindTxd(NULL);
+#endif
     textureModule.numInstances--;
 
     return instance;
@@ -612,9 +767,20 @@ void RwTexDictionarySetFreeListCreateParams(RwInt32 blockSize, RwInt32 numBlocks
 static RwTexture *TextureDefaultFind(const RwChar *name);
 static RwRaster *TextureRasterDefaultBuildMipmaps(RwRaster *raster, RwImage *sourceImage);
 
-void *_rwTextureOpen(void *instance, RwInt32 offset, RwInt32 size)
+static RwBool OpenTextureStorage(void)
 {
-    textureModule.globalsOffset = offset;
+#ifdef GTASA_LIBRW_SCENE
+    if (PortLibrwObjectsEnabled())
+    {
+        RWTEXTUREGLOBAL(textureFreeList) = RWTEXTUREGLOBAL(texDictFreeList) = NULL;
+        textureStore = LibrwObjectsOpen(LIBRW_TEXTURE, textureTKList.sizeOfStruct);
+        dictionaryStore = LibrwObjectsOpen(LIBRW_TEXDICTIONARY, texDictTKList.sizeOfStruct);
+        if (textureStore && dictionaryStore)
+            return TRUE;
+        CloseTextureStores();
+        return FALSE;
+    }
+#endif
 
     RWTEXTUREGLOBAL(textureFreeList) =
         RwFreeListCreateAndPreallocateSpace(textureTKList.sizeOfStruct, _rwTextureFreeListBlockSize, sizeof(void *),
@@ -622,7 +788,7 @@ void *_rwTextureOpen(void *instance, RwInt32 offset, RwInt32 size)
                                             rwMEMHINTDUR_GLOBAL | rwID_TEXTURE);
     if (!RWTEXTUREGLOBAL(textureFreeList))
     {
-        return NULL;
+        return FALSE;
     }
 
     RWTEXTUREGLOBAL(texDictFreeList) =
@@ -633,17 +799,39 @@ void *_rwTextureOpen(void *instance, RwInt32 offset, RwInt32 size)
     {
         RwFreeListDestroy(RWTEXTUREGLOBAL(textureFreeList));
         RWTEXTUREGLOBAL(textureFreeList) = NULL;
-        return NULL;
+        return FALSE;
     }
+    return TRUE;
+}
 
+void *_rwTextureOpen(void *instance, RwInt32 offset, RwInt32 size)
+{
+    textureModule.globalsOffset = offset;
+    if (!OpenTextureStorage())
+        return NULL;
     rwLinkListInitialize(&RWTEXTUREGLOBAL(texDictList));
 
     textureModule.numInstances++;
+#ifdef GTASA_LIBRW_OBJECT_ABI
+    BindTextureHost();
+#endif
 
     dummyTexDict = RwTexDictionaryCreate();
     RWTEXTUREGLOBAL(currentTexDict) = dummyTexDict;
     if (!RWTEXTUREGLOBAL(currentTexDict))
     {
+        textureModule.numInstances--;
+#ifdef GTASA_LIBRW_OBJECT_ABI
+        LibrwBindTextures(NULL);
+    LibrwBindTxd(NULL);
+#endif
+#ifdef GTASA_LIBRW_SCENE
+        if (dictionaryStore)
+        {
+            CloseTextureStores();
+            return NULL;
+        }
+#endif
         RwFreeListDestroy(RWTEXTUREGLOBAL(texDictFreeList));
         RWTEXTUREGLOBAL(texDictFreeList) = NULL;
         RwFreeListDestroy(RWTEXTUREGLOBAL(textureFreeList));
@@ -1327,6 +1515,12 @@ static RwRaster *TextureRasterDefaultBuildMipmaps(RwRaster *raster, RwImage *sou
 }
 
 /* RwTexDictionaryFindNamedTexture is inlined in both places */
+#ifdef GTASA_LIBRW_OBJECT_ABI
+static RwTexture *TextureDefaultFind(const RwChar *name)
+{
+    return LibrwTextureFind(name);
+}
+#else
 static RwTexture *TextureDefaultFind(const RwChar *name)
 {
     RwTexDictionary *dict;
@@ -1361,3 +1555,5 @@ static RwTexture *TextureDefaultFind(const RwChar *name)
 
     return NULL;
 }
+
+#endif

@@ -96,6 +96,11 @@ static RpAtomic *copyAtomicGeometry(RpAtomic *pAtomic)
     RpGeometryUnlock(pNewGeometry);
     pNewGeometry->flags |= rpGEOMETRYPOSITIONS;
     RpAtomicSetGeometry(pAtomic, pNewGeometry, rpATOMICSAMEBOUNDINGSPHERE);
+#ifdef GTASA_LIBRW_SCENE
+    // SetGeometry takes a reference with either allocator. Retaining the
+    // creator's reference kept eight grass meshes and their materials alive.
+    RpGeometryDestroy(pNewGeometry);
+#endif
 
     return pAtomic;
 }
@@ -449,11 +454,15 @@ bool8 CPlantMgr::Initialise()
     PC_PlantSlotTextureTab[3] = PC_PlantTextureTab1;
 
     const char *grass0[NUM_PLANT_MODELS_PER_SET] = {"grass0_1.dff", "grass0_2.dff", "grass0_3.dff", "grass0_4.dff"};
-    if (!loadGrassModelSet(PC_PlantModelsTab0, grass0))
-        return false;
-
     const char *grass1[NUM_PLANT_MODELS_PER_SET] = {"grass1_1.dff", "grass1_2.dff", "grass1_3.dff", "grass1_4.dff"};
-    if (!loadGrassModelSet(PC_PlantModelsTab1, grass1))
+    const bool loaded = loadGrassModelSet(PC_PlantModelsTab0, grass0) && loadGrassModelSet(PC_PlantModelsTab1, grass1);
+    // Each material now owns its reference, even on a partial load.
+    if (tex_gras07Si)
+    {
+        RwTextureDestroy(tex_gras07Si);
+        tex_gras07Si = NULL;
+    }
+    if (!loaded)
         return false;
 
     PC_PlantModelSlotTab[0] = PC_PlantModelsTab0;

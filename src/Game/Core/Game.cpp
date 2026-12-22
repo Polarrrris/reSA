@@ -36,6 +36,7 @@
 #include "Renderer.h"
 #include "../Control/shopping.h"
 #include "../Renderer/specialfx.h"
+#include "../Renderer/MissingAssets.h"
 #include "../Renderer/Streaming.h"
 #include "../Control/stuntjump.h"
 #include "../Control/tag.h"
@@ -180,6 +181,7 @@ void CGame::ShutdownRenderWare()
     RpWorldRemoveCamera(Scene.world, Scene.camera);
 
     RpWorldDestroy(Scene.world);
+    MissingAssetsShutdown();
     CameraDestroy(Scene.camera);
     Scene.world = NULL;
     Scene.camera = NULL;

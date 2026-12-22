@@ -64,6 +64,7 @@ public:
     RwMatrix *FxRwMatrixCreate();
     void FxRwMatrixDestroy(RwMatrix *pTempMatrix);
 private:
+    void UnloadBlueprints();
     bool8 ShouldCreate(FxSystemBP_c *fxSysBPPtr, RwMatrix *offsetMat, RwMatrix *parentMat, bool8 forceCreation);
     FxSystemBP_c *LoadFxSystemBP(char *filename, s_native fileId);
     Particle_c *GetParticle(int8 primType);

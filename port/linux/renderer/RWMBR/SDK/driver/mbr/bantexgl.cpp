@@ -192,6 +192,12 @@ RwBool _rwOpenGLNativeTextureRead(void *inStream, void *inTexture, RwInt32 size)
     }
     else if (nativeTexture.id == rwID_PCD3D9)
     {
+#ifdef GTASA_LIBRW_WORLD
+        extern int PortLibrwWorldTexture(RwStream *, void *, RwUInt32, RwInt32);
+        const int levels = PortLibrwWorldTexture(stream, inTexture, length, size);
+        if (levels != 0)
+            return levels > 0 ? TRUE : FALSE;
+#endif
         result = _rwOpenGLNativeTextureReadD3D9(inStream, inTexture);
         return result;
     }

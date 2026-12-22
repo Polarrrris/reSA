@@ -1,3 +1,86 @@
+#ifdef GTASA_LIBRW_OBJECT_ABI
+#include <rwcore.h>
+#include "baframe.h"
+#include "framelist_abi.h"
+#include "registry.h"
+#define frameTKList (*LibrwRwFrameRegistry())
+
+/* Registration precedes module open and must not depend on bound services. */
+RwInt32 RwFrameSetStreamAlwaysCallBack(RwUInt32 id, RwPluginDataChunkAlwaysCallBack cb)
+{
+    return _rwPluginRegistryAddPlgnStrmlwysCB(&frameTKList, id, cb);
+}
+
+static void *frameListAllocate(size_t bytes, RwUInt32 hint) { return RwMalloc(bytes, hint); }
+static void frameListRelease(void *memory) { RwFree(memory); }
+static RwUInt32 frameListRead(RwStream *stream, void *dst, RwUInt32 bytes)
+{
+    return RwStreamRead(stream, dst, bytes);
+}
+static RwUInt32 frameListReadFrame(RwStream *stream, void *dst, RwUInt32 bytes)
+{
+#ifdef GTASA_LIBRW_SCENE
+    extern int PortLibrwFrame(RwStream *, void *, RwUInt32);
+    RwUInt32 words[14];
+    int imported;
+    if (bytes != sizeof(words)) return 0;
+    imported = PortLibrwFrame(stream, words, bytes);
+    if (imported < 0) return 0;
+    if (imported > 0)
+    {
+        /* Imported records are native words; the ABI decoder expects LE bytes. */
+        unsigned char *out = dst;
+        unsigned i, j;
+        for (i = 0; i < 14; ++i)
+            for (j = 0; j < 4; ++j)
+                out[4*i+j] = (unsigned char)(words[i] >> (8*j));
+        return bytes;
+    }
+#endif
+    return RwStreamRead(stream, dst, bytes);
+}
+static RwBool frameListWrite(RwStream *stream, const void *src, RwUInt32 bytes)
+{
+    return RwStreamWrite(stream, src, bytes) != NULL;
+}
+static RwBool frameListWriteHeader(RwStream *stream, RwUInt32 type, RwUInt32 bytes)
+{
+    return RwStreamWriteChunkHeader(stream, type, bytes) != NULL;
+}
+static void frameListDestroy(RwFrame *frame) { RwFrameDestroyHierarchy(frame); }
+static RwBool frameListLink(RwFrame *parent, RwFrame *child, RwBool update)
+{
+    return (update ? RwFrameAddChild(parent, child) : RwFrameAddChildNoUpdate(parent, child)) != NULL;
+}
+static RwBool frameListReadPlugins(RwStream *stream, RwFrame *frame)
+{
+    return _rwPluginRegistryReadDataChunks(&frameTKList, stream, frame) != NULL;
+}
+static RwBool frameListWritePlugins(RwStream *stream, const RwFrame *frame)
+{
+    return _rwPluginRegistryWriteDataChunks(&frameTKList, stream, frame) != NULL;
+}
+static RwUInt32 frameListPluginSize(const RwFrame *frame)
+{
+    return _rwPluginRegistryGetSize(&frameTKList, frame);
+}
+
+/* Call after frame services are bound; unbind only after all lists are freed. */
+void _rwFrameListBindHost(void)
+{
+    const LibrwFrameListHost host = {
+        .allocate = frameListAllocate, .release = frameListRelease,
+        .findChunk = RwStreamFindChunk, .read = frameListRead,
+        .readFrame = frameListReadFrame, .write = frameListWrite,
+        .writeHeader = frameListWriteHeader, .create = RwFrameCreate,
+        .destroyHierarchy = frameListDestroy, .link = frameListLink,
+        .readPlugins = frameListReadPlugins, .writePlugins = frameListWritePlugins,
+        .pluginSize = frameListPluginSize
+    };
+    LibrwBindFrameLists(&host);
+}
+void _rwFrameListUnbindHost(void) { LibrwBindFrameLists(NULL); }
+#else
 #include <rwcore.h>
 
 #include "baframe.h"
@@ -231,6 +314,24 @@ const rwFrameList *_rwFrameListStreamWrite(const rwFrameList *frameList, RwStrea
     return frameList;
 }
 
+#ifdef GTASA_LIBRW_SCENE
+/* Children only refer to earlier parents. Inspect them before freeing any
+ * roots, including those in a partial list with several independent trees. */
+static rwFrameList *discardFrameList(rwFrameList *list, RwInt32 created)
+{
+    while (created > 0)
+    {
+        RwFrame *frame = list->frames[--created];
+        if (!RwFrameGetParent(frame))
+            RwFrameDestroyHierarchy(frame);
+    }
+    RwFree(list->frames);
+    list->frames = NULL;
+    list->numFrames = 0;
+    return NULL;
+}
+#endif
+
 rwFrameList *_rwFrameListStreamRead(RwStream *stream, rwFrameList *frameList)
 {
     rwStreamFrameList fl;
@@ -252,6 +353,10 @@ rwFrameList *_rwFrameListStreamRead(RwStream *stream, rwFrameList *frameList)
 
         RwMemNative32(&fl, sizeof(fl));
 
+#ifdef GTASA_LIBRW_SCENE
+        if (size < sizeof(fl) || fl.numFrames <= 0 || (RwUInt32)fl.numFrames > (size - sizeof(fl)) / sizeof(rwStreamFrame))
+            return NULL;
+#endif
         frameList->numFrames = fl.numFrames;
 
         frameList->frames = (RwFrame **)RwMalloc(sizeof(RwFrame *) * fl.numFrames, rwMEMHINTDUR_EVENT | rwID_FRAMELIST);
@@ -267,13 +372,27 @@ rwFrameList *_rwFrameListStreamRead(RwStream *stream, rwFrameList *frameList)
             RwFrame *frame;
             RwMatrix *mat;
 
+#ifdef GTASA_LIBRW_SCENE
+            extern int PortLibrwFrame(RwStream *, void *, RwUInt32);
+            int imported = PortLibrwFrame(stream, &f, sizeof(f));
+            if (imported < 0 || (!imported && RwStreamRead(stream, &f, sizeof(f)) != sizeof(f)))
+#else
             if (RwStreamRead(stream, &f, sizeof(f)) != sizeof(f))
+#endif
             {
+#ifdef GTASA_LIBRW_SCENE
+                return discardFrameList(frameList, i);
+#else
                 RwFree(frameList->frames);
                 return NULL;
+#endif
             }
 
             RwMemNative32(&f, sizeof(f));
+#ifdef GTASA_LIBRW_SCENE
+            if (f.parentIndex < -1 || f.parentIndex >= i)
+                return discardFrameList(frameList, i);
+#endif
             RwMemFloat32ToReal(&f.right, sizeof(f.right));
             RwMemFloat32ToReal(&f.up, sizeof(f.up));
             RwMemFloat32ToReal(&f.at, sizeof(f.at));
@@ -282,8 +401,12 @@ rwFrameList *_rwFrameListStreamRead(RwStream *stream, rwFrameList *frameList)
             frame = RwFrameCreate();
             if (!frame)
             {
+#ifdef GTASA_LIBRW_SCENE
+                return discardFrameList(frameList, i);
+#else
                 RwFree(frameList->frames);
                 return NULL;
+#endif
             }
 
             mat = &frame->modelling;
@@ -322,9 +445,13 @@ rwFrameList *_rwFrameListStreamRead(RwStream *stream, rwFrameList *frameList)
 
             if (!_rwPluginRegistryReadDataChunks(&frameTKList, stream, frame))
             {
+#ifdef GTASA_LIBRW_SCENE
+                return discardFrameList(frameList, fl.numFrames);
+#else
                 RwFrameDestroyHierarchy(frameList->frames[0]);
                 RwFree(frameList->frames);
                 return NULL;
+#endif
             }
         }
 
@@ -336,3 +463,5 @@ rwFrameList *_rwFrameListStreamRead(RwStream *stream, rwFrameList *frameList)
         return NULL;
     }
 }
+
+#endif /* GTASA_LIBRW_OBJECT_ABI */

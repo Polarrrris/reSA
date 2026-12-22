@@ -5,6 +5,13 @@
 
 #include "balight.h"
 #include "baworobj.h"
+#ifdef GTASA_LIBRW_OBJECT_ABI
+#include "world_abi.h"
+#endif
+#ifdef GTASA_LIBRW_SCENE
+#include "host_objects.h"
+static LibrwObjectStore *worldStore;
+#endif
 #include "pipe/p2/mbr/wrldpipe.h"
 /* RWERROR: rpdbgerr.h's release one, with the world plugin's ID from this folder's rpplugin.h */
 #include <rpdbgerr.h>
@@ -294,7 +301,7 @@ RpWorldSector *_rpWorldSectorForAllLocalLights(RpWorldSector *sector, RpLightCal
 RwBool _rpWorldFindBBox(RpWorld *world, RwBBox *boundingBox)
 {
     RpSector *sector;
-    RpSector *sectorStack[rpWORLDMAXBSPDEPTH];
+    RpSector *sectorStack[rpWORLDMAXBSPDEPTH] = {NULL};
     RwInt32 stack;
     RwBool doneFirst;
 
@@ -408,7 +415,7 @@ void _rpWorldUnregisterWorld(RpWorld *world)
 RpWorld *RpWorldLock(RpWorld *world)
 {
     RpSector *sector;
-    RpSector *sectorStack[rpWORLDMAXBSPDEPTH];
+    RpSector *sectorStack[rpWORLDMAXBSPDEPTH] = {NULL};
     RwInt32 stack;
 
     sector = world->rootSector;
@@ -558,7 +565,7 @@ static RpWorld *WorldBuildMeshAtomicSector(RpWorld *world, RpBuildMesh *buildMes
 RpWorld *RpWorldUnlock(RpWorld *world)
 {
     RpSector *sector;
-    RpSector *sectorStack[rpWORLDMAXBSPDEPTH];
+    RpSector *sectorStack[rpWORLDMAXBSPDEPTH] = {NULL};
     RwInt32 stack;
 
     sector = world->rootSector;
@@ -707,6 +714,22 @@ RpWorld *RpWorldRender(RpWorld *world)
     return world;
 }
 
+/* Streamed worlds use one contiguous allocation including their sectors. */
+#ifndef GTASA_LIBRW_OBJECT_ABI
+static void FreeCreatedWorld(RpWorld *world)
+{
+#ifdef GTASA_LIBRW_SCENE
+    if (worldStore)
+    {
+        LibrwObjectFree(worldStore, world);
+        return;
+    }
+#endif
+    RwFree(world);
+}
+#endif
+
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwBool RpWorldDestroy(RpWorld *world)
 {
     _rpWorldUnregisterWorld(world);
@@ -732,12 +755,14 @@ RwBool RpWorldDestroy(RpWorld *world)
             _rpWorldSectorDestroyRecurse(world->rootSector);
         }
         _rwPluginRegistryDeInitObject(&worldTKList, world);
-        RwFree(world);
+        FreeCreatedWorld(world);
     }
 
     return TRUE;
 }
+#endif
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RpWorld *RpWorldSetSectorRenderCallBack(RpWorld *world, RpWorldSectorCallBackRender fpCallBack)
 {
     if (fpCallBack == NULL)
@@ -749,18 +774,27 @@ RpWorld *RpWorldSetSectorRenderCallBack(RpWorld *world, RpWorldSectorCallBackRen
 
     return world;
 }
+#endif
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RpWorldSectorCallBackRender RpWorldGetSectorRenderCallBack(const RpWorld *world)
 {
     return world->renderCallBack;
 }
+#endif
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RpWorld *RpWorldCreate(RwBBox *boundingBox)
 {
     RpWorld *world;
     RpWorldSector *worldSector;
 
-    world = (RpWorld *)RwMalloc(worldTKList.sizeOfStruct, rwMEMHINTDUR_EVENT | rwID_WORLD);
+#ifdef GTASA_LIBRW_SCENE
+    if (worldStore)
+        world = (RpWorld *)LibrwObjectNew(worldStore);
+    else
+#endif
+        world = (RpWorld *)RwMalloc(worldTKList.sizeOfStruct, rwMEMHINTDUR_EVENT | rwID_WORLD);
     if (!world)
     {
         RWERROR((E_RW_NOMEM, worldTKList.sizeOfStruct));
@@ -778,7 +812,7 @@ RpWorld *RpWorldCreate(RwBBox *boundingBox)
     if (!worldSector)
     {
         RWERROR((E_RW_NOMEM, sizeof(RwInt32)));
-        RwFree(world);
+        FreeCreatedWorld(world);
         return NULL;
     }
 
@@ -826,6 +860,7 @@ RpWorld *RpWorldCreate(RwBBox *boundingBox)
 
     return world;
 }
+#endif
 
 static RpWorldSector *WorldSectorInstance(RpWorldSector *sector, void *data)
 {
@@ -853,6 +888,7 @@ RwBool RpWorldInstance(RpWorld *world)
     return TRUE;
 }
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RpWorld *RpWorldForAllClumps(RpWorld *world, RpClumpCallBack fpCallBack, void *pData)
 {
     if (rwLinkListGetFirstLLLink(&world->clumpList) != rwLinkListGetTerminator(&world->clumpList))
@@ -876,7 +912,9 @@ RpWorld *RpWorldForAllClumps(RpWorld *world, RpClumpCallBack fpCallBack, void *p
 
     return world;
 }
+#endif
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RpWorld *RpWorldForAllMaterials(RpWorld *world, RpMaterialCallBack fpCallBack, void *pData)
 {
     RwInt32 numMaterials = world->matList.numMaterials;
@@ -894,7 +932,9 @@ RpWorld *RpWorldForAllMaterials(RpWorld *world, RpMaterialCallBack fpCallBack, v
 
     return world;
 }
+#endif
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RpWorld *RpWorldForAllLights(RpWorld *world, RpLightCallBack fpCallBack, void *pData)
 {
     RwLLLink *cur, *next, *term;
@@ -935,7 +975,9 @@ RpWorld *RpWorldForAllLights(RpWorld *world, RpLightCallBack fpCallBack, void *p
 
     return world;
 }
+#endif
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RpWorld *RpWorldForAllWorldSectors(RpWorld *world, RpWorldSectorCallBack fpCallBack, void *pData)
 {
     RpSector *spSect;
@@ -967,6 +1009,7 @@ RpWorld *RpWorldForAllWorldSectors(RpWorld *world, RpWorldSectorCallBack fpCallB
 
     return world;
 }
+#endif
 
 RwInt32 RpWorldRegisterPlugin(RwInt32 size, RwUInt32 pluginID, RwPluginObjectConstructor constructCB,
                               RwPluginObjectDestructor destructCB, RwPluginObjectCopy copyCB)
@@ -1022,8 +1065,42 @@ RwBool RpWorldValidatePlugins(RpWorld *world)
     return valid;
 }
 
+#ifdef GTASA_LIBRW_OBJECT_ABI
+static void *allocateWorldMemory(RwUInt32 bytes)
+{
+    return RwMalloc(bytes, rwMEMHINTDUR_EVENT | rwID_WORLD);
+}
+static void releaseWorldMemory(void *object) { RwFree(object); }
+static void bindWorlds(void)
+{
+    const LibrwWorldHost host = {
+        &worldTKList, &sectorTKList,
+#ifdef GTASA_LIBRW_SCENE
+        worldStore,
+#else
+        NULL,
+#endif
+        allocateWorldMemory, releaseWorldMemory,
+        _rpWorldRegisterWorld, _rpWorldUnregisterWorld, RpWorldLock, RpWorldUnlock,
+        _rpWorldSectorDestroyRecurse, _rpWorldSectorDeinstanceAll,
+        _rpMaterialListDeinitialize, _rpSectorDefaultRenderCallBack
+    };
+    LibrwBindWorlds(&host);
+}
+#endif
+
 static void *WorldClose(void *instance, RwInt32 offset, RwInt32 size)
 {
+#ifdef GTASA_LIBRW_OBJECT_ABI
+    LibrwBindWorlds(NULL);
+#endif
+#ifdef GTASA_LIBRW_SCENE
+    if (worldStore)
+    {
+        LibrwObjectsClose(worldStore, NULL);
+        worldStore = NULL;
+    }
+#endif
     if (RWWORLDGLOBAL(worldListFreeList))
     {
         RwFreeListDestroy(RWWORLDGLOBAL(worldListFreeList));
@@ -1051,16 +1128,53 @@ static void *WorldOpen(void *instance, RwInt32 offset, RwInt32 size)
         rpWORLDLISTFREELISTPREALLOCBLOCKS, &_rpWorldListFreeList, rwMEMHINTDUR_GLOBAL | rwID_WORLD);
     if (!RWWORLDGLOBAL(worldListFreeList))
     {
+        _rpWorldPipelineClose();
         return NULL;
     }
+#ifdef GTASA_LIBRW_SCENE
+    if (PortLibrwObjectsEnabled())
+    {
+        worldStore = LibrwObjectsOpen(LIBRW_WORLD, worldTKList.sizeOfStruct);
+        if (!worldStore)
+        {
+            RwFreeListDestroy(RWWORLDGLOBAL(worldListFreeList));
+            RWWORLDGLOBAL(worldListFreeList) = NULL;
+            _rpWorldPipelineClose();
+            return NULL;
+        }
+    }
+#endif
 
     rwLinkListInitialize(&RWWORLDGLOBAL(worldListHead));
 
+#ifdef GTASA_LIBRW_OBJECT_ABI
+    bindWorlds();
+#endif
     worldModule.numInstances++;
 
     return instance;
 }
 
+#ifdef GTASA_LIBRW_OBJECT_ABI
+#include "attach_abi.h"
+#include "registry.h"
+void PortDescribeWorld(void)
+{
+    const LibrwModulePlan plan = {
+        .engine = {
+            {sizeof(rpMaterialGlobals), rwID_MATERIALMODULE, _rpMaterialOpen, _rpMaterialClose},
+            {sizeof(rpMeshGlobals), rwID_MESHMODULE, _rpMeshOpen, _rpMeshClose},
+            {sizeof(RwFreeList *), rwID_GEOMETRYMODULE, _rpGeometryOpen, _rpGeometryClose},
+            {sizeof(rpClumpGlobals), rwID_CLUMPMODULE, _rpClumpOpen, _rpClumpClose},
+            {sizeof(rpLightGlobals), rwID_LIGHTMODULE, _rpLightOpen, _rpLightClose},
+            {0, rwID_SECTORMODULE, _rpSectorOpen, _rpSectorClose},
+            {sizeof(rpWorldGlobals), rwID_WORLDMODULE, WorldOpen, WorldClose},
+            {0, rwID_BINWORLDMODULE, _rpBinaryWorldOpen, _rpBinaryWorldClose}},
+        .finish = {_rpWorldObjRegisterExtensions, _rpClumpRegisterExtensions},
+    };
+    LibrwDescribeModule(LIBRW_WORLD_MODULE, &plan);
+}
+#else
 RwBool RpWorldPluginAttach(void)
 {
     RwInt32 state;
@@ -1096,3 +1210,4 @@ RwBool RpWorldPluginAttach(void)
 
     return TRUE;
 }
+#endif

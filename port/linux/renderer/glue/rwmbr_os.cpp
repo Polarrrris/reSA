@@ -26,6 +26,9 @@
 #include "../OSWrapper/OS_BASE/OS/OSSystem.h"
 #include "../OSWrapper/OS_BASE/OS/OSThread.h"
 #include "../RWMBR/SDK/rq/RenderQueue.h"
+#ifdef GTASA_WITH_RWVK
+#include "stream.h"
+#endif
 #include "../RWMBR/SDK/rq/RQBackend.h"
 #include "renderer_glue.h"
 
@@ -257,6 +260,10 @@ void PortRenderQueueSleep(bool (*hasWork)())
 
 void PortRenderQueueWake()
 {
+#ifdef GTASA_WITH_RWVK
+    if (LibrwWakeWorker())
+        return;
+#endif
     if (!__atomic_load_n(&queueSleeping, __ATOMIC_SEQ_CST))
         return;
     pthread_mutex_lock(&queueWakeMutex);
@@ -667,7 +674,7 @@ unsigned PortRendererGetGammaRamp16(unsigned char *texels)
 // ---- Smooth Gradients (#5614, docs/linux-port.md#smooth-gradients) ----
 //
 // Display Setup > Advanced's row (Frontend_PC.cpp's GetSmoothGradients), read on the main thread at each flip
-// (bawines2.cpp's _rwOpenGLRasterShowRaster) and taken by the backend at its next swap, as a new video mode is
+// that submits a swap and taken by the backend at that swap, as a new video mode is
 
 namespace {
 bool smoothGradients;
@@ -821,8 +828,13 @@ bool PortRendererOpen()
         return false;
     OS_ThreadMakeCurrent();
     RenderQueue::Initialize();
-    renderQueue->QueueCommand(rqInit);
-    renderQueue->ApplyQueued();
+#ifdef GTASA_WITH_RWVK
+    if (!LibrwSend(RWVK_START, 0u))
+#endif
+    {
+        renderQueue->QueueCommand(rqInit);
+        renderQueue->ApplyQueued();
+    }
     renderQueue->Flush();
     // PC (#4427, pipeA): the shaders of the sets the cache folder's list and the compiled-in one name, queued now, so
     // the render queue's thread builds them (GL's programs, Vulkan's SPIR-V and pipelines) while the game starts,
@@ -847,11 +859,16 @@ void PortRendererClose()
     if (!renderQueue || !renderQueue->multiThread)
         return;
     renderQueue->Flush();
-    __atomic_store_n(&KillGraphicsThread, true, __ATOMIC_SEQ_CST);
-    PortRenderQueueWake();
-    OS_ThreadWait(GraphicsThreadHandle);
-    OS_ThreadClose(GraphicsThreadHandle);
-    GraphicsThreadHandle = NULL;
+#ifdef GTASA_WITH_RWVK
+    if (!LibrwJoinWorker())
+#endif
+    {
+        __atomic_store_n(&KillGraphicsThread, true, __ATOMIC_SEQ_CST);
+        PortRenderQueueWake();
+        OS_ThreadWait(GraphicsThreadHandle);
+        OS_ThreadClose(GraphicsThreadHandle);
+        GraphicsThreadHandle = NULL;
+    }
     renderQueue->multiThread = false;
     OS_ThreadMakeCurrent();
 }

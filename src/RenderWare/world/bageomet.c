@@ -4,6 +4,11 @@
 #include <rpworld.h>
 /* RWERROR: rpdbgerr.h's release one, with the world plugin's ID from this folder's rpplugin.h */
 #include <rpdbgerr.h>
+#ifdef GTASA_LIBRW_SCENE
+#include "host_objects.h"
+#include <limits.h>
+static LibrwObjectStore *geometryStore, *morphStore;
+#endif
 
 /* The file's RCS id, which the exe holds with these bytes */
 static const char rcsid[] = "@@(#)$Id: //RenderWare/RW36Active/rwsdk/world/bageomet.c#1 $";
@@ -24,13 +29,51 @@ static const char rcsid[] = "@@(#)$Id: //RenderWare/RW36Active/rwsdk/world/bageo
 #define rpGEOMETRYBOUNDINGSPHERESCALE 1.001f  /* real name unknown */
 
 /* Static in the SDK's object (sizeof(RpGeometry) is the original's 0x60): the file's .data (8d6284) */
+#ifdef GTASA_LIBRW_OBJECT_ABI
+#include "registry.h"
+#define geometryTKList (*LibrwRpGeometryRegistry())
+#else
 static RwPluginRegistry geometryTKList = {sizeof(RpGeometry), sizeof(RpGeometry), 0, 0, NULL, NULL};
+#endif
 
 static RwModuleInfo geometryModule;
+
+#ifdef GTASA_LIBRW_OBJECT_ABI
+#include "graph_abi.h"
+#include "bamateri.h"
+extern int PortLibrwGeometry(RwStream *, RpGeometry *);
+static void *allocateGeometry(RwUInt32 bytes) { return RwMalloc(bytes, rwMEMHINTDUR_EVENT | rwID_GEOMETRY); }
+static void releaseGeometry(void *object) { RwFree(object); }
+static void tooManyVertices(void) { RWERROR((E_RP_WORLD_TOOMANYVERTICES)); }
+static void noGeometryMemory(RwUInt32 bytes) { RWERROR((E_RW_NOMEM, bytes)); }
+#endif
 
 void *_rpGeometryOpen(void *instance, RwInt32 offset, RwInt32 size)
 {
     geometryModule.globalsOffset = offset;
+#ifdef GTASA_LIBRW_SCENE
+    if (PortLibrwObjectsEnabled())
+    {
+        geometryStore = LibrwObjectsOpen(LIBRW_GEOMETRY, geometryTKList.sizeOfStruct);
+        if (!geometryStore)
+            return NULL;
+        morphStore = LibrwObjectsOpen(LIBRW_MORPH, sizeof(RpMorphTarget));
+        if (!morphStore)
+        {
+            LibrwObjectsClose(geometryStore, NULL);
+            geometryStore = NULL;
+            return NULL;
+        }
+    }
+#endif
+#ifdef GTASA_LIBRW_OBJECT_ABI
+    const LibrwGeometryHost host = {&geometryTKList, geometryStore, morphStore, allocateGeometry, releaseGeometry,
+                                    _rpMeshDestroy,
+                                    tooManyVertices, noGeometryMemory, _rpBuildMeshCreate,
+                                     _rpBuildMeshAddTriangle, _rpBuildMeshDestroy, _rpMeshOptimise,
+                                    PortLibrwGeometry};
+    LibrwBindGeometry(&host);
+#endif
     geometryModule.numInstances++;
 
     return instance;
@@ -38,15 +81,28 @@ void *_rpGeometryOpen(void *instance, RwInt32 offset, RwInt32 size)
 
 void *_rpGeometryClose(void *instance, RwInt32 offset, RwInt32 size)
 {
+#ifdef GTASA_LIBRW_SCENE
+    if (geometryStore)
+    {
+        LibrwObjectsClose(geometryStore, NULL);
+        LibrwObjectsClose(morphStore, NULL);
+        geometryStore = morphStore = NULL;
+    }
+#endif
+#ifdef GTASA_LIBRW_OBJECT_ABI
+    LibrwBindGeometry(NULL);
+#endif
     geometryModule.numInstances--;
 
     return instance;
 }
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwPluginRegEntry *_rpGeometryGetTKListFirstRegEntry(void)
 {
     return geometryTKList.firstRegEntry;
 }
+#endif
 
 RpGeometry *RpGeometryTransform(RpGeometry *geometry, const RwMatrix *matrix)
 {
@@ -116,6 +172,7 @@ RpGeometry *RpGeometryCreateSpace(RwReal radius)
     return geometry;
 }
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 const RpMorphTarget *RpMorphTargetCalcBoundingSphere(const RpMorphTarget *morphTarget, RwSphere *boundingSphere)
 {
     RwBBox bbox;
@@ -157,7 +214,9 @@ const RpMorphTarget *RpMorphTargetCalcBoundingSphere(const RpMorphTarget *morphT
 
     return morphTarget;
 }
+#endif
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwInt32 RpGeometryAddMorphTargets(RpGeometry *geometry, RwInt32 mtcount)
 {
     RwInt32 i;
@@ -178,6 +237,12 @@ RwInt32 RpGeometryAddMorphTargets(RpGeometry *geometry, RwInt32 mtcount)
         }
     }
 
+#ifdef GTASA_LIBRW_SCENE
+    /* Both the header shift and vertex copy below use signed 32-bit lengths. */
+    if (morphStore && (mtcount <= 0 || geometry->numMorphTargets < 0 ||
+                       geometry->numMorphTargets > (RwInt32)(INT_MAX / mtsize) - mtcount))
+        return -1;
+#endif
     bytes = mtsize * (geometry->numMorphTargets + mtcount);
 
     if (geometry->morphTarget)
@@ -185,7 +250,12 @@ RwInt32 RpGeometryAddMorphTargets(RpGeometry *geometry, RwInt32 mtcount)
         RwUInt8 *src, *dst;
         RwInt32 len;
 
-        morphTarget = (RpMorphTarget *)RwRealloc(geometry->morphTarget, bytes, rwMEMHINTDUR_EVENT | rwID_GEOMETRY);
+#ifdef GTASA_LIBRW_SCENE
+        if (morphStore)
+            morphTarget = (RpMorphTarget *)LibrwObjectResize(morphStore, geometry->morphTarget, bytes);
+        else
+#endif
+            morphTarget = (RpMorphTarget *)RwRealloc(geometry->morphTarget, bytes, rwMEMHINTDUR_EVENT | rwID_GEOMETRY);
         if (!morphTarget)
         {
             RWERROR((E_RW_NOMEM, bytes));
@@ -203,7 +273,12 @@ RwInt32 RpGeometryAddMorphTargets(RpGeometry *geometry, RwInt32 mtcount)
     }
     else
     {
-        morphTarget = (RpMorphTarget *)RwMalloc(bytes, rwMEMHINTDUR_EVENT | rwID_GEOMETRY);
+#ifdef GTASA_LIBRW_SCENE
+        if (morphStore)
+            morphTarget = (RpMorphTarget *)LibrwObjectResize(morphStore, NULL, bytes);
+        else
+#endif
+            morphTarget = (RpMorphTarget *)RwMalloc(bytes, rwMEMHINTDUR_EVENT | rwID_GEOMETRY);
         if (!morphTarget)
         {
             RWERROR((E_RW_NOMEM, bytes));
@@ -269,9 +344,20 @@ RpGeometry *RpGeometryRemoveMorphTarget(RpGeometry *geometry, RwInt32 morphTarge
         mtsize += sizeof(RwV3d) * geometry->numVertices;
     }
 
+#ifdef GTASA_LIBRW_SCENE
+    if (morphStore && (geometry->numMorphTargets <= 1 || morphTargetIndex < 0 ||
+                       morphTargetIndex >= geometry->numMorphTargets ||
+                       (RpGeometryGetFlags(geometry) & rpGEOMETRYNATIVE)))
+        return NULL;
+#endif
     bytes = mtsize * (geometry->numMorphTargets - 1);
 
-    morphTarget = (RpMorphTarget *)RwMalloc(bytes, rwMEMHINTDUR_EVENT | rwID_GEOMETRY);
+#ifdef GTASA_LIBRW_SCENE
+    if (morphStore)
+        morphTarget = (RpMorphTarget *)LibrwObjectResize(morphStore, NULL, bytes);
+    else
+#endif
+        morphTarget = (RpMorphTarget *)RwMalloc(bytes, rwMEMHINTDUR_EVENT | rwID_GEOMETRY);
     if (!morphTarget)
     {
         RWERROR((E_RW_NOMEM, bytes));
@@ -300,7 +386,12 @@ RpGeometry *RpGeometryRemoveMorphTarget(RpGeometry *geometry, RwInt32 morphTarge
         srcData += mtsize - sizeof(RpMorphTarget);
     }
 
-    RwFree(geometry->morphTarget);
+#ifdef GTASA_LIBRW_SCENE
+    if (morphStore)
+        LibrwObjectFree(morphStore, geometry->morphTarget);
+    else
+#endif
+        RwFree(geometry->morphTarget);
     geometry->morphTarget = morphTarget;
     geometry->numMorphTargets--;
 
@@ -364,6 +455,7 @@ RpGeometry *RpGeometryTriangleSetMaterial(RpGeometry *geometry, RpTriangle *tria
 
     return geometry;
 }
+#endif
 
 const RpGeometry *RpGeometryTriangleGetVertexIndices(const RpGeometry *geometry, const RpTriangle *triangle, RwUInt16 *vert1,
                                                      RwUInt16 *vert2, RwUInt16 *vert3)
@@ -386,6 +478,7 @@ const RpGeometry *RpGeometryTriangleGetVertexIndices(const RpGeometry *geometry,
     return geometry;
 }
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RpMaterial *RpGeometryTriangleGetMaterial(const RpGeometry *geometry, const RpTriangle *triangle)
 {
     if (triangle->matIndex == rpTRIANGLENOMATERIAL)
@@ -431,7 +524,9 @@ RpGeometry *RpGeometryLock(RpGeometry *geometry, RwInt32 lockMode)
 
     return geometry;
 }
+#endif
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 /* Not Android's: PC's _rpBuildMeshAddTriangle also takes each triangle's index among the geometry's distinct textures,
  * rasters and pipelines, which this counts in three lists as big as its material list, as RpWorldUnlock does.
  * The nested `if (buildMesh)` and `if (newMesh)` with one `return NULL` at the end give the original's layout. Under
@@ -552,6 +647,8 @@ RpGeometry *RpGeometryUnlock(RpGeometry *geometry)
     return geometry;
 }
 
+#endif
+
 const RpGeometry *RpGeometryForAllMeshes(const RpGeometry *geometry, RpMeshCallBack fpCallBack, void *pData)
 {
     if (geometry->mesh)
@@ -631,6 +728,7 @@ const RpGeometry *RpGeometryForAllMeshes(const RpGeometry *geometry, RpMeshCallB
 /* (lev, 2026-11-21) Re-measured on main 2abe17a76: the plain reads give the SDK object's bytes, so both volatile reads
    are gone (whole-file try-func, each alone and both). What moved the colouring since rwnat isn't traced; the later
    changes to this file and its headers (#3394's TKList globals, #3325's enums) are where to look */
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RpGeometry *RpGeometryCreate(RwInt32 numVerts, RwInt32 numTriangles, RwUInt32 format)
 {
     RpGeometry *geometry;
@@ -654,6 +752,10 @@ RpGeometry *RpGeometryCreate(RwInt32 numVerts, RwInt32 numTriangles, RwUInt32 fo
                         ? ((format & rpGEOMETRYTEXCOORDSETSMASK) >> rpGEOMETRYTEXCOORDSETSSHIFT)
                         : ((format & rpGEOMETRYTEXTURED2) ? 2 : ((format & rpGEOMETRYTEXTURED) ? 1 : 0));
 
+#ifdef GTASA_LIBRW_SCENE
+                if (geometryStore && numTexCoordSets > rwMAXTEXTURECOORDS)
+                    return NULL;
+#endif
                 flags = (flags & ~(rpGEOMETRYTEXTURED | rpGEOMETRYTEXTURED2)) |
                         ((numTexCoordSets == 1) ? rpGEOMETRYTEXTURED : ((numTexCoordSets > 1) ? rpGEOMETRYTEXTURED2 : 0));
 
@@ -669,10 +771,19 @@ RpGeometry *RpGeometryCreate(RwInt32 numVerts, RwInt32 numTriangles, RwUInt32 fo
                         gsize += numVerts * numTexCoordSets * sizeof(RwTexCoords);
                     }
 
+#ifdef GTASA_LIBRW_SCENE
+                    if (geometryStore && (RwUInt32)numTriangles > (INT_MAX - gsize) / sizeof(RpTriangle))
+                        return NULL;
+#endif
                     gsize += numTriangles * sizeof(RpTriangle);
                 }
 
-                geometry = (RpGeometry *)RwMalloc(gsize, rwMEMHINTDUR_EVENT | rwID_GEOMETRY);
+#ifdef GTASA_LIBRW_SCENE
+                if (geometryStore)
+                    geometry = (RpGeometry *)LibrwObjectResize(geometryStore, NULL, gsize);
+                else
+#endif
+                    geometry = (RpGeometry *)RwMalloc(gsize, rwMEMHINTDUR_EVENT | rwID_GEOMETRY);
                 if (!geometry)
                 {
                     return NULL;
@@ -680,6 +791,10 @@ RpGeometry *RpGeometryCreate(RwInt32 numVerts, RwInt32 numTriangles, RwUInt32 fo
 
                 if (!_rpMaterialListInitialize(&geometry->matList))
                 {
+#ifdef GTASA_LIBRW_SCENE
+                    if (geometryStore)
+                        LibrwObjectFree(geometryStore, geometry);
+#endif
                     return NULL;
                 }
 
@@ -737,7 +852,12 @@ RpGeometry *RpGeometryCreate(RwInt32 numVerts, RwInt32 numTriangles, RwUInt32 fo
                 if (RpGeometryAddMorphTarget(geometry) < 0)
                 {
                     _rpMaterialListDeinitialize(&geometry->matList);
-                    RwFree(geometry);
+#ifdef GTASA_LIBRW_SCENE
+                    if (geometryStore)
+                        LibrwObjectFree(geometryStore, geometry);
+                    else
+#endif
+                        RwFree(geometry);
                     return NULL;
                 }
 
@@ -773,14 +893,24 @@ static RwBool GeometryAnnihilate(RpGeometry *geometry)
 
     if (geometry->morphTarget)
     {
-        RwFree(geometry->morphTarget);
+#ifdef GTASA_LIBRW_SCENE
+        if (morphStore)
+            LibrwObjectFree(morphStore, geometry->morphTarget);
+        else
+#endif
+            RwFree(geometry->morphTarget);
         geometry->morphTarget = NULL;
     }
 
     _rpMaterialListDeinitialize(&geometry->matList);
     geometry->refCount--;
 
-    RwFree(geometry);
+#ifdef GTASA_LIBRW_SCENE
+    if (geometryStore)
+        LibrwObjectFree(geometryStore, geometry);
+    else
+#endif
+        RwFree(geometry);
 
     return TRUE;
 }
@@ -804,28 +934,35 @@ RwBool RpGeometryDestroy(RpGeometry *geometry)
 
     return TRUE;
 }
+#endif
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwInt32 RpGeometryRegisterPlugin(RwInt32 size, RwUInt32 pluginID, RwPluginObjectConstructor constructCB,
                                  RwPluginObjectDestructor destructCB, RwPluginObjectCopy copyCB)
 {
     return _rwPluginRegistryAddPlugin(&geometryTKList, size, pluginID, constructCB, destructCB, copyCB);
 }
+#endif
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwInt32 RpGeometryRegisterPluginStream(RwUInt32 pluginID, RwPluginDataChunkReadCallBack readCB,
                                        RwPluginDataChunkWriteCallBack writeCB, RwPluginDataChunkGetSizeCallBack getSizeCB)
 {
     return _rwPluginRegistryAddPluginStream(&geometryTKList, pluginID, readCB, writeCB, getSizeCB);
 }
+#endif
 
 RwInt32 RpGeometrySetStreamAlwaysCallBack(RwUInt32 pluginID, RwPluginDataChunkAlwaysCallBack alwaysCB)
 {
     return _rwPluginRegistryAddPlgnStrmlwysCB(&geometryTKList, pluginID, alwaysCB);
 }
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwInt32 RpGeometryGetPluginOffset(RwUInt32 pluginID)
 {
     return _rwPluginRegistryGetPluginOffset(&geometryTKList, pluginID);
 }
+#endif
 
 RwBool RpGeometryValidatePlugins(const RpGeometry *geometry)
 {
@@ -1056,6 +1193,7 @@ const RpGeometry *RpGeometryStreamWrite(const RpGeometry *geometry, RwStream *st
    failure's RpGeometryDestroy is expanded, and GeometryAnnihilate inside it at the first nine and called at the last
    three (the _rpMaterialListStreamRead, plugin and RpGeometryUnlock failures): VC6 looks at each copy's own calls with
    the budget left divided by the calls still to come, and what's left runs out there */
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RpGeometry *RpGeometryStreamRead(RwStream *streamArg)
 {
     RwStream *stream = streamArg;
@@ -1112,6 +1250,19 @@ RpGeometry *RpGeometryStreamRead(RwStream *streamArg)
         }
     }
 
+#ifdef GTASA_LIBRW_SCENE
+    {
+        extern int PortLibrwGeometry(RwStream *, RpGeometry *);
+        int imported = PortLibrwGeometry(stream, geometry);
+        if (imported < 0)
+        {
+            RpGeometryDestroy(geometry);
+            return NULL;
+        }
+        if (imported)
+            goto readMaterials;
+    }
+#endif
     if (!(RpGeometryGetFlags(geometry) & rpGEOMETRYNATIVE))
     {
         if (geometry->numVertices)
@@ -1217,6 +1368,9 @@ RpGeometry *RpGeometryStreamRead(RwStream *streamArg)
         }
     }
 
+#ifdef GTASA_LIBRW_SCENE
+readMaterials:
+#endif
     if (!RwStreamFindChunk(stream, rwID_MATLIST, NULL, &version))
     {
         return NULL;
@@ -1259,6 +1413,7 @@ RpGeometry *RpGeometryStreamRead(RwStream *streamArg)
 
     return geometry;
 }
+#endif
 
 RpGeometryChunkInfo *_rpGeometryChunkInfoRead(RwStream *stream, RpGeometryChunkInfo *geometryChunkInfo, RwInt32 *bytesRead)
 {
@@ -1282,4 +1437,3 @@ RpGeometryChunkInfo *_rpGeometryChunkInfoRead(RwStream *stream, RpGeometryChunkI
 
     return geometryChunkInfo;
 }
-

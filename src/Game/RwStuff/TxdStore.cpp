@@ -7,7 +7,12 @@
 // the original's file works out Camera.h's constants at startup (8556c0, #383)
 #include "../Core/Camera.h"
 
+#ifdef GTASA_LIBRW_SCENE
+#include "scene_plugins.h"
+typedef scenePlugin::Lifecycle<scenePlugin::Parent<RwTexDictionary> > TxdParent;
+#else
 #define rwID_TXDPARENTPLUGIN 0x0253F2F5
+#endif
 
 #include "TxdLoad.h"
 #include "../skeleton/platform.h"  // psFatalErrorMessage (#5711)
@@ -19,6 +24,7 @@ RwTexDictionary *CTxdStore::ms_pStoredTxd;
 CPool<TxdDef, TxdDef> *CTxdStore::ms_pTxdPool;
 static int16 gSpecialSlots[NUM_TXD_SPECIAL_SLOTS];
 
+#ifndef GTASA_LIBRW_SCENE
 void *TxdParentConstructor(void *pTxd, RwInt32 offset, RwInt32 size)
 {
     *(RwTexDictionary **)((RwUInt8 *)pTxd + ms_txdPluginOffset) = NULL;
@@ -36,6 +42,7 @@ void *TxdParentCopyConstructor(void *pDestTxd, const void *pSrcTxd, RwInt32 offs
         *(RwTexDictionary *const *)((const RwUInt8 *)pSrcTxd + ms_txdPluginOffset);
     return pDestTxd;
 }
+#endif
 
 RwTexture *TxdStoreLoadCB(const char *pTexname, const char *pMaskName);
 
@@ -53,9 +60,14 @@ void CTxdStore::Initialise()
 
 bool CTxdStore::PluginAttach()
 {
+#ifdef GTASA_LIBRW_SCENE
+    ms_txdPluginOffset = RwTexDictionaryRegisterPlugin(sizeof(scenePlugin::Parent<RwTexDictionary>),
+                                                       scenePlugin::txdParent, TxdParent::construct, NULL, TxdParent::copy);
+#else
     int plugInSize = sizeof(RwTexDictionary *);
     ms_txdPluginOffset = RwTexDictionaryRegisterPlugin(plugInSize, rwID_TXDPARENTPLUGIN, TxdParentConstructor,
                                                        TxdParentDestructor, TxdParentCopyConstructor);
+#endif
 
     return ms_txdPluginOffset != -1;
 }
@@ -144,11 +156,24 @@ int32 CTxdStore::FindTxdSlotFromHashKey(const int32 hashKey)
     return -1;
 }
 
+#ifdef GTASA_LIBRW_UI
+extern RwTexDictionary *PortLibrwUiDictionary(const char *filename);
+#endif
+
 bool CTxdStore::LoadTxd(int32 index, const char *pFilename)
 {
     char path[260];  // #4452: Windows' MAX_PATH as a literal (Android's LoadTxd is empty)
     RwStream *pStream;
 
+#ifdef GTASA_LIBRW_UI
+    // Publish only a complete dictionary. On a miss the normal stream is still untouched.
+    if (RwTexDictionary *ui = PortLibrwUiDictionary(pFilename))
+    {
+        ms_pTxdPool->GetSlot(index)->pTxd = ui;
+        SetupTxdParent(index);
+        return true;
+    }
+#endif
     sprintf(path, "%s", pFilename);
 
     // Fix (#5711): a TXD that can't be opened is an error. PC tried to open it again for good (over a million times
@@ -330,12 +355,20 @@ int32 CTxdStore::GetSpecialTxdSlot(int32 index)
 
 void CTxdStore::SetTxdParent(RwTexDictionary *pTxd, RwTexDictionary *pParent)
 {
+#ifdef GTASA_LIBRW_SCENE
+    TxdParent::get(pTxd, ms_txdPluginOffset).value = pParent;
+#else
     *(RwTexDictionary **)((RwUInt8 *)pTxd + ms_txdPluginOffset) = pParent;
+#endif
 }
 
 RwTexDictionary *CTxdStore::GetTxdParent(RwTexDictionary *pTxd)
 {
+#ifdef GTASA_LIBRW_SCENE
+    return TxdParent::get(pTxd, ms_txdPluginOffset).value;
+#else
     return *(RwTexDictionary **)((RwUInt8 *)pTxd + ms_txdPluginOffset);
+#endif
 }
 
 RwTexture *TxdStoreLoadCB(const char *pTexname, const char *pMaskName)

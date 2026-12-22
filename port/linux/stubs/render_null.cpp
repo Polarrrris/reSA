@@ -20,6 +20,9 @@
 #include <rpworld.h>
 #include <rpmatfx.h>
 #include <rpskin.h>
+#ifdef GTASA_RWVK_STATES
+#include <rpcriter.h>
+#endif
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -721,11 +724,51 @@ RxPipeline *_rpSkinD3D9CreatePlainPipe(void) { return NULL; }
 RwBool _rwDeviceRegisterPlugin(void) { return TRUE; }
 #endif
 
+#ifdef GTASA_RWVK_STATES
+int PortLibrwAnisoLimit();
+void PortLibrwTextureAniso(RwRaster *, int);
+static RwInt32 anisoOffset = -1;
+
+static void *AnisoInit(void *object, RwInt32 offset, RwInt32 size)
+{
+    *RWPLUGINOFFSET(RwInt32, object, offset) = 1;
+    return object;
+}
+
+static void *AnisoCopy(void *dst, const void *src, RwInt32 offset, RwInt32 size)
+{
+    *RWPLUGINOFFSET(RwInt32, dst, offset) = *RWPLUGINOFFSET(const RwInt32, src, offset);
+    return dst;
+}
+
+RwBool RpAnisotPluginAttach(void)
+{
+    anisoOffset = RwTextureRegisterPlugin(sizeof(RwInt32), rwID_ANISOTPLUGIN, AnisoInit, NULL, AnisoCopy);
+    return anisoOffset >= 0;
+}
+RwInt8 RpAnisotGetMaxSupportedMaxAnisotropy(void) { return (RwInt8)PortLibrwAnisoLimit(); }
+RwInt8 RpAnisotTextureGetMaxAnisotropy(RwTexture *tex)
+{
+    return tex && anisoOffset >= 0 ? (RwInt8)*RWPLUGINOFFSET(RwInt32, tex, anisoOffset) : 1;
+}
+RwTexture *RpAnisotTextureSetMaxAnisotropy(RwTexture *tex, RwInt8 requested)
+{
+    if (!tex || anisoOffset < 0)
+        return NULL;
+    const int limit = PortLibrwAnisoLimit();
+    const int level = requested >= 4 && limit >= 4 ? 4 : requested >= 2 && limit >= 2 ? 2 : 1;
+    *RWPLUGINOFFSET(RwInt32, tex, anisoOffset) = level;
+    if (limit > 1)
+        PortLibrwTextureAniso(RwTextureGetRaster(tex), level);
+    return tex;
+}
+#else
 // the anisotropy plugin reads D3D9's caps
 RwBool RpAnisotPluginAttach(void) { return TRUE; }
 RwInt8 RpAnisotGetMaxSupportedMaxAnisotropy(void) { return 1; }
 RwInt8 RpAnisotTextureGetMaxAnisotropy(RwTexture *) { return 1; }
 RwTexture *RpAnisotTextureSetMaxAnisotropy(RwTexture *tex, RwInt8) { return tex; }
+#endif
 
 }  // extern "C"
 

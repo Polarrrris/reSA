@@ -37,7 +37,11 @@ RQTextureFormat GetRQFormatForRaster(RwRaster *raster);
 // PC: defined in renderer/glue/rwmbr_os.cpp
 bool PortRendererCanBlit();
 
+#ifdef GTASA_LIBRW_RASTER
+#define CurrRasterTarget RwRasterGetCurrentContext()
+#else
 static RwRaster *CurrRasterTarget;
+#endif
 
 static RwBool OpenGLLockAndCopyRasters(RwRaster *srcRaster, RwRect *dstRect, RwBool scaled, RwBool ignoreAlpha)
 {
@@ -279,7 +283,11 @@ static RwBool OpenGLCopyCameraToTexture(RwRaster *srcRaster)
     format = GetRQFormatForRaster(parentDstRaster);
     if (intoTarget)
     {
+#ifdef GTASA_LIBRW_RASTER
+        LibrwRasterSetTexture(parentDstRaster, dstExt->rt->GetTexture());
+#else
         dstExt->tex = dstExt->rt->GetTexture();
+#endif
     }
     else if ((dstExt->tex == NULL) || (dstExt->tex->GetFormat() != format))
     {
@@ -289,7 +297,13 @@ static RwBool OpenGLCopyCameraToTexture(RwRaster *srcRaster)
         {
             return FALSE;
         }
+#ifdef GTASA_LIBRW_RASTER
+        RQTexture *texture = RQTexture::Create(format, parentDstRaster->width, parentDstRaster->height, false);
+        if (!texture) { free(pixels); return FALSE; }
+        LibrwRasterSetTexture(parentDstRaster, texture);
+#else
         dstExt->tex = RQTexture::Create(format, parentDstRaster->width, parentDstRaster->height, false);
+#endif
         dstExt->tex->SetWrap(WM_Repeat, WM_Repeat);
         dstExt->tex->UploadMip(0, pixels);
         free(pixels);
@@ -365,43 +379,13 @@ static RwBool OpenGLRasterRenderAsTexturedQuad(RwRaster *srcRaster, RwRect *dstR
 
     rasExt->tex->Select(0);
 
-    renderQueue->QueueCommand(rqEnableDepthWrite);
-    {
-        const unsigned int send = 0;
-        renderQueue->QueueData(&send, sizeof(send));
-    }
-    renderQueue->ApplyQueued();
+    RQ_QueueState(rqEnableDepthWrite, 0u);
 
     emu_glDisable(GL_DEPTH_TEST);
 
-    renderQueue->QueueCommand(rqEnableBlend);
-    if (ignoreAlpha)
-    {
-        {
-            const unsigned int send = 0;
-            renderQueue->QueueData(&send, sizeof(send));
-        }
-        renderQueue->ApplyQueued();
-    }
-    else
-    {
-        {
-            const unsigned int send = 1;
-            renderQueue->QueueData(&send, sizeof(send));
-        }
-        renderQueue->ApplyQueued();
-
-        renderQueue->QueueCommand(rqBlendFunc);
-        {
-            const unsigned int send = RBF_SrcAlpha;
-            renderQueue->QueueData(&send, sizeof(send));
-        }
-        {
-            const unsigned int send = RBF_InvSrcAlpha;
-            renderQueue->QueueData(&send, sizeof(send));
-        }
-        renderQueue->ApplyQueued();
-    }
+    RQ_QueueState(rqEnableBlend, ignoreAlpha ? 0u : 1u);
+    if (!ignoreAlpha)
+        RQ_QueueState(rqBlendFunc, unsigned(RBF_SrcAlpha), unsigned(RBF_InvSrcAlpha));
 
     emu_glBegin(GL_QUADS);
     emu_glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
@@ -556,12 +540,7 @@ RwBool _rwOpenGLRasterClearRect(void *inOut, void *rectangle, RwInt32 value)
         }
         else
         {
-            renderQueue->QueueCommand(rqEnableDepthWrite);
-            {
-                const unsigned int send = 1;
-                renderQueue->QueueData(&send, sizeof(send));
-            }
-            renderQueue->ApplyQueued();
+            RQ_QueueState(rqEnableDepthWrite, 1u);
 
             emu_glClear(GL_DEPTH_BUFFER_BIT);
         }
@@ -644,6 +623,7 @@ RwBool _rwOpenGLRasterClear(void *inOut, void *in, RwInt32 value)
     return _rwOpenGLRasterClearRect(inOut, &area, value);
 }
 
+#ifndef GTASA_LIBRW_RASTER
 RwBool _rwOpenGLSetRasterContext(void *inOut, void *ras, RwInt32 flags)
 {
     RwRaster *raster = (RwRaster *)ras;
@@ -652,3 +632,4 @@ RwBool _rwOpenGLSetRasterContext(void *inOut, void *ras, RwInt32 flags)
 
     return TRUE;
 }
+#endif

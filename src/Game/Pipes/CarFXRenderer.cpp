@@ -146,6 +146,7 @@ RwBool CCarFXRenderer::InitialiseDirtTexture()
         RwRasterUnlock(pDirtRaster);
     }
 
+    RwTextureDestroy(pDirtTex);
     CTxdStore::PopCurrentTxd();
 
     return TRUE;

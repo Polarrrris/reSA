@@ -2,6 +2,11 @@
 
 #include "baerr.h"
 
+#ifdef GTASA_LIBRW_OBJECT_ABI
+#include "streams_abi.h"
+#endif
+
+
 #include <stdio.h>
 #include <string.h>
 
@@ -38,6 +43,30 @@ static RwInt32 _rwStreamFreeListBlockSize = 16; /* a free list's default block s
 static RwInt32 _rwStreamFreeListPreallocBlocks = 1;
 static RwFreeList _rwStreamFreeList;
 
+#ifdef GTASA_LIBRW_OBJECT_ABI
+static void StreamError(RwInt32 code)
+{
+    RWERRORCORE((code));
+}
+static RwStream *StreamAllocate(void)
+{
+    return (RwStream *)RwFreeListAlloc(RWSTREAMGLOBAL(streamFreeList),
+                                      rwID_STREAMMODULE | rwMEMHINTDUR_EVENT);
+}
+static void StreamRelease(RwStream *stream)
+{
+    RwFreeListFree(RWSTREAMGLOBAL(streamFreeList), stream);
+}
+static void *StreamAllocateMemory(RwUInt32 bytes, RwUInt32 hints)
+{
+    return RwMalloc(bytes, hints);
+}
+static void *StreamResizeMemory(void *memory, RwUInt32 bytes, RwUInt32 hints)
+{
+    return RwRealloc(memory, bytes, hints);
+}
+#endif
+
 void RwStreamSetFreeListCreateParams(RwInt32 blockSize, RwInt32 numBlocksToPrealloc)
 {
     _rwStreamFreeListBlockSize = blockSize;
@@ -57,6 +86,15 @@ void *_rwStreamModuleOpen(void *instance, RwInt32 offset, RwInt32 size)
         return NULL;
     }
 
+#ifdef GTASA_LIBRW_OBJECT_ABI
+    {
+        const LibrwStreamsHost host = {
+            &RWSRCGLOBAL(fileFuncs), StreamAllocate, StreamRelease,
+            StreamAllocateMemory, StreamResizeMemory, StreamError
+        };
+        LibrwBindStreams(&host);
+    }
+#endif
     streamModule.numInstances++;
 
     return instance;
@@ -70,10 +108,14 @@ void *_rwStreamModuleClose(void *instance, RwInt32 offset, RwInt32 size)
     }
 
     streamModule.numInstances--;
+#ifdef GTASA_LIBRW_OBJECT_ABI
+    if (!streamModule.numInstances) LibrwBindStreams(NULL);
+#endif
 
     return instance;
 }
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 static RwStream *StreamFileInitialize(RwStream *stream, const void *pData)
 {
     _rwvoidptr voidptr;
@@ -456,3 +498,5 @@ RwStream *RwStreamOpen(RwStreamType type, RwStreamAccessType accessType, const v
 
     return stream;
 }
+
+#endif /* !GTASA_LIBRW_OBJECT_ABI */

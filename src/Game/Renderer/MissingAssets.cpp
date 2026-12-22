@@ -110,6 +110,19 @@ void MissingAssetsInit()
     gParentTxd = RwTexDictionaryCreate();
 }
 
+void MissingAssetsShutdown()
+{
+    // The stand-in parent is empty. Neither generated texture belongs to it.
+    if (gParentTxd)
+        RwTexDictionaryDestroy(gParentTxd);
+    if (gCheckerTexture)
+        RwTextureDestroy(gCheckerTexture);
+    if (gMissingTexture)
+        RwTextureDestroy(gMissingTexture);
+    gParentTxd = NULL;
+    gCheckerTexture = gMissingTexture = NULL;
+}
+
 RwTexDictionary *MissingAssetsParentTxd()
 {
     return gParentTxd;

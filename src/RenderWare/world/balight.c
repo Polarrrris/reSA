@@ -3,6 +3,13 @@
 #include <rpworld.h>
 
 #include "balight.h"
+#ifdef GTASA_LIBRW_OBJECT_ABI
+#include "lights_abi.h"
+#endif
+#ifdef GTASA_LIBRW_SCENE
+#include "host_objects.h"
+static LibrwObjectStore *lightStore;
+#endif
 /* RWERROR: rpdbgerr.h's release one, with the world plugin's ID from this folder's rpplugin.h */
 #include <rpdbgerr.h>
 
@@ -21,7 +28,11 @@ static const char rcsid[] = "@@(#)$Id: //RenderWare/RW36Active/rwsdk/world/balig
 static RwModuleInfo lightModule;
 
 /* Android's (sizeof(RpLight) is the original's 0x40): the first of the file's .data (8d62f8) */
+#ifdef GTASA_LIBRW_OBJECT_ABI
+#define lightTKList (*LibrwLightRegistry())
+#else
 RwPluginRegistry lightTKList = {sizeof(RpLight), sizeof(RpLight), 0, 0, NULL, NULL};
+#endif
 
 static void LightTidyDestroyLight(void *object, void *data)
 {
@@ -33,6 +44,7 @@ static RwObjectHasFrame *LightSync(RwObjectHasFrame *type)
     return type;
 }
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RpLight *RpLightSetRadius(RpLight *light, RwReal radius)
 {
     RwFrame *frame = RpLightGetFrame(light);
@@ -46,7 +58,9 @@ RpLight *RpLightSetRadius(RpLight *light, RwReal radius)
 
     return light;
 }
+#endif
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RpLight *RpLightSetColor(RpLight *light, const RwRGBAReal *color)
 {
     light->color = *color;
@@ -62,7 +76,9 @@ RpLight *RpLightSetColor(RpLight *light, const RwRGBAReal *color)
 
     return light;
 }
+#endif
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwReal RpLightGetConeAngle(const RpLight *light)
 {
     RwReal result;
@@ -72,7 +88,9 @@ RwReal RpLightGetConeAngle(const RpLight *light)
 
     return result;
 }
+#endif
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RpLight *RpLightSetConeAngle(RpLight *light, RwReal angle)
 {
     RwReal minusCosAngle;
@@ -87,7 +105,9 @@ RpLight *RpLightSetConeAngle(RpLight *light, RwReal angle)
 
     return light;
 }
+#endif
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwInt32 RpLightRegisterPlugin(RwInt32 size, RwUInt32 pluginID, RwPluginObjectConstructor constructCB,
                               RwPluginObjectDestructor destructCB, RwPluginObjectCopy copyCB)
 {
@@ -290,23 +310,38 @@ RpLightChunkInfo *_rpLightChunkInfoRead(RwStream *stream, RpLightChunkInfo *ligh
     return lightChunkInfo;
 }
 
+#endif
+
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwBool RpLightDestroy(RpLight *light)
 {
     _rwPluginRegistryDeInitObject(&lightTKList, light);
 
     _rwObjectHasFrameReleaseFrame(light);
 
-    RwFreeListFree(RWLIGHTGLOBAL(lightFreeList), light);
+#ifdef GTASA_LIBRW_SCENE
+    if (lightStore)
+        LibrwObjectFree(lightStore, light);
+    else
+#endif
+        RwFreeListFree(RWLIGHTGLOBAL(lightFreeList), light);
 
     return TRUE;
 }
+#endif
 
 /* PC's RpLight (RenderWare 3.6) has no isMainLight, and minusCosAngle starts at 0 where Android sets 1: the asm decides */
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RpLight *RpLightCreate(RwInt32 type)
 {
     RpLight *light;
 
-    light = (RpLight *)RwFreeListAlloc(RWLIGHTGLOBAL(lightFreeList), rwMEMHINTDUR_EVENT | rwID_LIGHT);
+#ifdef GTASA_LIBRW_SCENE
+    if (lightStore)
+        light = (RpLight *)LibrwObjectNew(lightStore);
+    else
+#endif
+        light = (RpLight *)RwFreeListAlloc(RWLIGHTGLOBAL(lightFreeList), rwMEMHINTDUR_EVENT | rwID_LIGHT);
     if (!light)
     {
         return NULL;
@@ -335,13 +370,52 @@ RpLight *RpLightCreate(RwInt32 type)
 
     return light;
 }
+#endif
+
+#ifdef GTASA_LIBRW_OBJECT_ABI
+static RpLight *allocateLight(void)
+{
+    return RwFreeListAlloc(RWLIGHTGLOBAL(lightFreeList), rwMEMHINTDUR_EVENT | rwID_LIGHT);
+}
+static void releaseLight(RpLight *light)
+{
+    RwFreeListFree(RWLIGHTGLOBAL(lightFreeList), light);
+}
+static RwUInt32 currentLightFrame(void) { return RWSRCGLOBAL(lightFrame); }
+static void bindLights(void)
+{
+    const LibrwLightHost host = {&lightTKList,
+#ifdef GTASA_LIBRW_SCENE
+                                lightStore,
+#else
+                                NULL,
+#endif
+                                allocateLight, releaseLight, currentLightFrame};
+    LibrwBindLights(&host);
+}
+#endif
 
 void *_rpLightClose(void *instance, RwInt32 offset, RwInt32 size)
 {
+#ifdef GTASA_LIBRW_SCENE
+    if (lightStore)
+    {
+        LibrwObjectsClose(lightStore, LightTidyDestroyLight);
+        lightStore = NULL;
+#ifdef GTASA_LIBRW_OBJECT_ABI
+        LibrwBindLights(NULL);
+#endif
+        lightModule.numInstances--;
+        return instance;
+    }
+#endif
     RwFreeListForAllUsed(RWLIGHTGLOBAL(lightFreeList), LightTidyDestroyLight, NULL);
     RwFreeListDestroy(RWLIGHTGLOBAL(lightFreeList));
     RWLIGHTGLOBAL(lightFreeList) = NULL;
 
+#ifdef GTASA_LIBRW_OBJECT_ABI
+    LibrwBindLights(NULL);
+#endif
     lightModule.numInstances--;
 
     return instance;
@@ -360,6 +434,19 @@ void RpLightSetFreeListCreateParams(RwInt32 blockSize, RwInt32 numBlocksToPreall
 void *_rpLightOpen(void *instance, RwInt32 offset, RwInt32 size)
 {
     lightModule.globalsOffset = offset;
+#ifdef GTASA_LIBRW_SCENE
+    if (PortLibrwObjectsEnabled())
+    {
+        lightStore = LibrwObjectsOpen(LIBRW_LIGHT, lightTKList.sizeOfStruct);
+        if (!lightStore)
+            return NULL;
+        lightModule.numInstances++;
+#ifdef GTASA_LIBRW_OBJECT_ABI
+        bindLights();
+#endif
+        return instance;
+    }
+#endif
 
     RWLIGHTGLOBAL(lightFreeList) =
         RwFreeListCreateAndPreallocateSpace(lightTKList.sizeOfStruct, _rpLightFreeListBlockSize, sizeof(RwUInt32),
@@ -368,6 +455,9 @@ void *_rpLightOpen(void *instance, RwInt32 offset, RwInt32 size)
     if (RWLIGHTGLOBAL(lightFreeList))
     {
         lightModule.numInstances++;
+#ifdef GTASA_LIBRW_OBJECT_ABI
+        bindLights();
+#endif
 
         return instance;
     }

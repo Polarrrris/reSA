@@ -129,6 +129,10 @@ RwTexDictionary *CFileLoader::LoadTexDictionary(const char *pFilename)
 
 void CFileLoader::SaveTexDictionary(RwTexDictionary *pTxd, const char *pFilename)
 {
+#ifdef GTASA_LIBRW_OBJECT_ABI
+    // Do not truncate a file when a GPU-only texture cannot be serialized.
+    if (!RwTexDictionaryStreamGetSize(pTxd)) return;
+#endif
     RwStream *pStream = RwStreamOpen(rwSTREAMFILENAME, rwSTREAMWRITE, pFilename);
 
     if (pStream)

@@ -10,6 +10,13 @@ static const char rcsid[] = "@@(#)$Id: //RenderWare/RW36Active/rwsdk/src/babinte
 
 /* defined in batextur.c */
 #include "batextur.h"
+#ifdef GTASA_LIBRW_OBJECT_ABI
+#include "registry.h"
+#define texDictTKList (*LibrwRwTexDictionaryRegistry())
+#endif
+#ifdef GTASA_LIBRW_OBJECT_ABI
+#define textureTKList (*LibrwRwTextureRegistry())
+#endif
 
 /* rwStreamTexture's word: the U and V addressing modes' places, under rwTEXTUREADDRESSINGUMASK and
    rwTEXTUREADDRESSINGVMASK (rwcore.h, whose RwTextureSetAddressing macros shift by the same), and the
@@ -35,9 +42,15 @@ struct _rwStreamTexture
 };
 
 /* All four are static, as in Android and the SDK's babintex.obj */
+#ifndef GTASA_LIBRW_OBJECT_ABI
 static RwTexture *addNativeTextureSize(RwTexture *texture, void *data);
+#endif
+#ifndef GTASA_LIBRW_OBJECT_ABI
 static RwTexture *countTexturesInDictionary(RwTexture *texture, void *data);
+#endif
+#ifndef GTASA_LIBRW_OBJECT_ABI
 static RwTexture *writeNativeTexture(RwTexture *texture, void *data);
+#endif
 static RwTexture *destroyTexture(RwTexture *texture, void *data);
 
 typedef struct _rwStreamTexDictionary rwStreamTexDictionary;
@@ -64,6 +77,7 @@ struct _nativeTextureWriteInfo
     RwBool allOK;
 };
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwInt32 RwTextureRegisterPluginStream(RwUInt32 pluginID, RwPluginDataChunkReadCallBack readCB,
                                       RwPluginDataChunkWriteCallBack writeCB,
                                       RwPluginDataChunkGetSizeCallBack getSizeCB)
@@ -74,6 +88,7 @@ RwInt32 RwTextureRegisterPluginStream(RwUInt32 pluginID, RwPluginDataChunkReadCa
 
     return plug;
 }
+#endif
 
 RwInt32 RwTextureSetStreamAlwaysCallBack(RwUInt32 pluginID, RwPluginDataChunkAlwaysCallBack alwaysCB)
 {
@@ -149,6 +164,7 @@ const RwTexture *RwTextureStreamWrite(const RwTexture *texture, RwStream *stream
     return texture;
 }
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwTexture *RwTextureStreamRead(RwStream *stream)
 {
     RwUInt32 size, version;
@@ -264,7 +280,9 @@ RwTexture *RwTextureStreamRead(RwStream *stream)
         return NULL;
     }
 }
+#endif
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwInt32 RwTexDictionaryRegisterPluginStream(RwUInt32 pluginID, RwPluginDataChunkReadCallBack readCB,
                                             RwPluginDataChunkWriteCallBack writeCB,
                                             RwPluginDataChunkGetSizeCallBack getSizeCB)
@@ -275,6 +293,7 @@ RwInt32 RwTexDictionaryRegisterPluginStream(RwUInt32 pluginID, RwPluginDataChunk
 
     return plug;
 }
+#endif
 
 RwInt32 RwTexDictionarySetStreamAlwaysCallBack(RwUInt32 pluginID, RwPluginDataChunkAlwaysCallBack alwaysCB)
 {
@@ -285,6 +304,7 @@ RwInt32 RwTexDictionarySetStreamAlwaysCallBack(RwUInt32 pluginID, RwPluginDataCh
     return plug;
 }
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 static RwTexture *addNativeTextureSize(RwTexture *texture, void *data)
 {
     nativeTextureWriteInfo *info = (nativeTextureWriteInfo *)data;
@@ -428,6 +448,8 @@ const RwTexDictionary *RwTexDictionaryStreamWrite(const RwTexDictionary *texDict
 
     return texDict;
 }
+
+#endif
 
 static RwTexture *destroyTexture(RwTexture *texture, void *data)
 {

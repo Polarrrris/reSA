@@ -2,6 +2,13 @@
 #include <stdint.h>
 
 #include "skin.h"
+#ifdef GTASA_LIBRW_OBJECT_ABI
+#include "plugins_abi.h"
+#endif
+#ifdef GTASA_LIBRW_SCENE
+#include "rig.h"
+extern int PortLibrwSkin(RwStream *, RwInt32, RwUInt32, const LibrwSkin **);
+#endif
 #include "bsplit.h"
 #include "d3d9/skind3d9.h"
 #include "d3d9/skind3d9plain.h"
@@ -235,14 +242,34 @@ static void *SkinOpen(void *instance, RwInt32 offset, RwInt32 size)
             pipes |= rpSKINPIPELINESKINTOON;
 
         success = _rpSkinPipelinesCreate(pipes);
+#ifdef GTASA_LIBRW_OBJECT_ABI
+        if (!success)
+            return NULL;
+#endif
 
         _rpSkinGlobals.freeList =
             RwFreeListCreateAndPreallocateSpace(sizeof(RpSkin), _rpSkinFreeListBlockSize, sizeof(RwUInt32),
                                                 _rpSkinFreeListPreallocBlocks, &_rpSkinFreeList,
                                                 rwID_SKINPLUGIN | rwMEMHINTDUR_GLOBAL);
 
+#ifdef GTASA_LIBRW_OBJECT_ABI
+        if (!_rpSkinGlobals.freeList)
+        {
+            _rpSkinPipelinesDestroy();
+            return NULL;
+        }
+#endif
         size = sizeof(RwMatrix) * rpSKINMAXBONES + 15;
         _rpSkinGlobals.matrixCache.unaligned = (SkinUnaligned)RwMalloc(size, rwID_SKINPLUGIN | rwMEMHINTDUR_GLOBAL);
+#ifdef GTASA_LIBRW_OBJECT_ABI
+        if (!_rpSkinGlobals.matrixCache.unaligned)
+        {
+            RwFreeListDestroy(_rpSkinGlobals.freeList);
+            _rpSkinGlobals.freeList = NULL;
+            _rpSkinPipelinesDestroy();
+            return NULL;
+        }
+#endif
         memset(_rpSkinGlobals.matrixCache.unaligned, 0, size);
         /* the ports' (#4421): the address in a pointer-sized integer */
         _rpSkinGlobals.matrixCache.aligned = (RwMatrix *)(((uintptr_t)_rpSkinGlobals.matrixCache.unaligned + 15) & ~15);
@@ -268,6 +295,11 @@ static void *SkinClose(void *instance, RwInt32 offset, RwInt32 size)
 
         RwFree(_rpSkinGlobals.matrixCache.unaligned);
         _rpSkinGlobals.matrixCache.unaligned = NULL;
+#ifdef GTASA_LIBRW_OBJECT_ABI
+        _rpSkinGlobals.matrixCache.aligned = NULL;
+        _rpSkinGlobals.platform.lastHierarchy = NULL;
+        _rpSkinGlobals.platform.lastRenderFrame = 0;
+#endif
     }
 
     return instance;
@@ -480,6 +512,25 @@ static RwStream *SkinGeometryRead(RwStream *stream, RwInt32 binaryLength, void *
         RpSkin *skin;
         RwStream *success;
 
+#ifdef GTASA_LIBRW_SCENE
+        const LibrwSkin *s;
+        int imported = PortLibrwSkin(stream, binaryLength, RpGeometryGetNumVertices(geometry), &s);
+        if (imported < 0)
+            return NULL;
+        if (imported)
+        {
+            skin = SkinCreate(s->vertices, s->bones, s->used, s->weights, NULL, NULL, NULL);
+            if (!skin)
+                return NULL;
+            skin->vertexMaps.maxWeights = s->weights;
+            memcpy(skin->boneData.usedBoneList, s->boneList, s->used);
+            memcpy(skin->vertexMaps.matrixIndices, s->indices, s->vertices * sizeof(RwUInt32));
+            memcpy(skin->vertexMaps.matrixWeights, s->values, s->vertices * sizeof(RwMatrixWeights));
+            memcpy(skin->boneData.invBoneToSkinMat, s->inverse, s->bones * sizeof(RwMatrix));
+            RpSkinGeometrySetSkin(geometry, skin);
+            return stream;
+        }
+#endif
         if (!RwStreamReadInt32(stream, (RwInt32 *)&skinInfo, sizeof(RwUInt32)))
             return NULL;
 
@@ -637,6 +688,24 @@ RwMatrix *_rpSkinGetAlignedMatrixCache(void)
     return _rpSkinGlobals.matrixCache.aligned;
 }
 
+#ifdef GTASA_LIBRW_OBJECT_ABI
+#include "attach_abi.h"
+#include "registry.h"
+void PortDescribeSkin(void)
+{
+    const LibrwModulePlan plan = {
+        .engine = {{0, rwID_SKINPLUGIN, SkinOpen, SkinClose, &_rpSkinGlobals.engineOffset}},
+        .extensions = {
+            {LibrwRpAtomicRegistry(), sizeof(SkinAtomicData), &_rpSkinGlobals.atomicOffset,
+             SkinAtomicConstructor, SkinAtomicDestructor, SkinAtomicCopy, SkinAtomicRead, SkinAtomicWrite,
+             SkinAtomicGetSize, SkinAtomicAlways, SkinAtomicRights},
+            {LibrwRpGeometryRegistry(), sizeof(RpSkin *), &_rpSkinGlobals.geometryOffset,
+             SkinGeometryConstructor, SkinGeometryDestructor, SkinGeometryCopy,
+             SkinGeometryRead, SkinGeometryWrite, SkinGeometrySize}},
+    };
+    LibrwDescribeModule(LIBRW_SKIN_MODULE, &plan);
+}
+#else
 RwBool RpSkinPluginAttach(void)
 {
     RwInt32 success;
@@ -659,7 +728,9 @@ RwBool RpSkinPluginAttach(void)
 
     return TRUE;
 }
+#endif
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RpAtomic *RpSkinAtomicSetHAnimHierarchy(RpAtomic *atomic, RpHAnimHierarchy *hierarchy)
 {
     SkinAtomicData *atomicData = RPSKINATOMICGETDATA(atomic);
@@ -668,14 +739,18 @@ RpAtomic *RpSkinAtomicSetHAnimHierarchy(RpAtomic *atomic, RpHAnimHierarchy *hier
 
     return atomic;
 }
+#endif
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RpHAnimHierarchy *RpSkinAtomicGetHAnimHierarchy(const RpAtomic *atomic)
 {
     const SkinAtomicData *atomicData = RPSKINATOMICGETCONSTDATA(atomic);
 
     return atomicData->hierarchy;
 }
+#endif
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RpSkin *RpSkinGeometryGetSkin(RpGeometry *geometry)
 {
     RpSkin *skin;
@@ -684,7 +759,9 @@ RpSkin *RpSkinGeometryGetSkin(RpGeometry *geometry)
 
     return skin;
 }
+#endif
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RpGeometry *RpSkinGeometrySetSkin(RpGeometry *geometry, RpSkin *skin)
 {
     RpSkin *oldSkin;
@@ -707,11 +784,13 @@ RpGeometry *RpSkinGeometrySetSkin(RpGeometry *geometry, RpSkin *skin)
 
     return geometry;
 }
+#endif
 
 /* Matches with SkinCreateSkinData's usedBoneList test written `NULL != usedBoneList` (rwline2): VC6 keeps that test of
    the caller's local array after inlining (`lea eax, [esp+14h]; test eax, eax`), as the original does, where
    `usedBoneList` or `usedBoneList != NULL` folds it away, and then keeps the size in numUsedBones' slot for the memset.
    (rw4, rw7, rw8, rwl, rwline: the size in a local or not, result locals, the copy in a block of its own) */
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RpSkin *RpSkinCreate(RwUInt32 numVertices, RwUInt32 numBones, RwMatrixWeights *vertexWeights, RwUInt32 *vertexIndices,
                      RwMatrix *inverseMatrices)
 {
@@ -721,7 +800,9 @@ RpSkin *RpSkinCreate(RwUInt32 numVertices, RwUInt32 numBones, RwMatrixWeights *v
 
     return skin;
 }
+#endif
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RpSkin *RpSkinDestroy(RpSkin *skin)
 {
     if (skin->unaligned)
@@ -734,26 +815,37 @@ RpSkin *RpSkinDestroy(RpSkin *skin)
     return NULL;
 }
 
+#endif
+
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwUInt32 RpSkinGetNumBones(RpSkin *skin)
 {
     return skin->boneData.numBones;
 }
+#endif
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 const RwMatrixWeights *RpSkinGetVertexBoneWeights(RpSkin *skin)
 {
     return skin->vertexMaps.matrixWeights;
 }
+#endif
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 const RwUInt32 *RpSkinGetVertexBoneIndices(RpSkin *skin)
 {
     return skin->vertexMaps.matrixIndices;
 }
+#endif
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 const RwMatrix *RpSkinGetSkinToBoneMatrices(RpSkin *skin)
 {
     return skin->boneData.invBoneToSkinMat;
 }
+#endif
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwBool RpSkinIsSplit(RpSkin *skin)
 {
     RwBool result;
@@ -762,12 +854,16 @@ RwBool RpSkinIsSplit(RpSkin *skin)
 
     return result;
 }
+#endif
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RpAtomic *RpSkinAtomicSetType(RpAtomic *atomic, RpSkinType type)
 {
     return SkinAtomicAttachBestPipeForAttachedPlugins(atomic, type);
 }
+#endif
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RpSkinType RpSkinAtomicGetType(RpAtomic *atomic)
 {
     RxPipeline *pipeline;
@@ -781,3 +877,4 @@ RpSkinType RpSkinAtomicGetType(RpAtomic *atomic)
 
     return rpNASKINTYPE;
 }
+#endif

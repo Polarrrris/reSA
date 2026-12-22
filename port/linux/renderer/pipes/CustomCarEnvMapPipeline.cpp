@@ -396,6 +396,14 @@ RwBool CCustomCarEnvMapPipeline::CreatePipe()
     m_gEnvMapPipeMatDataPool = new CustomEnvMapPipeMaterialDataPool(NUM_ENVMAP_PIPE_MATERIAL_DATA, "CustomEnvMapPipeMatDataPool");
     m_gEnvMapPipeAtmDataPool = new CustomEnvMapPipeAtomicDataPool(NUM_ENVMAP_PIPE_ATOMIC_DATA, "CustomEnvMapPipeAtmDataPool");
     m_gSpecMapPipeMatDataPool = new CustomSpecMapPipeMaterialDataPool(NUM_SPECMAP_PIPE_MATERIAL_DATA, "CustomSpecMapPipeMaterialDataPool");
+#ifdef GTASA_LIBRW_RECORDS
+    // These pools are created after the early renderer lifecycle probe.
+    if (getenv("GTASA_PORT_TEST_LIFECYCLE") && getenv("GTASA_PORT_TEST_PAD"))
+    {
+        extern void PortLibrwTestCarMaterials();
+        PortLibrwTestCarMaterials();
+    }
+#endif
 
     return TRUE;
 }
@@ -702,6 +710,7 @@ void CCustomCarEnvMapPipeline::SetCustomEnvMapPipeMaterialDataDefaults(CustomEnv
     pData->nCurrentRenderFrame = 0;
 }
 
+#ifndef GTASA_LIBRW_RECORDS
 void *CCustomCarEnvMapPipeline::pluginEnvMatConstructorCB(void *object, RwInt32 offsetInObject, RwInt32 sizeInObject)
 {
     CustomEnvMapPipeMaterialData **ppData = (CustomEnvMapPipeMaterialData **)((uint8 *)object + offsetInObject);
@@ -772,6 +781,7 @@ void CopyCustomEnvMapPipeMaterialDataDiskToMem(CustomEnvMapPipeMaterialDiskData 
     pMemData->pEnvTexture = pDiskData->pEnvTexture;
     pMemData->nCurrentRenderFrame = 0;
 }
+#endif
 
 void CopyCustomEnvMapPipeMaterialDataMemToDisk(CustomEnvMapPipeMaterialData *pMemData,
                                                       CustomEnvMapPipeMaterialDiskData *pDiskData)
@@ -806,6 +816,7 @@ static_assert(sizeof(CustomEnvMapPipeMaterialDiskData) == 24, "PC's layout");
 // Android's text, without its tempDiskData.pEnvTexture = NULL before the read on 32-bit (PC reads the file's stale
 // word there). With 64-bit pointers (#4659) the file's 24 bytes end before the pointer, at 24 as on arm64, so it is
 // Android's: NULL, or the rest of the stack
+#ifndef GTASA_LIBRW_RECORDS
 RwStream *CCustomCarEnvMapPipeline::pluginEnvMatStreamReadCB(RwStream *stream, RwInt32 binaryLength, void *object,
                                                              RwInt32 offsetInObject, RwInt32 sizeInObject)
 {
@@ -839,6 +850,7 @@ RwStream *CCustomCarEnvMapPipeline::pluginEnvMatStreamReadCB(RwStream *stream, R
 
     return stream;
 }
+#endif
 
 // (solo19, 2026-11-14) Two copies of the write, the second reached only when pData is NULL: cl knows pData is 0 there,
 // pushes the 0 itself, and cross-jumps the two copies from the call on, which is the original's `push eax; jmp; push 0`
@@ -975,6 +987,7 @@ void *CCustomCarEnvMapPipeline::pluginEnvAtmCopyConstructorCB(void *dstObject, c
     return dstObject;
 }
 
+#ifndef GTASA_LIBRW_RECORDS
 void *CCustomCarEnvMapPipeline::pluginSpecMatConstructorCB(void *object, int offsetInObject, int sizeInObject)
 {
     CustomSpecMapPipeMaterialData **ppExtData = SPECMAPPIPEDATAPTRPTR(object);
@@ -1058,6 +1071,7 @@ RwStream *CCustomCarEnvMapPipeline::pluginSpecMatStreamReadCB(RwStream *pStream,
 
     return pStream;
 }
+#endif
 
 RwStream *CCustomCarEnvMapPipeline::pluginSpecMatStreamWriteCB(RwStream *pStream, RwInt32 len, const void *pData,
                                                                RwInt32 offset, RwInt32 size)

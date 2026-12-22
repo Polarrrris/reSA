@@ -207,6 +207,7 @@ RpBuildMesh *_rpBuildMeshAddTriangle(RpBuildMesh *mesh, RpMaterial *material, Rw
     return mesh;
 }
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RpMeshHeader *_rpMeshHeaderForAllMeshes(RpMeshHeader *meshHeader, RpMeshCallBack fpCallBack, void *pData)
 {
     RwInt32 numMeshes;
@@ -223,6 +224,7 @@ RpMeshHeader *_rpMeshHeaderForAllMeshes(RpMeshHeader *meshHeader, RpMeshCallBack
 
     return meshHeader;
 }
+#endif
 
 RwStream *_rpMeshWrite(const RpMeshHeader *meshHeader, const void *object, RwStream *stream,
                        const RpMaterialList *matList)

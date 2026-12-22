@@ -31,8 +31,10 @@ void emu_SetCameraBasedNormals(unsigned char on);
 void emu_TextureSetDetailTexture(void *texture, unsigned int tiling);
 void emu_DistanceFogSetEnabled(unsigned char on);
 void emu_DistanceFogSetup(float a, float b, float c, float d, float e);
-// defined in baim2dgl.cpp
+#ifndef GTASA_LIBRW_RASTER
+// The legacy driver has an empty vertex selector. The reader uses one fixed layout.
 void _rwOpenGLIm2DSetVertexFuncs(RwBool zTestOn, RwBool zWriteOn, RwBool alphaVertexOn);
+#endif
 // the game's
 int GetMobileEffectSetting();
 bool AllowDistanceFog();
@@ -41,10 +43,19 @@ typedef struct
 {
     RwShadeMode shadeMode;
     RwUInt8 activeTexUnit;
+#ifdef GTASA_LIBRW_RASTER
+    // Only unit zero exists. Keep its state in the renderer instead of
+    // allocating four one-element arrays through the open engine's heap.
+    RwRaster *texRaster[1];
+    RwTextureFilterMode texFilterMode[1];
+    RwTextureAddressMode texAddressModeU[1], texAddressModeV[1];
+#else
     RwRaster **texRaster;
     RwTextureFilterMode *texFilterMode;
     RwTextureAddressMode *texAddressModeU;
     RwTextureAddressMode *texAddressModeV;
+#endif
+
     RwBool lastTextureHadAlpha;
     RwBool depthTestOn;
     RwBool depthWriteOn;
@@ -95,10 +106,7 @@ static RQCullMode cModes[4] = {(RQCullMode)-1, RCM_None, RCM_Back, RCM_Front};
 // D3DCMPFUNC) is RQDepthFunc's order from 1, its RwStencilOperation (D3DSTENCILOP) RQStencilOp's from 1
 static void QueueStencil(RQCommand cmd, unsigned int a, unsigned int b, unsigned int c)
 {
-    const unsigned int data[3] = {a, b, c};
-    renderQueue->QueueCommand(cmd);
-    renderQueue->QueueData(data, sizeof(data));
-    renderQueue->ApplyQueued();
+    RQ_QueueState(cmd, a, b, c);
 }
 
 bool rwIsDepthWriteOn()
@@ -238,6 +246,10 @@ inline void HandleTextureEnhancements(RwRaster *texRaster)
 
 void _rwOpenGLRenderStateClose()
 {
+#ifdef GTASA_LIBRW_RASTER
+    RenderState.texRaster[0] = NULL;
+    RenderState.lastTextureHadAlpha = FALSE;
+#else
     if (RenderState.texRaster)
     {
         RwDriverFree(RenderState.texRaster);
@@ -261,6 +273,8 @@ void _rwOpenGLRenderStateClose()
         RwDriverFree(RenderState.texAddressModeV);
         RenderState.texAddressModeV = NULL;
     }
+#endif
+
 }
 
 void _rwOpenGLInvalidateRStateCachedTexture()
@@ -452,8 +466,8 @@ RwBool _rwOpenGLSetRenderState(RwRenderState state, void *param)
         RenderState.fogType = (RwFogType)(RwInt32)(u_native)param;
         if (RenderState.fogType == rwFOGTYPELINEAR)
         {
-            RenderState.fogStart = dgGGlobals.curCamera->fogPlane;
-            RenderState.fogEnd = dgGGlobals.curCamera->farPlane;
+            RenderState.fogStart = DriverCurrentCamera()->fogPlane;
+            RenderState.fogEnd = DriverCurrentCamera()->farPlane;
             HandleFogSetup();
         }
         break;
@@ -542,7 +556,9 @@ RwBool _rwOpenGLSetRenderState(RwRenderState state, void *param)
 
                 HandleAlphaTest();
 
+#ifndef GTASA_LIBRW_RASTER
                 _rwOpenGLIm2DSetVertexFuncs(RenderState.depthTestOn, RenderState.depthWriteOn, TRUE);
+#endif
             }
         }
         else
@@ -560,7 +576,9 @@ RwBool _rwOpenGLSetRenderState(RwRenderState state, void *param)
 
                 HandleAlphaTest();
 
+#ifndef GTASA_LIBRW_RASTER
                 _rwOpenGLIm2DSetVertexFuncs(RenderState.depthTestOn, RenderState.depthWriteOn, FALSE);
+#endif
             }
         }
         break;
@@ -604,8 +622,9 @@ RwBool _rwOpenGLSetRenderState(RwRenderState state, void *param)
         {
             RenderState.depthWriteOn = (RwBool)(RwInt32)(u_native)param;
             EMU_QUEUE1(rqEnableDepthWrite, unsigned int, RenderState.depthWriteOn);
-
+#ifndef GTASA_LIBRW_RASTER
             _rwOpenGLIm2DSetVertexFuncs(RenderState.depthTestOn, RenderState.depthWriteOn, RenderState.alphaBlendingOn);
+#endif
         }
         break;
 
@@ -622,8 +641,9 @@ RwBool _rwOpenGLSetRenderState(RwRenderState state, void *param)
             {
                 EMU_QUEUE1(rqDepthFunc, unsigned int, RDF_Always);
             }
-
+#ifndef GTASA_LIBRW_RASTER
             _rwOpenGLIm2DSetVertexFuncs(RenderState.depthTestOn, RenderState.depthWriteOn, RenderState.alphaBlendingOn);
+#endif
         }
         break;
 
@@ -899,10 +919,12 @@ void _rwOpenGLSetInitialRenderState()
     RenderState.destBlend = rwBLENDINVSRCALPHA;
     RenderState.alphaBlendingOn = FALSE;
 
+#ifndef GTASA_LIBRW_RASTER
     RenderState.texRaster = (RwRaster **)RwDriverMalloc(sizeof(RwRaster *));
     RenderState.texFilterMode = (RwTextureFilterMode *)RwDriverMalloc(sizeof(RwTextureFilterMode));
     RenderState.texAddressModeU = (RwTextureAddressMode *)RwDriverMalloc(sizeof(RwTextureAddressMode));
     RenderState.texAddressModeV = (RwTextureAddressMode *)RwDriverMalloc(sizeof(RwTextureAddressMode));
+#endif
 
     // one texture unit (_rwOpenGLSetActiveTextureUnit always selects unit 0)
     for (idx = 0; idx < 1; idx++)
@@ -1009,3 +1031,17 @@ void RwOpenGLSetColorWriteMask(RwUInt32 mask)
         EMU_QUEUE1(rqColorWriteMask, unsigned int, mask);
     }
 }
+
+#ifdef GTASA_LIBRW_RASTER
+// Raster commands bypass the state cache. Reapply the effective state rather
+// than calling setters that would suppress these apparently redundant writes.
+void PortRestoreRasterState(bool blend)
+{
+    RQ_QueueState(rqEnableDepthWrite, unsigned(RenderState.depthWriteOn && !textureForceZOff));
+    if (blend) {
+        RQ_QueueState(rqEnableBlend, unsigned(emu_InternalGetBlend()));
+        RQ_QueueState(rqBlendFunc, unsigned(SrcBlendModes[RenderState.srcBlend]),
+                      unsigned(DstBlendModes[RenderState.destBlend]));
+    }
+}
+#endif

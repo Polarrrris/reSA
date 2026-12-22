@@ -1,3 +1,4 @@
+#ifndef GTASA_LIBRW_OBJECT_ABI
 #include "babinary.h"
 
 #include "baerr.h"
@@ -308,3 +309,5 @@ RwStream *RwStreamReadChunkHeaderInfo(RwStream *stream, RwChunkHeaderInfo *chunk
 
     return stream;
 }
+
+#endif /* !GTASA_LIBRW_OBJECT_ABI */

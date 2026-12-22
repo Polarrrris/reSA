@@ -55,5 +55,7 @@ public:
     static void RQ_BACKEND_MEMBER(Select)(RQRenderTarget *toSelect, bool force);
     static void Viewport(int x, int y, unsigned int width, unsigned int height);
     static void Clear(unsigned int flags, float *color, float depth, int stencil);
+    static void ClearRect(unsigned int flags, float *color, float depth, int stencil,
+                          int x, int y, int width, int height);
     static void RQ_BACKEND_MEMBER(Delete)(RQRenderTarget *toDelete);
 };

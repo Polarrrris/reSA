@@ -150,6 +150,7 @@ void UpdateAtomicPrelitColours(RpAtomic *pAtomic, float fBalance)
     RpGeometryUnlock(pLocked);
 }
 
+#ifndef GTASA_LIBRW_RECORDS
 void *CCustomBuildingDNPipeline::pluginExtraVertColourConstructorCB(void *object, RwInt32 offset, RwInt32 size)
 {
     RpGeometry *pGeom = (RpGeometry *)object;
@@ -186,6 +187,7 @@ void *CCustomBuildingDNPipeline::pluginExtraVertColourDestructorCB(void *object,
 
     return object;
 }
+#endif
 
 // PC's writes the table's first four bytes and then treats them as the pointer to write from, where Android's writes from
 // the table itself
@@ -216,6 +218,7 @@ RwInt32 CCustomBuildingDNPipeline::pluginExtraVertColourStreamGetSizeCB(const vo
     return uiSize;
 }
 
+#ifndef GTASA_LIBRW_RECORDS
 RwStream *CCustomBuildingDNPipeline::pluginExtraVertColourStreamReadCB(RwStream *pStream, RwInt32 len, void *pData,
                                                                        RwInt32 offset, RwInt32 size)
 {
@@ -253,6 +256,7 @@ RwStream *CCustomBuildingDNPipeline::pluginExtraVertColourStreamReadCB(RwStream 
 
     return pStream;
 }
+#endif
 
 uint8 *CCustomBuildingDNPipeline::GetExtraVertColourPtr(RpGeometry *pGeom)
 {

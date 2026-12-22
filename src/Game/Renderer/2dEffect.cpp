@@ -166,6 +166,20 @@ int CScripted2dEffects::GetIndex(const C2dEffect *pEffect)
     return index;
 }
 
+#ifdef GTASA_LIBRW_RECORDS
+#include "effect_input.h"
+#else
+static void ReadEffectAttribute(RwStream *stream, void *dst, uint32 length)
+{
+    RwStreamRead(stream, dst, length);
+}
+
+static RwTexture *ReadEffectTexture(const char *name)
+{
+    return RwTextureRead(name, NULL);
+}
+#endif
+
 static void *RpGeometry2dEffectConstructor(void *pGeometry, RwInt32 offset, RwInt32 size)
 {
     *RWPLUGINOFFSET(void *, pGeometry, g2dEffectPluginOffset) = NULL;
@@ -174,7 +188,12 @@ static void *RpGeometry2dEffectConstructor(void *pGeometry, RwInt32 offset, RwIn
 
 static void *RpGeometry2dEffectCopy(void *pGeometry, const void *pOtherGeometry, RwInt32 offset, RwInt32 size)
 {
+#ifdef GTASA_LIBRW_RECORDS
+    // Geometry copies intentionally do not inherit live effect resources.
+    if (pGeometry != pOtherGeometry) LibrwEffectBatch::clear(*RWPLUGINOFFSET(void *, pGeometry, offset));
+#else
     *RWPLUGINOFFSET(void *, pGeometry, g2dEffectPluginOffset) = NULL;
+#endif
     return pGeometry;
 }
 
@@ -188,22 +207,46 @@ static RwStream *RpGeometry2dEffectStreamRead(RwStream *pStream, RwInt32 len, vo
     if (particleTxdSlot == -1)
         particleTxdSlot = CTxdStore::FindTxdSlot("particle");
 
+#ifdef GTASA_LIBRW_RECORDS
+    LibrwGameInput input;
+    if (!input.read(pStream, len, LIBRW_EFFECTS)) return NULL;
+    LibrwEffectBatch batch;
+    num = input.record.effects.count;
+#else
     RwStreamRead(pStream, &num, sizeof(num));
+#endif
 
     if (num > 0)
     {
         // the geometry's effects: their count, then the effects themselves (RpGeometryGet2dEffect)
+#ifdef GTASA_LIBRW_RECORDS
+        C2dEffect *pEffects = batch.allocate(num);
+        if (!pEffects) return NULL;
+#else
         void *pBuffer = CMemoryMgr::Malloc(num * sizeof(C2dEffect) + sizeof(uint32), 0);
         C2dEffect *pEffects = (C2dEffect *)((uint8 *)pBuffer + sizeof(uint32));
+#endif
 
         for (int32 i = 0; i < num; i++)
         {
             bool bFail = false;
 
+#ifdef GTASA_LIBRW_RECORDS
+            LibrwEffect effect;
+            if (!LibrwNextEffect(&input.record.effects, &effect)) return NULL;
+            pEffects[i].m_posn.x = effect.position[0];
+            pEffects[i].m_posn.y = effect.position[1];
+            pEffects[i].m_posn.z = effect.position[2];
+            type = effect.type;
+            effectFileSize = effect.size;
+            const uint8 *attribute = effect.payload;
+#else
             RwStreamRead(pStream, &pEffects[i].m_posn, sizeof(CVector));
             RwStreamRead(pStream, &type, sizeof(type));
-            pEffects[i].m_type = type;
             RwStreamRead(pStream, &effectFileSize, sizeof(effectFileSize));
+            RwStream *attribute = pStream;
+#endif
+            pEffects[i].m_type = type;
 
             if (pEffects[i].m_type == ET_LIGHT)
             {
@@ -211,7 +254,7 @@ static RwStream *RpGeometry2dEffectStreamRead(RwStream *pStream, RwInt32 len, vo
 
                 if (effectFileSize == sizeof(LightAttrFileStructure))
                 {
-                    RwStreamRead(pStream, &light, sizeof(LightAttrFileStructure));
+                    ReadEffectAttribute(attribute, &light, sizeof(LightAttrFileStructure));
                     // PC adds the two flag bytes (add), where Android ors them
                     pEffects[i].attr.l.m_colour = light.m_colour;
                     pEffects[i].attr.l.m_lodDistance = light.m_lodDistance;
@@ -230,14 +273,14 @@ static RwStream *RpGeometry2dEffectStreamRead(RwStream *pStream, RwInt32 len, vo
 
                     CTxdStore::PushCurrentTxd();
                     CTxdStore::SetCurrentTxd(particleTxdSlot);
-                    pEffects[i].attr.l.m_pCoronaTex = RwTextureRead(light.m_coronaTex, NULL);
-                    pEffects[i].attr.l.m_pShadowTex = RwTextureRead(light.m_shadowTex, NULL);
+                    pEffects[i].attr.l.m_pCoronaTex = ReadEffectTexture(light.m_coronaTex);
+                    pEffects[i].attr.l.m_pShadowTex = ReadEffectTexture(light.m_shadowTex);
                     CTxdStore::PopCurrentTxd();
                 }
                 else if (effectFileSize == sizeof(OldLightAttrFileStructure))
                 {
                     // the old format has no light direction: it defaults to (0, 0, 100)
-                    RwStreamRead(pStream, &light, sizeof(OldLightAttrFileStructure));
+                    ReadEffectAttribute(attribute, &light, sizeof(OldLightAttrFileStructure));
                     pEffects[i].attr.l.m_colour = light.m_colour;
                     pEffects[i].attr.l.m_lodDistance = light.m_lodDistance;
                     pEffects[i].attr.l.m_size = light.m_size;
@@ -255,8 +298,8 @@ static RwStream *RpGeometry2dEffectStreamRead(RwStream *pStream, RwInt32 len, vo
 
                     CTxdStore::PushCurrentTxd();
                     CTxdStore::SetCurrentTxd(particleTxdSlot);
-                    pEffects[i].attr.l.m_pCoronaTex = RwTextureRead(light.m_coronaTex, NULL);
-                    pEffects[i].attr.l.m_pShadowTex = RwTextureRead(light.m_shadowTex, NULL);
+                    pEffects[i].attr.l.m_pCoronaTex = ReadEffectTexture(light.m_coronaTex);
+                    pEffects[i].attr.l.m_pShadowTex = ReadEffectTexture(light.m_shadowTex);
                     CTxdStore::PopCurrentTxd();
                 }
                 else
@@ -270,8 +313,13 @@ static RwStream *RpGeometry2dEffectStreamRead(RwStream *pStream, RwInt32 len, vo
 
                 if (effectFileSize == sizeof(ParticleAttrFileStructure))
                 {
-                    RwStreamRead(pStream, &particle, sizeof(ParticleAttrFileStructure));
+                    ReadEffectAttribute(attribute, &particle, sizeof(ParticleAttrFileStructure));
+#ifdef GTASA_LIBRW_RECORDS
+                    memcpy(pEffects[i].attr.p.m_name, particle.m_name, sizeof(particle.m_name));
+                    pEffects[i].attr.p.m_name[EFFECT_PARTICLE_NAME_LENGTH - 1] = 0;
+#else
                     strcpy(pEffects[i].attr.p.m_name, particle.m_name);
+#endif
                 }
                 else
                 {
@@ -284,7 +332,7 @@ static RwStream *RpGeometry2dEffectStreamRead(RwStream *pStream, RwInt32 len, vo
 
                 if (effectFileSize == sizeof(RoadsignAttrFileStructure))
                 {
-                    RwStreamRead(pStream, &fsRoadsign, sizeof(RoadsignAttrFileStructure));
+                    ReadEffectAttribute(attribute, &fsRoadsign, sizeof(RoadsignAttrFileStructure));
 
                     CRoadsignAttr *attrRoadsign = &pEffects[i].attr.rs;
                     attrRoadsign->width = fsRoadsign.width;
@@ -296,6 +344,9 @@ static RwStream *RpGeometry2dEffectStreamRead(RwStream *pStream, RwInt32 len, vo
                     attrRoadsign->m_rsAtomic = NULL;
 
                     char *dstTextTabPtr = (char *)CMemoryMgr::Malloc(sizeof(fsRoadsign.textTabPtr), 0);
+#ifdef GTASA_LIBRW_RECORDS
+                    if (!dstTextTabPtr) return NULL;
+#endif
                     attrRoadsign->textTabPtr = dstTextTabPtr;
 
                     char *srcText = fsRoadsign.textTabPtr;
@@ -311,12 +362,15 @@ static RwStream *RpGeometry2dEffectStreamRead(RwStream *pStream, RwInt32 len, vo
             {
                 // the shorter, older format stops after cTitle: open all day, no extra flags
                 CEntryExitAttr entryexit;
+#ifdef GTASA_LIBRW_RECORDS
+                entryexit.extraFlags = 0;
+#endif
                 entryexit.openTime = 0;
                 entryexit.shutTime = ENTRYEXIT_OPEN_ALL_DAY_SHUT_TIME;
 
                 if (effectFileSize == sizeof(CEntryExitAttr) || effectFileSize == sizeof(CEntryExitAttr) - 4)
                 {
-                    RwStreamRead(pStream, &entryexit, effectFileSize);
+                    ReadEffectAttribute(attribute, &entryexit, effectFileSize);
 
                     CEntryExitAttr *attrEntryExit = &pEffects[i].attr.e;
                     attrEntryExit->prot = entryexit.prot;
@@ -345,7 +399,7 @@ static RwStream *RpGeometry2dEffectStreamRead(RwStream *pStream, RwInt32 len, vo
 
                 if (effectFileSize == sizeof(CCoverPointAttr))
                 {
-                    RwStreamRead(pStream, &coverpoint, sizeof(CCoverPointAttr));
+                    ReadEffectAttribute(attribute, &coverpoint, sizeof(CCoverPointAttr));
 
                     CCoverPointAttr *attrCoverPoint = &pEffects[i].attr.c;
                     attrCoverPoint->DirOfCoverX = coverpoint.DirOfCoverX;
@@ -366,7 +420,7 @@ static RwStream *RpGeometry2dEffectStreamRead(RwStream *pStream, RwInt32 len, vo
 
                 if (effectFileSize == sizeof(CTriggerPointAttr))
                 {
-                    RwStreamRead(pStream, &trigger, sizeof(CTriggerPointAttr));
+                    ReadEffectAttribute(attribute, &trigger, sizeof(CTriggerPointAttr));
 
                     CTriggerPointAttr *attrTriggerPoint = &pEffects[i].attr.t;
                     attrTriggerPoint->Index = trigger.Index;
@@ -382,7 +436,7 @@ static RwStream *RpGeometry2dEffectStreamRead(RwStream *pStream, RwInt32 len, vo
 
                 if (effectFileSize == sizeof(CEscalatorAttr))
                 {
-                    RwStreamRead(pStream, &escalator, sizeof(CEscalatorAttr));
+                    ReadEffectAttribute(attribute, &escalator, sizeof(CEscalatorAttr));
 
                     CEscalatorAttr *attrEscalator = &pEffects[i].attr.es;
                     attrEscalator->bGoingUp = escalator.bGoingUp;
@@ -407,7 +461,7 @@ static RwStream *RpGeometry2dEffectStreamRead(RwStream *pStream, RwInt32 len, vo
 
                 if (effectFileSize == sizeof(PedQueueAttrFileStructure))
                 {
-                    RwStreamRead(pStream, &pedqueue, sizeof(PedQueueAttrFileStructure));
+                    ReadEffectAttribute(attribute, &pedqueue, sizeof(PedQueueAttrFileStructure));
 
                     CPedQueueAttr *attrPedQueue = &pEffects[i].attr.q;
                     attrPedQueue->m_queueDir.x = pedqueue.dx;
@@ -434,15 +488,25 @@ static RwStream *RpGeometry2dEffectStreamRead(RwStream *pStream, RwInt32 len, vo
             // an effect of an unknown size is skipped and dropped from the count
             if (bFail)
             {
+#ifndef GTASA_LIBRW_RECORDS
                 RwStreamSkip(pStream, effectFileSize);
+#endif
                 i--;
                 num--;
             }
+#ifdef GTASA_LIBRW_RECORDS
+            else batch.keep();
+#endif
         }
 
+#ifndef GTASA_LIBRW_RECORDS
         *(uint32 *)pBuffer = num;
         *RWPLUGINOFFSET(void *, pData, g2dEffectPluginOffset) = pBuffer;
+#endif
     }
+#ifdef GTASA_LIBRW_RECORDS
+    batch.publish(*RWPLUGINOFFSET(void *, pData, offset));
+#endif
 
     return pStream;
 }
@@ -598,12 +662,15 @@ const CScriptedEffectPairs &CScripted2dEffects::GetEffectPairs(const C2dEffect *
 
 static void *RpGeometry2dEffectDestructor(void *pGeometry, RwInt32 offset, RwInt32 size)
 {
+#ifdef GTASA_LIBRW_RECORDS
+    LibrwEffectBatch::clear(*RWPLUGINOFFSET(void *, pGeometry, offset));
+#else
     for (int32 i = 0; i < RpGeometryGetNum2dEffects((RpGeometry *)pGeometry); i++)
         RpGeometryGet2dEffect((RpGeometry *)pGeometry, i)->Shutdown();
 
     if (*RWPLUGINOFFSET(void *, pGeometry, g2dEffectPluginOffset))
         CMemoryMgr::Free(*RWPLUGINOFFSET(void *, pGeometry, g2dEffectPluginOffset));
-
+#endif
     return pGeometry;
 }
 

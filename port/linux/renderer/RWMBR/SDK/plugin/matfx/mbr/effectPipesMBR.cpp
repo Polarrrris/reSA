@@ -1,4 +1,7 @@
 #include "effectPipesMBR.h"
+#ifdef GTASA_LIBRW_OBJECT_ABI
+#include "matfx_pipeline.h"
+#endif
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -30,8 +33,10 @@
 
 // PC: rwID_MATERIALEFFECTSPLUGIN is the SDK's (rpcriter.h)
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 static RxPipeline *openglMatFXAtomicPipeline;
 static RxPipeline *openglMatFXWorldSectorPipeline;
+#endif
 
 // PC D3D9: the object the render callback draws and its type (rpATOMIC or rwSECTORATOMIC), for the effects that need
 // the atomic's own data: the bump map's perturbed coordinates (from its geometry) and D3D9's stage 1 (the second
@@ -40,12 +45,14 @@ static void *openglMatFXObject;
 static RwUInt8 openglMatFXObjectType;
 static RxOpenGLAllInOneInstanceCallBack openglMatFXDefaultAtomicInstanceCB;
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 _rpMatFXOpenGLEnvMapRenderCB _rpMatFXOpenGLEnvMapRender;
 _rpMatFXOpenGLBumpMapRenderCB _rpMatFXOpenGLBumpMapRender;
 _rpMatFXOpenGLDualRenderCB _rpMatFXOpenGLDualRender;
 _rpMatFXOpenGLUVAnimRenderCB _rpMatFXOpenGLUVAnimRender;
 
 static RxPipeline *openglMatFXWorldSectorPipelineCreate();
+#endif
 static void openglMatFXEnvMapRenderMP(RxOpenGLMeshInstanceData *instanceData, RwTexture *baseTexture,
                                       const RwUInt32 flags, const void *envMapDataVoid);
 static void openglMatFXBumpMapRenderMP(RxOpenGLMeshInstanceData *instanceData, RwTexture *baseTexture,
@@ -55,6 +62,7 @@ static void openglMatFXDualRenderMP(RxOpenGLMeshInstanceData *instanceData, RwTe
 static void openglUVAnimRender(RxOpenGLMeshInstanceData *instanceData, RwTexture *baseTexture, const RwUInt32 flags,
                                const void *uvanimDataVoid);
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwBool _rpMatFXPipelinesCreate()
 {
     openglMatFXAtomicPipeline = _rpMatFXOpenGLAtomicPipelineCreate();
@@ -134,6 +142,21 @@ RxPipeline *RpMatFXGetOpenGLPipeline(RpMatFXOpenGLPipeline openglPipeline)
 
     return pipeline;
 }
+
+#else
+RxPipeline *RpMatFXGetOpenGLPipeline(RpMatFXOpenGLPipeline kind)
+{
+    switch (kind) {
+    case rpMATFXOPENGLATOMICPIPELINE: return LibrwMatFXAtomicPipeline();
+    case rpMATFXOPENGLWORLDSECTORPIPELINE: return LibrwMatFXSectorPipeline();
+    default: return NULL;
+    }
+}
+#define _rpMatFXOpenGLEnvMapRender openglMatFXEnvMapRenderMP
+#define _rpMatFXOpenGLBumpMapRender openglMatFXBumpMapRenderMP
+#define _rpMatFXOpenGLDualRender openglMatFXDualRenderMP
+#define _rpMatFXOpenGLUVAnimRender openglUVAnimRender
+#endif
 
 void _rpMatFXOpenGLAllInOneRenderCB(RwResEntry *repEntry, void *object, const RwUInt8 type, const RwUInt32 flags)
 {
@@ -330,6 +353,21 @@ static RwBool openglMatFXAtomicInstanceCB(void *object, RxOpenGLMeshInstanceData
     return TRUE;
 }
 
+#ifdef GTASA_LIBRW_OBJECT_ABI
+extern "C" RwBool LibrwMatFXConfigureNode(RxPipelineNode *node, RwBool atomic)
+{
+    if (!node) return FALSE;
+    RxOpenGLAllInOneSetRenderCallBack(node, _rpMatFXOpenGLAllInOneRenderCB);
+    RxOpenGLAllInOneSetInstanceDLandVA(node, TRUE);
+    if (atomic)
+    {
+        openglMatFXDefaultAtomicInstanceCB = RxOpenGLAllInOneGetInstanceCallBack(node);
+        if (!openglMatFXDefaultAtomicInstanceCB) return FALSE;
+        RxOpenGLAllInOneSetInstanceCallBack(node, openglMatFXAtomicInstanceCB);
+    }
+    return TRUE;
+}
+#else
 RxPipeline *_rpMatFXOpenGLAtomicPipelineCreate()
 {
     RxPipeline *pipe;
@@ -370,6 +408,8 @@ RxPipeline *_rpMatFXOpenGLAtomicPipelineCreate()
     return NULL;
 }
 
+#endif
+
 void _rpMatFXOpenGLDefaultRender(RxOpenGLMeshInstanceData *instanceData, RwTexture *baseTexture, const RwUInt32 flags)
 {
     if (flags & (rpGEOMETRYTEXTURED | rpGEOMETRYTEXTURED2))
@@ -394,6 +434,7 @@ void _rpMatFXOpenGLDefaultRender(RxOpenGLMeshInstanceData *instanceData, RwTextu
     instanceData->DrawStored();
 }
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 static RxPipeline *openglMatFXWorldSectorPipelineCreate()
 {
     RxPipeline *pipe;
@@ -431,6 +472,8 @@ static RxPipeline *openglMatFXWorldSectorPipelineCreate()
 
     return NULL;
 }
+
+#endif
 
 // PC D3D9: what _rwD3D9TextureHasAlpha (d3d9raster.c) answers: the raster's alpha as D3D9's raster extension has it
 // (rasExt->alpha, as barstate.cpp's _rwGLHandleBlend reads it)

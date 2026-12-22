@@ -1,4 +1,8 @@
 #include "baframe.h"
+#ifdef GTASA_LIBRW_SCENE
+#include "host_objects.h"
+static LibrwObjectStore *frameStore;
+#endif
 
 /* The numbers left in this file: the free list's block size and the static plugins' size rounded up to 4 bytes (#4452) */
 
@@ -12,7 +16,12 @@ static const char rcsid[] = "@@(#)$Id: //RenderWare/RW36Active/rwsdk/src/baframe
 #define RWFRAMEGLOBAL(var) (RWPLUGINOFFSET(rwFrameGlobals, RwEngineInstance, frameModule.globalsOffset)->var)
 
 /* Android's (sizeof(RwFrame) is the original's 0xa4): the first of the file's .data (8e2270) */
+#ifdef GTASA_LIBRW_OBJECT_ABI
+#include "registry.h"
+#define frameTKList (*LibrwRwFrameRegistry())
+#else
 RwPluginRegistry frameTKList = {sizeof(RwFrame), sizeof(RwFrame), 0, 0, NULL, NULL};
+#endif
 
 static RwInt32 _rwFrameFreeListBlockSize = 50; /* a free list's default block size */
 static RwInt32 _rwFrameFreeListPreallocBlocks = 1;
@@ -25,23 +34,47 @@ void RwFrameSetFreeListCreateParams(RwInt32 blockSize, RwInt32 numBlocksToPreall
     _rwFrameFreeListPreallocBlocks = numBlocksToPrealloc;
 }
 
+#ifdef GTASA_LIBRW_OBJECT_ABI
+#include "graph_abi.h"
+void _rwFrameListBindHost(void);
+void _rwFrameListUnbindHost(void);
+static RwFrame *rwFrameAllocate(void);
+static void rwFrameRelease(RwFrame *frame);
+#endif
+
 void *_rwFrameOpen(void *instance, RwInt32 offset, RwInt32 size)
 {
     static RwFreeList frameFreeList;
 
     frameModule.globalsOffset = offset;
 
-    RWFRAMEGLOBAL(frames) =
-        RwFreeListCreateAndPreallocateSpace(frameTKList.sizeOfStruct, _rwFrameFreeListBlockSize, sizeof(RwUInt32),
-                                            _rwFrameFreeListPreallocBlocks, &frameFreeList,
-                                            rwMEMHINTDUR_GLOBAL | rwID_FRAMELIST);
-    if (!RWFRAMEGLOBAL(frames))
+#ifdef GTASA_LIBRW_SCENE
+    if (PortLibrwObjectsEnabled())
     {
-        return NULL;
+        frameStore = LibrwObjectsOpen(LIBRW_FRAME, frameTKList.sizeOfStruct);
+        if (!frameStore)
+            return NULL;
+        RWFRAMEGLOBAL(frames) = NULL;
+    }
+    else
+#endif
+    {
+        RWFRAMEGLOBAL(frames) =
+            RwFreeListCreateAndPreallocateSpace(frameTKList.sizeOfStruct, _rwFrameFreeListBlockSize, sizeof(RwUInt32),
+                                                _rwFrameFreeListPreallocBlocks, &frameFreeList,
+                                                rwMEMHINTDUR_GLOBAL | rwID_FRAMELIST);
+        if (!RWFRAMEGLOBAL(frames))
+            return NULL;
     }
 
     rwLinkListInitialize(&RWSRCGLOBAL(dirtyFrameList));
 
+#ifdef GTASA_LIBRW_OBJECT_ABI
+    const LibrwFrameHost host = {&frameTKList, frameStore, rwFrameAllocate, rwFrameRelease,
+                                 &RWSRCGLOBAL(dirtyFrameList)};
+    LibrwBindFrames(&host);
+    _rwFrameListBindHost();
+#endif
     frameModule.numInstances++;
 
     return instance;
@@ -49,17 +82,30 @@ void *_rwFrameOpen(void *instance, RwInt32 offset, RwInt32 size)
 
 void *_rwFrameClose(void *instance, RwInt32 offset, RwInt32 size)
 {
+#ifdef GTASA_LIBRW_SCENE
+    if (frameStore)
+    {
+        /* As with RwFreeListDestroy, any remaining frame storage is raw at this stage. */
+        LibrwObjectsClose(frameStore, NULL);
+        frameStore = NULL;
+    }
+#endif
     if (RWFRAMEGLOBAL(frames))
     {
         RwFreeListDestroy(RWFRAMEGLOBAL(frames));
         RWFRAMEGLOBAL(frames) = NULL;
     }
 
+#ifdef GTASA_LIBRW_OBJECT_ABI
+    _rwFrameListUnbindHost();
+    LibrwBindFrames(NULL);
+#endif
     frameModule.numInstances--;
 
     return instance;
 }
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 static void rwSetHierarchyRoot(RwFrame *frame, RwFrame *root)
 {
     frame->root = root;
@@ -71,12 +117,48 @@ static void rwSetHierarchyRoot(RwFrame *frame, RwFrame *root)
         frame = frame->next;
     }
 }
+#endif
+
+#ifdef GTASA_LIBRW_SCENE
+static RwFrame *rwFrameAllocate(void)
+{
+    if (frameStore)
+        return (RwFrame *)LibrwObjectNew(frameStore);
+    return (RwFrame *)RwFreeListAlloc(RWFRAMEGLOBAL(frames), rwMEMHINTDUR_EVENT | rwID_FRAMELIST);
+}
+
+static void rwFrameRelease(RwFrame *frame)
+{
+    if (frameStore)
+        LibrwObjectFree(frameStore, frame);
+    else
+        RwFreeListFree(RWFRAMEGLOBAL(frames), frame);
+}
+#else
+#define rwFrameAllocate() ((RwFrame *)RwFreeListAlloc(RWFRAMEGLOBAL(frames), rwMEMHINTDUR_EVENT | rwID_FRAMELIST))
+#define rwFrameRelease(frame) RwFreeListFree(RWFRAMEGLOBAL(frames), frame)
+#endif
+
+#ifndef GTASA_LIBRW_OBJECT_ABI
+#ifdef GTASA_LIBRW_SCENE
+/* The parent's constructors have either not run or already unwound. */
+static void rwFrameDiscardPartialClone(RwFrame *frame)
+{
+    while (frame->child)
+    {
+        RwFrame *child = frame->child;
+        frame->child = child->next;
+        RwFrameDestroyHierarchy(child);
+    }
+    rwFrameRelease(frame);
+}
+#endif
 
 static RwFrame *rwFrameCloneRecurse(RwFrame *oldFrame, RwFrame *newRoot)
 {
     RwFrame *newFrame;
 
-    newFrame = (RwFrame *)RwFreeListAlloc(RWFRAMEGLOBAL(frames), rwMEMHINTDUR_EVENT | rwID_FRAMELIST);
+    newFrame = rwFrameAllocate();
     if (!newFrame)
     {
         return NULL;
@@ -88,6 +170,11 @@ static RwFrame *rwFrameCloneRecurse(RwFrame *oldFrame, RwFrame *newRoot)
     }
 
     rwObjectCopy(newFrame, oldFrame);
+#ifdef GTASA_LIBRW_SCENE
+    /* A partial clone is never linked into the source hierarchy's dirty list. */
+    rwObjectSetPrivateFlags(newFrame, rwObjectGetPrivateFlags(newFrame) &
+                                         ~(rwFRAMEPRIVATEHIERARCHYSYNCLTM | rwFRAMEPRIVATEHIERARCHYSYNCOBJ));
+#endif
 
     rwLinkListInitialize(&newFrame->objectList);
 
@@ -111,7 +198,11 @@ static RwFrame *rwFrameCloneRecurse(RwFrame *oldFrame, RwFrame *newRoot)
 
             if (!newChild)
             {
+#ifdef GTASA_LIBRW_SCENE
+                rwFrameDiscardPartialClone(newFrame);
+#else
                 RwFrameDestroyHierarchy(newFrame);
+#endif
                 return NULL;
             }
 
@@ -123,7 +214,15 @@ static RwFrame *rwFrameCloneRecurse(RwFrame *oldFrame, RwFrame *newRoot)
         }
     }
 
+#ifdef GTASA_LIBRW_SCENE
+    if (!_rwPluginRegistryInitObject(&frameTKList, newFrame))
+    {
+        rwFrameDiscardPartialClone(newFrame);
+        return NULL;
+    }
+#else
     _rwPluginRegistryInitObject(&frameTKList, newFrame);
+#endif
     _rwPluginRegistryCopyObject(&frameTKList, newFrame, oldFrame);
 
     return newFrame;
@@ -134,6 +233,10 @@ RwFrame *_rwFrameCloneAndLinkClones(RwFrame *root)
     RwFrame *newFrame;
 
     newFrame = rwFrameCloneRecurse(root, NULL);
+#ifdef GTASA_LIBRW_SCENE
+    if (!newFrame)
+        _rwFramePurgeClone(root);
+#endif
 
     if (newFrame)
     {
@@ -183,7 +286,11 @@ RwBool RwFrameDirty(const RwFrame *frame)
     return ret;
 }
 
+#ifdef GTASA_LIBRW_SCENE
+static RwBool rwFrameInitialize(RwFrame *frame)
+#else
 void _rwFrameInit(RwFrame *frame)
+#endif
 {
     rwObjectInitialize(frame, rwFRAME, 0);
     rwLinkListInitialize(&frame->objectList);
@@ -196,27 +303,48 @@ void _rwFrameInit(RwFrame *frame)
 
     frame->root = frame;
 
+#ifdef GTASA_LIBRW_SCENE
+    return _rwPluginRegistryInitObject(&frameTKList, frame) != NULL;
+}
+
+void _rwFrameInit(RwFrame *frame)
+{
+    (void)rwFrameInitialize(frame);
+#else
     _rwPluginRegistryInitObject(&frameTKList, frame);
+#endif
 }
 
 RwFrame *RwFrameCreate(void)
 {
     RwFrame *frame;
 
-    frame = (RwFrame *)RwFreeListAlloc(RWFRAMEGLOBAL(frames), rwMEMHINTDUR_EVENT | rwID_FRAMELIST);
+    frame = rwFrameAllocate();
     if (!frame)
     {
         return NULL;
     }
 
+#ifdef GTASA_LIBRW_SCENE
+    if (!rwFrameInitialize(frame))
+    {
+        rwFrameRelease(frame);
+        return NULL;
+    }
+#else
     _rwFrameInit(frame);
-
+#endif
     return frame;
 }
 
 RwBool RwFrameInit(RwFrame *frame)
 {
+#ifdef GTASA_LIBRW_SCENE
+    if (!rwFrameInitialize(frame))
+        return FALSE;
+#else
     _rwFrameInit(frame);
+#endif
     rwObjectSetPrivateFlags(frame, rwObjectGetPrivateFlags(frame) | rwFRAMEPRIVATESTATIC);
 
     return TRUE;
@@ -250,7 +378,7 @@ RwBool RwFrameDestroy(RwFrame *frame)
 {
     _rwFrameInternalDeInit(frame);
 
-    RwFreeListFree(RWFRAMEGLOBAL(frames), frame);
+    rwFrameRelease(frame);
 
     return TRUE;
 }
@@ -284,7 +412,7 @@ static void rwFrameDestroyRecurse(RwFrame *frame)
             rwLinkListRemoveLLLink(&frame->inDirtyListLink);
         }
 
-        RwFreeListFree(RWFRAMEGLOBAL(frames), frame);
+        rwFrameRelease(frame);
     }
 }
 
@@ -323,12 +451,14 @@ RwMatrix *RwFrameGetLTM(RwFrame *frame)
 
     return &frame->ltm;
 }
+#endif
 
 RwFrame *(RwFrameGetRoot)(const RwFrame *frame)
 {
     return RwFrameGetRootMacro(frame);
 }
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwFrame *RwFrameAddChildNoUpdate(RwFrame *parent, RwFrame *child)
 {
     if (RwFrameGetParent(child))
@@ -419,6 +549,7 @@ RwFrame *RwFrameForAllChildren(RwFrame *frame, RwFrameCallBack callBack, void *d
 
     return frame;
 }
+#endif
 
 RwInt32 RwFrameCount(RwFrame *frame)
 {
@@ -435,6 +566,7 @@ RwInt32 RwFrameCount(RwFrame *frame)
     return count;
 }
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwFrame *RwFrameTranslate(RwFrame *frame, const RwV3d *v, RwOpCombineType combine)
 {
     RwMatrixTranslate(&frame->modelling, v, combine);
@@ -482,7 +614,9 @@ RwFrame *RwFrameOrthoNormalize(RwFrame *frame)
 
     return frame;
 }
+#endif
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwFrame *RwFrameForAllObjects(RwFrame *frame, RwObjectCallBack callBack, void *data)
 {
     RwLLLink *cur, *end, *next;
@@ -503,6 +637,7 @@ RwFrame *RwFrameForAllObjects(RwFrame *frame, RwObjectCallBack callBack, void *d
 
     return frame;
 }
+#endif
 
 RwInt32 _rwFrameSetStaticPluginsSize(RwInt32 size)
 {
@@ -511,11 +646,13 @@ RwInt32 _rwFrameSetStaticPluginsSize(RwInt32 size)
     return _rwPluginRegistrySetStaticPluginsSize(&frameTKList, size);
 }
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwInt32 RwFrameRegisterPlugin(RwInt32 size, RwUInt32 pluginID, RwPluginObjectConstructor constructCB,
                               RwPluginObjectDestructor destructCB, RwPluginObjectCopy copyCB)
 {
     return _rwPluginRegistryAddPlugin(&frameTKList, size, pluginID, constructCB, destructCB, copyCB);
 }
+#endif
 
 RwInt32 RwFrameGetPluginOffset(RwUInt32 pluginID)
 {

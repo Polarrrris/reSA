@@ -18,6 +18,9 @@ int emu_IsAltRenderTarget();  // EmuRenderTarget.cpp
 GLboolean emu_IsAltDrawing();  // EmuRenderTarget.cpp
 void emu_FlushAltRenderTarget();  // EmuRenderTarget.cpp
 void emu_ArraysReset();  // ImplArrays.cpp
+#ifdef GTASA_WITH_RWVK
+void emu_QueueIm2D(unsigned primitive, const void *vertices, unsigned count, const void *indices, unsigned indexCount);
+#endif
 void emu_ArraysVertex(GLvoid *vertexData, GLuint bufferSize, GLuint vertexCount,
                       GLuint vertexStride);  // ImplArrays.cpp
 void emu_ArraysVertexAttrib(GLuint attributeIndex, GLint numComponents, GLenum type, GLboolean normalize,
@@ -121,15 +124,8 @@ RQMatrix *GetCurrentObjectMatrix();  // EmuMatrices.cpp
 RQMatrix *GetCurrentViewMatrix();  // EmuMatrices.cpp
 RQMatrix *GetCurrentProjectionMatrix();  // EmuMatrices.cpp
 
-// Queues a render queue command with one value: the DWARF has the value as a `const` local `send` in a block of
-// its own wherever this is used. The macro's name is ours (unconfirmed)
-#define EMU_QUEUE1(cmd, type, value) \
-    renderQueue->QueueCommand(cmd); \
-    { \
-        const type send = value; \
-        renderQueue->QueueData(&send, sizeof(send)); \
-    } \
-    renderQueue->ApplyQueued();
+// Preserve the original word types for the synchronous and native paths.
+#define EMU_QUEUE1(cmd, type, value) RQ_QueueState(cmd, static_cast<type>(value));
 
 // inline (emuinternal.h lines 12 and 19 in the DWARF); the bodies are from their users (emu_glEnable, emu_glDisable;
 // the DWARF has no emu_InternalGetBlend inlined there, so the check is inside)
@@ -157,16 +153,5 @@ inline bool emu_InternalGetBlend()
     return emu_InternalBlendEnabled;
 }
 
-// Queues a render queue command with two values, each a `const` local `send` in a block of its own (the DWARF has
-// both on the line of the use). The macro's name is ours (unconfirmed)
 #define EMU_QUEUE2(cmd, type1, value1, type2, value2) \
-    renderQueue->QueueCommand(cmd); \
-    { \
-        const type1 send = value1; \
-        renderQueue->QueueData(&send, sizeof(send)); \
-    } \
-    { \
-        const type2 send = value2; \
-        renderQueue->QueueData(&send, sizeof(send)); \
-    } \
-    renderQueue->ApplyQueued();
+    RQ_QueueState(cmd, static_cast<type1>(value1), static_cast<type2>(value2));

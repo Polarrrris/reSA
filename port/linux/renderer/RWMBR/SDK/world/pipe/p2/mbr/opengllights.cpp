@@ -7,6 +7,10 @@
 #include "../../../baworld.h"
 #include <string.h>
 
+#ifdef GTASA_LIBRW_OBJECT_ABI
+static_assert(rpOPENGLMAXLIGHTS == LIBRW_DEVICE_LIGHT_LIMIT, "device light slots");
+static_assert(rwID_OPENGLLIGHTPLUGIN == LIBRW_DEVICE_LIGHT_PLUGIN_ID, "device light plugin");
+#else
 typedef struct _rpOpenGLLightData _rpOpenGLLightData;
 
 struct _rpOpenGLLightData
@@ -20,6 +24,8 @@ struct _rpOpenGLLightData
 #define RPOPENGLLIGHTDATACONST(_light) ((const _rpOpenGLLightData *)(((const RwUInt8 *)(_light)) + rpOpenGLLightOffset))
 
 static RwInt32 rpOpenGLLightOffset;
+
+#endif
 
 static RwUInt32 openglLightsMaxLights;
 
@@ -41,9 +47,11 @@ RwBool _rwOpenGLColorMaterialEnabled;
 
 RwBool _rwOpenGLNormalizeEnabled;
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 static void *openglLightConstructor(void *object, RwInt32 offsetInObject, RwInt32 sizeInObject);
 static void *openglLightCopy(void *dstObject, const void *srcObject, RwInt32 offsetInObject, RwInt32 sizeInObject);
 static void *openglLightDestructor(void *object, RwInt32 offsetInObject, RwInt32 sizeInObject);
+#endif
 static void openglApplyDirectionalLight(const RpLight *light, const RwUInt32 lightIdx);
 
 // The first free light after the main light's, or -1 if all are in use
@@ -66,6 +74,7 @@ int GetNextLightApplied()
 // light that is (Android's game marks its sun as light 0, RpLight::isMainLight, and the rest took the next free one).
 // The emulator has the D3D9 device's 8 lights; PC's game makes 8 directionals (pDirect, the six pExtraDirectionals and
 // CRealTimeShadow's)
+#ifndef GTASA_LIBRW_OBJECT_ABI
 static RwInt32 openglLightIndexFree[rpOPENGLMAXLIGHTS * 4];
 static RwInt32 openglNumLightIndexFree;
 static RwInt32 openglMaxLightIndex;
@@ -89,6 +98,13 @@ static int openglLightGetIndex(const RpLight *light)
     return lightData->index < rpOPENGLMAXLIGHTS ? lightData->index : -1;
 }
 
+#else
+static int openglLightGetIndex(const RpLight *light)
+{
+    return LibrwDeviceLightGetIndex(light);
+}
+#endif
+
 void _rwOpenGLLightEnableIndex(RwUInt32 index, RwBool enable)
 {
     if (index >= openglLightsMaxLights || openglLightStatus == NULL)
@@ -111,6 +127,7 @@ void ClearLightApplied()
     memset(openglLightApplied, 0, sizeof(openglLightApplied));
 }
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RwBool _rpOpenGLLightPluginAttach()
 {
     rpOpenGLLightOffset = RpLightRegisterPlugin(sizeof(_rpOpenGLLightData), rwID_OPENGLLIGHTPLUGIN,
@@ -123,9 +140,14 @@ RwBool _rpOpenGLLightPluginAttach()
 
     return TRUE;
 }
+#endif
 
 RwBool _rwOpenGLLightsOpen()
 {
+    if (openglLightStatus) return TRUE;
+    ClearLightApplied();
+    openglUseAmbientLight = FALSE;
+    openglAmbientLight = (RwRGBAReal){0.0f, 0.0f, 0.0f, 1.0f};
     openglLightsMaxLights = rpOPENGLMAXLIGHTS;
     _rwOpenGLOpaqueBlack[0] = 0.0f;
     _rwOpenGLOpaqueBlack[1] = 0.0f;
@@ -168,6 +190,7 @@ RwBool _rwOpenGLLightsOpen()
         (RwBool *)RwMalloc(sizeof(RwBool) * openglLightsMaxLights, rwID_WORLDPIPEMODULE | rwMEMHINTDUR_GLOBAL);
     if (NULL == openglLightStatus)
     {
+        openglLightsMaxLights = 0;
         return FALSE;
     }
 
@@ -209,6 +232,10 @@ RwBool _rwOpenGLLightsClose()
         openglLightStatus = NULL;
     }
 
+    ClearLightApplied();
+    openglUseAmbientLight = FALSE;
+    openglAmbientLight = (RwRGBAReal){0.0f, 0.0f, 0.0f, 1.0f};
+    openglLightsMaxLights = 0;
     return TRUE;
 }
 
@@ -253,7 +280,9 @@ RwBool _rwOpenGLLightsGlobalLightsEnable(const RpLightFlag lightFlags)
 
     RwBool lightingEnabled = FALSE;
 
+    if (!openglLightStatus) return FALSE;
     world = (RpWorld *)RWSRCGLOBAL(curWorld);
+    if (!world) return FALSE;
 
     curDirLight = rwLinkListGetFirstLLLink(&world->directionalLightList);
     endDirLight = rwLinkListGetTerminator(&world->directionalLightList);
@@ -322,6 +351,7 @@ RwBool _rwOpenGLLightsGlobalLightsEnable(const RpLightFlag lightFlags)
 RwBool _rwOpenGLLightsLocalLightEnable(const RpLight *const localLight)
 {
     RwReal lightRadius;
+    if (!openglLightStatus || !localLight) return FALSE;
 
     int lightNum = openglLightGetIndex(localLight); // PC: was localLight->isMainLight ? 0 : GetNextLightApplied()
 
@@ -348,7 +378,9 @@ RwBool _rwOpenGLLightsLocalLightEnable(const RpLight *const localLight)
 
         GLfloat lightPos[4];
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
         const _rpOpenGLLightData *lightData;
+#endif
 
         RpOpenGLLightAttentuation attenuationParams;
 
@@ -370,9 +402,12 @@ RwBool _rwOpenGLLightsLocalLightEnable(const RpLight *const localLight)
 
         emu_glLightfv(glLightIdx, GL_POSITION, lightPos);
 
+#ifdef GTASA_LIBRW_OBJECT_ABI
+        attenuationParams = RpOpenGLLightGetAttenuationParams(localLight);
+#else
         lightData = RPOPENGLLIGHTDATACONST(localLight);
-
         attenuationParams = lightData->attenuationParams;
+#endif
 
         attenuationParams.linear *= invLightRadius;
         attenuationParams.quadratic = attenuationParams.quadratic * invLightRadius * invLightRadius;
@@ -427,7 +462,7 @@ RwBool _rwOpenGLLightsLocalLightEnable(const RpLight *const localLight)
 
             emu_glLightf(glLightIdx, GL_SPOT_CUTOFF, RpLightGetConeAngle(localLight) * 57.29578f);
 
-            emu_glLightf(glLightIdx, GL_SPOT_EXPONENT, lightData->softSpotExponent);
+            emu_glLightf(glLightIdx, GL_SPOT_EXPONENT, RpOpenGLLightGetSoftSpotExponent(localLight));
 
             break;
         }
@@ -563,6 +598,42 @@ void _rwOpenGLLightsSetMaterialProperties(const RpMaterial *material, const RwUI
     }
 }
 
+#ifdef GTASA_LIBRW_OBJECT_ABI
+void RpOpenGLLightSetAttenuationParams(void *light, const RpOpenGLLightAttentuation *params)
+{
+    LibrwDeviceLightParams data;
+    if (!params || !LibrwDeviceLightGetParams((const RpLight *)light, &data)) return;
+    data.constant = params->constant;
+    data.linear = params->linear;
+    data.quadratic = params->quadratic;
+    LibrwDeviceLightSetParams((RpLight *)light, &data);
+}
+
+RpOpenGLLightAttentuation RpOpenGLLightGetAttenuationParams(const void *light)
+{
+    LibrwDeviceLightParams data = {5.0f, 1.0f, 0.0f, 5.0f};
+    LibrwDeviceLightGetParams((const RpLight *)light, &data);
+    RpOpenGLLightAttentuation result = {data.constant, data.linear, data.quadratic};
+    return result;
+}
+
+void RpOpenGLLightSetSoftSpotExponent(void *light, RwReal exponent)
+{
+    LibrwDeviceLightParams data;
+    if (!light || RpLightGetType((RpLight *)light) != rpLIGHTSPOTSOFT ||
+        !LibrwDeviceLightGetParams((const RpLight *)light, &data)) return;
+    data.softSpotExponent = exponent;
+    LibrwDeviceLightSetParams((RpLight *)light, &data);
+}
+
+RwReal RpOpenGLLightGetSoftSpotExponent(const void *light)
+{
+    LibrwDeviceLightParams data;
+    if (!light || RpLightGetType((const RpLight *)light) != rpLIGHTSPOTSOFT ||
+        !LibrwDeviceLightGetParams((const RpLight *)light, &data)) return 0.0f;
+    return data.softSpotExponent;
+}
+#else
 void RpOpenGLLightSetAttenuationParams(void *const voidLight, const RpOpenGLLightAttentuation *params)
 {
     RpLight *light;
@@ -685,6 +756,8 @@ static void *openglLightDestructor(void *object, RwInt32 offsetInObject, RwInt32
 
     return object;
 }
+
+#endif
 
 static void openglApplyDirectionalLight(const RpLight *light, const RwUInt32 lightIdx)
 {

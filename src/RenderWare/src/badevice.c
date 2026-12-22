@@ -3,10 +3,22 @@
 #include <string.h>
 
 #include "bacamera.h"
+#ifdef GTASA_LIBRW_OBJECT_ABI
+#include "framelist_abi.h"
+#include "camera_abi.h"
+extern int PortLibrwFrame(RwStream *, void *, RwUInt32);
+#else
 #include "baframe.h"
+#endif
+#ifdef GTASA_LIBRW_OBJECT_ABI
+#include "images_abi.h"
+#include "raster_abi.h"
+#include "textures_abi.h"
+#else
 #include "baimage.h"
 #include "baraster.h"
 #include "batextur.h"
+#endif
 #ifdef PLATFORM_LINUX /* the Linux port's device (port/linux/stubs), for _rwDeviceGetHandle */
 RwDevice *_rwDeviceGetHandle(void);
 #else
@@ -34,6 +46,7 @@ static const RwChar _rwBuildDateTime[] = "\nCore built at Sep  4 2003 06:48:34\n
 #include "plcore/rwgrp.h"
 #include "plcore/baresour.h"
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 /* Set to 0, as RwEngineInstance is: the original's .bss has the two after staticGlobals, in this order (c97b20,
    c97b24), which VC6 gives only to definitions with an initialiser (symptom 2026-11-19-2241) */
 static RwUInt32 engineInstancesOpened = 0;
@@ -43,6 +56,7 @@ static RwPluginRegistry engineTKList = {sizeof(RwGlobals), sizeof(RwGlobals), 0,
 void *RwEngineInstance = NULL;
 
 static RwGlobals staticGlobals;
+#endif
 
 /* Each byte's highest set bit, plus one (RWBYTEFINDMSB): the SDK object's .data after engineTKList, as the game's */
 RwInt8 _rwMsbBit[256] = {
@@ -68,21 +82,44 @@ static RwBool CorePluginAttach(void)
     RwInt32 state = 0;
 
     /* the size of the chunk group module's globals (4) is the one not declared here yet */
+#ifdef GTASA_LIBRW_OBJECT_ABI
+    /* Reserve the ABI slots. Errors live in the reader bootstrap; the port
+     * has no color state or chunk-group users. */
+    state |= RwEngineRegisterPlugin(sizeof(rwErrorGlobals), rwID_ERRORMODULE, NULL, NULL);
+#else
     state |= RwEngineRegisterPlugin(sizeof(rwErrorGlobals), rwID_ERRORMODULE, _rwErrorOpen, _rwErrorClose);
+#endif
     state |= RwEngineRegisterPlugin(sizeof(rwVectorGlobals), rwID_VECTORMODULE, _rwVectorOpen, _rwVectorClose);
+#ifdef GTASA_LIBRW_OBJECT_ABI
+    state |= RwEngineRegisterPlugin(0, rwID_COLORMODULE, NULL, NULL);
+#else
     state |= RwEngineRegisterPlugin(0, rwID_COLORMODULE, _rwColorOpen, _rwColorClose);
+#endif
     state |= RwEngineRegisterPlugin(sizeof(rwMatrixGlobals), rwID_MATRIXMODULE, _rwMatrixOpen, _rwMatrixClose);
+#ifdef GTASA_LIBRW_OBJECT_ABI
+    if (!LibrwRegisterFrames(PortLibrwFrame)) return FALSE;
+#else
     state |= RwEngineRegisterPlugin(sizeof(rwFrameGlobals), rwID_FRAMEMODULE, _rwFrameOpen, _rwFrameClose);
+#endif
     state |=
         RwEngineRegisterPlugin(sizeof(rwStreamGlobals), rwID_STREAMMODULE, _rwStreamModuleOpen, _rwStreamModuleClose);
+#ifdef GTASA_LIBRW_OBJECT_ABI
+    if (!LibrwRegisterCameras() || !LibrwRegisterImages() ||
+        !LibrwRegisterRasters() || !LibrwRegisterTextures()) return FALSE;
+#else
     state |= RwEngineRegisterPlugin(sizeof(rwCameraGlobals), rwID_CAMERAMODULE, _rwCameraOpen, _rwCameraClose);
     state |= RwEngineRegisterPlugin(sizeof(rwImageGlobals), rwID_IMAGEMODULE, _rwImageOpen, _rwImageClose);
     state |= RwEngineRegisterPlugin(sizeof(rwRasterGlobals), rwID_RASTERMODULE, _rwRasterOpen, _rwRasterClose);
     state |= RwEngineRegisterPlugin(sizeof(rwTextureGlobals), rwID_TEXTUREMODULE, _rwTextureOpen, _rwTextureClose);
+#endif
     state |=
         RwEngineRegisterPlugin(sizeof(rwPipeGlobals), rwID_PIPEMODULE, _rwRenderPipelineOpen, _rwRenderPipelineClose);
+#ifdef GTASA_LIBRW_OBJECT_ABI
+    state |= RwEngineRegisterPlugin(sizeof(RwFreeList *), rwID_CHUNKGROUPMODULE, NULL, NULL);
+#else
     state |= RwEngineRegisterPlugin(sizeof(RwFreeList *), rwID_CHUNKGROUPMODULE, _rwChunkGroupOpen, _rwChunkGroupClose);
     state |= _rwPipeAttach();
+#endif
     state |= RwEngineRegisterPlugin(sizeof(rwImmediGlobals), rwID_IMMEDIATEMODULE, _rwIm3DOpen, _rwIm3DClose);
     state |=
         RwEngineRegisterPlugin(sizeof(rwResourcesGlobals), rwID_RESOURCESMODULE, _rwResourcesOpen, _rwResourcesClose);
@@ -91,6 +128,32 @@ static RwBool CorePluginAttach(void)
     return state >= 0;
 }
 
+#ifdef GTASA_LIBRW_OBJECT_ABI
+#include "engine_abi.h"
+#include "immediate_abi.h"
+#include "attach_abi.h"
+#include "host_objects.h"
+#include "hanim_reader.h"
+extern int PortLibrwHAnim(RwStream *, RwInt32, const LibrwHAnim **);
+#include <stdio.h>
+static void *OpenAsset(const char *name, const char *mode) { return fopen(name, mode); }
+void PortBindLibrwEngine(void)
+{
+    const LibrwEngineHost services = {
+        OpenAsset, PortLibrwObjectsEnabled(),
+        CorePluginAttach, RwImageSetGamma
+    };
+    LibrwBindEngine(&services);
+    LibrwBindImmediate(PortImmediateSink());
+    PortDescribeAnimation();
+    LibrwObserveHAnim(PortLibrwHAnim);
+    PortDescribeHAnim();
+    PortDescribeSkin();
+    PortDescribeUV();
+    PortDescribeFX();
+    PortDescribeWorld();
+}
+#else
 static void *MallocWrapper(RwFreeList *fl, RwUInt32 hint)
 {
     return RwMalloc(fl->entrySize, hint);
@@ -543,3 +606,4 @@ RwBool RwEngineInit(const RwMemoryFunctions *memFuncs, RwUInt32 initFlags, RwUIn
 
     return result;
 }
+#endif

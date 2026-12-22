@@ -3,6 +3,10 @@
 #include "emushader.h"
 #include "../rq/RQBuffer.h"
 #include "../rq/RQEnums.h"
+#ifdef GTASA_WITH_RWVK
+#include "../rq/RenderQueue.h"
+#include <stdio.h>
+#endif
 #include <stdlib.h>
 #include <string.h>
 
@@ -180,9 +184,11 @@ RQDrawMode GLDrawModeToRQ(GLenum mode)
     return RDM_Tris;
 }
 
+#ifndef GTASA_LIBRW_RASTER
 void emu_ArraysProcessQueue(GLboolean flush)
 {
 }
+#endif
 
 int SharedGPUResource::GetCurrentSize()
 {
@@ -358,6 +364,36 @@ void emu_ArraysDrawStoredSeparate(u_native indexRef, u_native vertexRef, GLenum 
     vertexArray->DrawWithIndex(indexArray, mode, indexOffset, indexCount);
 }
 
+#ifdef GTASA_WITH_RWVK
+// Queue snapshots, never game pointers. Select the same shader as the normal
+// screen-space path; the render thread supplies its own vertex bindings.
+void emu_QueueIm2D(unsigned primitive, const void *vertices, unsigned count, const void *indices, unsigned indexCount)
+{
+    if (emu_ArraysGetShareResource())
+        return;
+    // Each CPU snapshot must fit on its own after a possible queue flush.
+    const size_t available = renderQueue->queueEnd - renderQueue->queueStart - 64;
+    if (count > available / 28 || indexCount > available / 2)
+    {
+        fprintf(stderr, "rwvk: rejected oversized Im2D snapshot\n");
+        return;
+    }
+    staticState.Reset();
+    staticState.desc.SetAttribute(VAT_Position, 3, VAF_Float, false, 28, 0);
+    staticState.desc.SetAttribute(VAT_TexCoord, 2, VAF_Float, false, 28, 20);
+    staticState.desc.SetAttribute(VAT_Color, 4, VAF_UByte, true, 28, 16);
+    RQVertexBuffer::Set(vertices, count * 28, NULL);
+    if (indexCount)
+        RQIndexBuffer::Set(indices, indexCount * 2);
+    staticState.SetupDrawState();
+    RQDrawMode mode = (RQDrawMode)(RDM_Im2DLines + primitive - 1);
+    if (indexCount)
+        RQDrawIndexed(EmuShader::curSelectedShader, mode, indexCount, NULL);
+    else
+        RQDrawNonIndexed(EmuShader::curSelectedShader, mode, 0, count);
+}
+#endif
+
 void emu_ArraysDrawCurrent(GLenum mode)
 {
     staticState.Draw(mode);
@@ -504,6 +540,14 @@ ArrayState::~ArrayState()
                     curGPUResource->firstArray = nextGPUArray;
                 else
                     lastArray->nextGPUArray = nextGPUArray;
+#ifdef GTASA_LIBRW_RASTER
+                // Store counted this array, but Construct has not assigned GPUresource yet.
+                // Drop the pending reference exactly once, detaching the last owner first.
+                SharedGPUResource *pending = curGPUResource;
+                if (!pending->firstArray)
+                    curGPUResource = NULL;
+                pending->DecRefCount();
+#endif
             }
         }
     }

@@ -1942,8 +1942,20 @@ extern "C" void __stack_chk_fail(void)
 }
 #endif
 
+#ifdef GTASA_WITH_LIBRW
+extern "C" int PortLibrwCheck(const char *splash, const char *archive);
+#endif
+
+#ifdef GTASA_LIBRW_OBJECT_ABI
+extern "C" RwBool PortBindLibrwEngine(void);
+extern "C" RwBool PortBindLibrwDevice(void);
+#endif
+
 int main(int argc, char **argv)
 {
+#ifdef GTASA_LIBRW_OBJECT_ABI
+    if (!PortBindLibrwEngine() || !PortBindLibrwDevice()) return 1;
+#endif
     bool8 firstRun = true;
     RwV2d pos;
     uint32 lastState = ~0u;
@@ -1962,6 +1974,14 @@ int main(int argc, char **argv)
     // the game's folder, before anything reads it (CFileMgr::Initialise takes the working directory)
     if (!PortSelectDataDirectory(&argc, argv))
         return 1;
+
+#ifdef GTASA_WITH_LIBRW
+    // Run before RWMBR: librw owns its SDL window and OpenGL context.
+    for (int i = 1; i < argc; ++i)
+        if (strcmp(argv[i], "--librw-check") == 0)
+            return PortLibrwCheck(ResolvePath("models/txd/loadscs.txd").c_str(),
+                                  ResolvePath("models/gta3.img").c_str());
+#endif
 
     // gtasamf, the modding framework, built into the game: started before the game's own initialisation, stopped
     // at the end (and by atexit on the early returns). Its log goes in the user folder. It never stops the game.
@@ -2022,6 +2042,12 @@ int main(int argc, char **argv)
         return 1;
     }
     PortRendererStarted();
+#ifdef GTASA_LIBRW_SCENE
+    if (getenv("GTASA_PORT_TEST_LIFECYCLE") && getenv("GTASA_PORT_TEST_PAD")) {
+        extern void PortLibrwTestRuntime();
+        PortLibrwTestRuntime();
+    }
+#endif
 
     for (int i = 1; i < argc; i++)
         RsEventHandler(rsCOMMANDLINE, argv[i]);

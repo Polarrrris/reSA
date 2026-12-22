@@ -1,11 +1,11 @@
-// PC's RenderWare 3.6 asks its D3D9 driver for the world's, the atomics' and Im3D's pipeline nodes and lights, by the
+// Without the reader, PC's RenderWare 3.6 asks its D3D9 driver for the world's, the atomics' and Im3D's pipeline nodes and lights, by the
 // D3D9 driver's names (world/pipe/p2/mbr/wrldpipe.c, src/pipe/p2/d3d9/im3dpipe.c: generic units the port compiles as
 // they are). With the GL ES 2 renderer those names answer with RWMBR's OpenGL ones (Android's world/pipe/p2/mbr and
 // src/pipe/p2/mbr, copied into RWMBR/SDK), which are what Android's own wrldpipe.cpp and im3dpipe.cpp build the same
 // pipelines from:
 //  - the default world-sector and atomic pipelines: nodeOpenGLWorldSectorAllInOne, nodeOpenGLAtomicAllInOne (in
 //    place of nodeD3D9WorldSectorAllInOne.c, nodeD3D9AtomicAllInOne.c);
-//  - Im3D: nodeOpenGLSubmitNoLight.cpp's OpenGLImmInstance and OpenGLSubmitNoLight (in place of the D3D9 driver's
+//  - Im3D without the CPU reader: nodeOpenGLSubmitNoLight.cpp's OpenGLImmInstance and OpenGLSubmitNoLight (in place of the D3D9 driver's
 //    nodeD3D9SubmitNoLight.c and its Im3D vertex buffer, _rwD3D9Im3DRenderOpen: the emulator's immediate mode needs
 //    none);
 //  - lights: opengllights.cpp (in place of D3D9lights.c).
@@ -18,7 +18,9 @@
 #include <rwcore.h>
 #include <rpworld.h>
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 #include "../RWMBR/SDK/src/pipe/p2/mbr/nodeOpenGLSubmitNoLight.h"
+#endif
 #include "../RWMBR/SDK/world/pipe/p2/mbr/nodeOpenGLAtomicAllInOne.h"
 #include "../RWMBR/SDK/world/pipe/p2/mbr/nodeOpenGLWorldSectorAllInOne.h"
 #include "../RWMBR/SDK/world/pipe/p2/mbr/opengllights.h"
@@ -26,6 +28,7 @@
 
 extern "C" {
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RxNodeDefinition *RxNodeDefinitionGetD3D9WorldSectorAllInOne(void)
 {
     return RxNodeDefinitionGetOpenGLWorldSectorAllInOne();
@@ -43,7 +46,10 @@ void _rwD3D9Im3DRenderClose(void) {}
 RwBool _rpD3D9LightPluginAttach(void) { return _rpOpenGLLightPluginAttach(); }
 RwBool _rwD3D9LightsOpen(void) { return _rwOpenGLLightsOpen(); }
 void _rwD3D9LightsClose(void) { _rwOpenGLLightsClose(); }
+#endif
 
+#ifndef GTASA_LIBRW_OBJECT_ABI
 RxPipeline *_rpSkinD3D9CreatePlainPipe(void) { return _rpSkinOpenGLPipelineCreate(rpSKINTYPEGENERIC, NULL); }
+#endif
 
 }  // extern "C"
