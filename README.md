@@ -27,7 +27,7 @@ OpenAL Soft, libvorbis and FFmpeg.
 
 ```sh
 git clone https://github.com/Polarrrris/reSA.git
-git clone -b resa-vk https://github.com/Polarrrris/librw-vulkan.git
+git clone https://github.com/Polarrrris/librw-vulkan.git
 cd reSA
 git submodule update --init thirdparty/gtasamf
 
@@ -38,8 +38,7 @@ cmake --build build/linux
 ctest --test-dir build/linux
 ```
 
-Use the `resa-vk` branch of librw-vulkan: the default branch lacks what the game needs. Without `GTASA_RWVK_DIR` you get
-sa_modern's own Linux port, with its RenderWare and OpenGL ES renderer.
+Without `GTASA_RWVK_DIR` you get sa_modern's own Linux port, with its RenderWare and OpenGL ES renderer.
 
 ## Run
 
@@ -73,7 +72,7 @@ reSA 是《俠盜獵車手：聖安地列斯》PC 1.0 版的 Linux 原生移植�
 re3、reVC 相同。
 
 - 這裡不包含遊戲檔案，請自備 PC 1.0 版。
-- 依照 **Build** 的指令建置，librw-vulkan 要用 `resa-vk` 分支。
+- 依照 **Build** 的指令建置。
 - 用 `build/linux/gta_sa --data "遊戲資料夾"` 啟動，存檔和設定放在 `~/.local/share/gtasa-pc`。
 - x86-64 已在 Steam Deck 上實際玩過；aarch64 可以編譯，但還沒在實機上測試。還沒有從頭到尾通關驗證，請先備份存檔。
 
