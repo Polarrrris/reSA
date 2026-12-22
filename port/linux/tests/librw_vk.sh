@@ -172,7 +172,7 @@ if len(dispatch) != 1:
     raise SystemExit('Expected exactly one dispatch release')
 print(dispatch[0])
 d = {k: int(v) for k, v in (field.split('=') for field in dispatch[0].split()[3:])}
-ops = [d[k] for k in ('layouts','draws','indexed','textures','shaders','states','bindings','releases',
+ops = [d[k] for k in ('screens','layouts','draws','indexed','textures','shaders','states','bindings','releases',
                       'vertexUploads','indexUploads')]
 resources = [s for s in log if s.startswith('rwvk: resources released ')]
 if len(resources) != 1:

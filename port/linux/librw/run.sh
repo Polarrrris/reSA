@@ -3,7 +3,8 @@ set -euo pipefail
 umask 077
 cd -- "$(dirname -- "$0")"
 here=$PWD
-mode=${1:-deck}
+# A registry-on build draws with Vulkan only: use vk-full. The other modes are for registry-off builds.
+mode=${1:-vk-full}
 export GTASA_LIBRW_UI=0 GTASA_LIBRW_VK=0 GTASA_LIBRW_WORLD=0 GTASA_RENDERER=gles2
 export GTASA_LIBRW_GRAPHICS=0 GTASA_LIBRW_SCENE=0 GTASA_LIBRW_RIG=0
 case "$mode" in

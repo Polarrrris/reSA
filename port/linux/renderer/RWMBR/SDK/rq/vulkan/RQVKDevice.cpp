@@ -508,13 +508,15 @@ static void ReleaseBorrowedGpu()
                 (unsigned long long)stream.packed);
     if (getenv("GTASA_PORT_TRACE"))
         fprintf(stderr, "rwvk: dispatch released queued=%llu layouts=%llu draws=%llu indexed=%llu textures=%llu shaders=%llu boneSets=%llu "
-                        "states=%llu bindings=%llu releases=%llu vertexUploads=%llu indexUploads=%llu uploadBytes=%llu\n",
+                        "states=%llu bindings=%llu releases=%llu vertexUploads=%llu indexUploads=%llu uploadBytes=%llu "
+                        "screens=%llu screenBytes=%llu\n",
                 (unsigned long long)stream.queued, (unsigned long long)stream.layouts,
                 (unsigned long long)stream.draws, (unsigned long long)stream.indexed, (unsigned long long)stream.textures,
                 (unsigned long long)stream.shaders, (unsigned long long)stream.boneSets,
                 (unsigned long long)stream.states, (unsigned long long)stream.bindings, (unsigned long long)stream.releases,
                 (unsigned long long)stream.vertexUploads, (unsigned long long)stream.indexUploads,
-                (unsigned long long)stream.uploadBytes);
+                (unsigned long long)stream.uploadBytes, (unsigned long long)stream.screens,
+                (unsigned long long)stream.screenBytes);
     if (getenv("GTASA_PORT_TRACE"))
         fprintf(stderr, "rwvk: resources released builds=%llu shaderReleases=%llu textureCreates=%llu textureReleases=%llu "
                         "samplers=%llu mips=%llu borrowedMips=%llu mipBytes=%llu targetCreates=%llu targetReleases=%llu "

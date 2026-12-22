@@ -1,6 +1,7 @@
 // Run explicitly on a sandboxed Vulkan 1.3 device; not a host-only CTest.
 #include "vkpass.h"
 #include "vkmaterial.h"
+#include "vkscreen.h"
 #include <cassert>
 #include <cstdio>
 #include <cstring>
@@ -175,6 +176,165 @@ static void checkPacing()
     p.wait = false;
     assert(!rwvkPlanPresent(&p).waitId);
     assert(rwvkGpuPresentPaced(nullptr, 0, &p, &plan) == VK_ERROR_INITIALIZATION_FAILED);
+}
+
+// Every screen program, through the same submitter as the game, on a 4x4 target.
+static struct {
+    VkCommandBuffer cmd;
+    VkPipeline pipeline;
+    VkPipelineLayout layout;
+    VkDescriptorBufferInfo uniform;
+    VkDescriptorImageInfo texture;
+    PFN_vkCmdPushDescriptorSetKHR push;
+    bool textured;
+} screen;
+
+static VkCommandBuffer prepareScreen(VkPrimitiveTopology topology, const RwvkIm2DLayout *layout)
+{
+    assert(topology == VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN && layout->stride == RWVK_SCREEN_VERTEX);
+    vkCmdBindPipeline(screen.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, screen.pipeline);
+    VkWriteDescriptorSet w[2] = {};
+    w[0].sType = w[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    w[0].descriptorCount = w[1].descriptorCount = 1;
+    w[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    w[0].pBufferInfo = &screen.uniform;
+    w[1].dstBinding = 1;
+    w[1].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    w[1].pImageInfo = &screen.texture;
+    screen.push(screen.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, screen.layout, 0, screen.textured ? 2 : 1, w);
+    return screen.cmd;
+}
+
+static void checkScreen(RwvkGpu *g, RwvkWorld *world, VkDevice device, VkCommandBuffer cmd, VkPipelineLayout layout,
+                        const VkImageCreateInfo &info)
+{
+    RwvkProgram program = {}, again = {};
+    assert(!rwvkWorldScreen(world, RWVK_SCREEN_VARIANTS, &program) && !rwvkWorldScreen(nullptr, 0, &program));
+    RwvkImage target = {}, texture = {};
+    ok(rwvkGpuImage(g, &info, VK_IMAGE_ASPECT_COLOR_BIT, nullptr, &target));
+    ok(rwvkGpuImage(g, &info, VK_IMAGE_ASPECT_COLOR_BIT, nullptr, &texture));
+    rwvkInitTarget(cmd, target.image, false);
+    rwvkInitTarget(cmd, texture.image, false);
+    auto clear = [&](const RwvkImage &image, const float *color) {
+        rwvkTransition(cmd, image.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL);
+        rwvkBeginTarget(cmd, {4, 4}, image.sampled, VK_NULL_HANDLE, false);
+        rwvkClearTarget(cmd, {4, 4}, nullptr, color, 0, 0, 0);
+        vkCmdEndRendering(cmd);
+        rwvkTransition(cmd, image.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL);
+    };
+    const float texel[] = {1, 0, 1, 0.6f};
+    clear(texture, texel);
+    VkSamplerCreateInfo si = {};
+    si.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+    VkSampler sampler;
+    ok(vkCreateSampler(device, &si, nullptr, &sampler));
+    screen.cmd = cmd;
+    screen.layout = layout;
+    screen.texture = {sampler, texture.sampled, VK_IMAGE_LAYOUT_GENERAL};
+    screen.push = PFN_vkCmdPushDescriptorSetKHR(vkGetDeviceProcAddr(device, "vkCmdPushDescriptorSetKHR"));
+    assert(screen.push);
+
+    VkVertexInputBindingDescription bindings[3] = {{0, 28, VK_VERTEX_INPUT_RATE_VERTEX},
+                                                   {3, 28, VK_VERTEX_INPUT_RATE_VERTEX},
+                                                   {1, 28, VK_VERTEX_INPUT_RATE_VERTEX}};
+    VkVertexInputAttributeDescription attributes[3] = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0},
+                                                       {3, 3, VK_FORMAT_R8G8B8A8_UNORM, 0},
+                                                       {1, 1, VK_FORMAT_R32G32_SFLOAT, 0}};
+    VkPipelineRasterizationStateCreateInfo raster = {};
+    raster.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
+    raster.lineWidth = 1;
+    VkPipelineDepthStencilStateCreateInfo depth = {};
+    depth.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
+    VkPipelineColorBlendAttachmentState color = {};
+    color.colorWriteMask = 15;
+    const VkDynamicState states[] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+    VkPipelineDynamicStateCreateInfo dynamic = {};
+    dynamic.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
+    dynamic.dynamicStateCount = 2;
+    dynamic.pDynamicStates = states;
+    VkPipelineRenderingCreateInfo rendering = {};
+    rendering.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
+    rendering.colorAttachmentCount = 1;
+    rendering.pColorAttachmentFormats = &info.format;
+
+    // PC vertices: the top left 3x2 pixels, one half pixel up and left as D3D9 puts them. ARGB 0x80402010.
+    struct Vertex { float x, y, z, rhw; uint32_t argb; float u, v; } v[4] = {};
+    for (unsigned i = 0; i < 4; ++i) {
+        v[i].x = i > 1 ? 2.5f : -.5f;
+        v[i].y = i == 1 || i == 2 ? 1.5f : -.5f;
+        v[i].z = i & 1 ? -3.f : 7.f; // Outside the clip range, and still drawn.
+        v[i].argb = 0x80402010;
+    }
+    const uint16_t order[] = {0, 1, 2, 3};
+    VkPipeline pipelines[RWVK_SCREEN_VARIANTS] = {};
+    struct { unsigned flags; float ref, fog; uint8_t rgba[4]; bool drawn; } const cases[] = {
+        {0, 1.f, 0, {0x40, 0x20, 0x10, 0x80}, true}, // No test, so the threshold is ignored.
+        {1, 1.f, 0, {0x40, 0, 0x10, 77}, true},
+        {2, .4f, 0, {0x40, 0x20, 0x10, 0x80}, true},
+        {2, .6f, 0, {}, false},
+        {3, .2f, 0, {0x40, 0, 0x10, 77}, true},
+        {3, .4f, 0, {}, false}, // Only the product with the texture fails.
+        {0, 1.f, 1, {0, 0xff, 0, 0x80}, true}, // Fog leaves alpha alone.
+        {1, 1.f, .25f, {0x30, 0x40, 0x0c, 77}, true}};
+    unsigned n = 0;
+    for (const auto &c : cases) {
+        ok(rwvkWorldScreen(world, c.flags, &program) ? VK_SUCCESS : VK_ERROR_UNKNOWN);
+        assert(rwvkWorldScreen(world, c.flags, &again) && again.id == program.id && again.vertex == program.vertex);
+        if (!pipelines[c.flags]) {
+            VkPipelineVertexInputStateCreateInfo input = {};
+            input.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+            input.vertexBindingDescriptionCount = input.vertexAttributeDescriptionCount = c.flags & 1 ? 3 : 2;
+            input.pVertexBindingDescriptions = bindings;
+            input.pVertexAttributeDescriptions = attributes;
+            const RwvkPipeline state = {layout, VK_NULL_HANDLE, &rendering, program.vertex, program.fragment,
+                                        VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN, VK_SAMPLE_COUNT_1_BIT, &input, &raster,
+                                        &depth, &color, &dynamic};
+            ok(rwvkCreatePipeline(device, VK_NULL_HANDLE, &state, &pipelines[c.flags]));
+        }
+        const float white[] = {1, 1, 1, 1};
+        clear(target, white);
+        const float bias = .5f - 1.f / 128;
+        const RwvkScreenBlock block = {{.5f, -.5f, 1.f - 1.f / 1048576, 0},
+                                       {.5f * (bias - 2), -.5f * (bias - 2), 1.f / 2097152, 0},
+                                       {0, 1, 0, c.fog}, c.ref, {}};
+        RwvkUniformSlice cache = {};
+        ok(rwvkGpuUniform(g, &block, sizeof(block), true, &cache));
+        screen.uniform = cache.descriptor;
+        screen.pipeline = pipelines[c.flags];
+        screen.textured = c.flags & 1;
+        RwvkSlice slice = {};
+        const bool indexed = n++ & 1;
+        const VkDeviceSize bytes = sizeof(v) + (indexed ? sizeof(order) : 0);
+        ok(rwvkGpuSlice(g, bytes, 16, &slice));
+        rwvkBeginTarget(cmd, {4, 4}, target.sampled, VK_NULL_HANDLE, false);
+        const VkViewport view = {0, 0, 4, 4, 0, 1};
+        const VkRect2D area = {{0, 0}, {4, 4}};
+        vkCmdSetViewport(cmd, 0, 1, &view);
+        vkCmdSetScissor(cmd, 0, 1, &area);
+        const RwvkIm2DBatch batch = {5, v, sizeof(v), indexed ? order : nullptr, indexed ? 4u : 0u,
+                                     indexed ? uint32_t(sizeof(order)) : 0u, slice.buffer, slice.offset, bytes,
+                                     slice.mapped, prepareScreen};
+        assert(rwvkSubmitIm2D(&batch));
+        vkCmdEndRendering(cmd);
+        uint8_t read[16][4] = {};
+        ok(rwvkReadPixels(g, target.image, VK_IMAGE_LAYOUT_GENERAL, info.format, {4, 4}, {{0, 0}, {4, 4}}, read));
+        for (unsigned i = 0; i < 16; ++i) {
+            const bool covered = c.drawn && i % 4 < 3 && i / 4 >= 2; // Row zero is the bottom one.
+            for (unsigned k = 0; k < 4; ++k) {
+                const int expected = covered ? c.rgba[k] : 255, error = int(read[i][k]) - expected;
+                if (error < -1 || error > 1) {
+                    fprintf(stderr, "screen case %u pixel %u channel %u: %d, expected %d\n", n - 1, i, k, read[i][k],
+                            expected);
+                    assert(false);
+                }
+            }
+        }
+    }
+    for (auto pipeline : pipelines) vkDestroyPipeline(device, pipeline, nullptr);
+    vkDestroySampler(device, sampler, nullptr);
+    rwvkGpuReleaseImage(g, target.image);
+    rwvkGpuReleaseImage(g, texture.image);
+    puts("Eight screen draws: four programs, coverage, alpha test and fog passed");
 }
 
 int main()
@@ -355,6 +515,7 @@ int main()
     assert(a.buffer == b.buffer && b.offset == 0);
     checkTransfers(g, cmd, info);
     checkTargets(g, physical, cmd, info);
+    checkScreen(g, world, device, cmd, layout, info);
     info.format = VK_FORMAT_R16G16B16A16_UNORM;
     VkFormatProperties props;
     vkGetPhysicalDeviceFormatProperties(physical, info.format, &props);

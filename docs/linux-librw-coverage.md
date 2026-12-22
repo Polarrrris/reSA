@@ -50,7 +50,7 @@ platform code, seven are D3D9 compatibility names and four are anisotropy calls.
 ### M2 registry-on link and ownership boundary (December 2026)
 
 The Linux registry-on live, reopen-probe and AArch64 builds link **0 PC RenderWare
-source objects** and 51 RWMBR inputs (50 unique paths) into the game. The CPU reader
+source objects** and 43 RWMBR inputs into the game, with Vulkan as the only backend. The CPU reader
 DSO links 137 objects, none compiled from `src/RenderWare/` or RWMBR. Match the final
 Ninja link commands against `compile_commands.json` for both targets: the 25 PC survey
 entries are not link inputs. Registry-off and reader-off retain 71 PC and 65 RWMBR inputs.
@@ -171,14 +171,14 @@ The table groups the 59 M1 inputs by SDK directory. The GLES2 and Vulkan targets
 compile `rq/RQBackendTable.cpp`. An object with no strong global definitions, such as
 `drvequat.cpp`, is not a migrated feature.
 
-| SDK group | M1 | After device | Boundary to preserve |
+| SDK group | M1 | After 2D | Boundary to preserve |
 |---|---:|---:|---|
 | `driver/mbr` | 9 | 2 | Render state (`drvequat.cpp` is empty) |
 | `gl2toes2` | 19 | 19 | Matrix and lighting state, attribute layout, stored array lifetime |
 | `plugin` | 3 | 2 | Skin and MatFX node callbacks; CPU poses moved, uploads did not |
 | `world/pipe` | 4 | 4 | Reader mesh entries; renderer GPU callbacks, mesh draws and lights |
-| `rq` common | 8 | 8 | Dispatch, both backend tables, command and buffer ownership |
-| `rq/es2` | 8 | 8 | GLES2 execution, texture and shader state |
+| `rq` common | 8 | 7 | Dispatch, the backend table, command and buffer ownership |
+| `rq/es2` | 8 | 1 | Shader source builder; the GLES2 backend is linked in the off builds only |
 | `rq/vulkan` | 8 | 8 | Vulkan execution, staging, resource and shader lifetime |
 
 1. **Skin (first batch).** Exercise `librw_engine_abi` for both spaces, different atomics
@@ -275,8 +275,16 @@ compile `rq/RQBackendTable.cpp`. An object with no strong global definitions, su
    `RwOpenGLGetStencilClear`. Three emulator calls remain: the scaled viewport, the readback
    and the shaders' camera position. `librw_device` covers this without a GPU.
 
+8. **2D drawing (eighth batch).** `renderer/screen.cpp` sends each Im2D draw and raster rectangle as
+   one `RWVK_SCREEN` record: transform, constant fog, alpha threshold, vertices and indices.
+   `librw/screen_draw.cpp` records it with four embedded programs from the fork (`vkscreen.cpp`).
+   No emulator matrix, client buffer, vertex layout or translated shader takes part. Texture zero and
+   the blend, depth and stencil commands that precede it in the stream still apply. Lighting, texture
+   matrices and environment maps never do. The stream interface is V4: rebuild both sides together.
+   Registry-on builds need `GTASA_RWVK_DIR` and link no GLES backend; GLES stays in the off builds.
+
 The link count does not measure independence. Also count the `gl2toes2` symbols that objects
-outside `gl2toes2` and `rq` still import: 66 from 14 objects after this batch.
+outside `gl2toes2` and `rq` still import: 58 from 12 objects after this batch (66 from 14 before it).
 
 Source searches for offsets or callbacks include disabled branches. Confirm active
 providers with the target flags and object imports. A missing direct reader import

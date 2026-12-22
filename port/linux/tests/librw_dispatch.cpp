@@ -72,10 +72,70 @@ void texture(const RwvkTextureBinding *t)
     assert(!draws && layouts == 1 && t->texture == &resource && t->slot == 2);
     ++textures;
 }
+
+unsigned screens;
+void screen(const RwvkScreen *d)
+{
+    // Padding after an odd index count is not part of the draw.
+    assert(d->primitive == 5 && d->flags == 3 && d->vertexCount == 3 && d->block.alphaRef == .5f);
+    assert(d->block.scale[0] == 1 && d->block.offset[3] == 8 && d->block.fog[3] == 12);
+    const auto *v = static_cast<const unsigned char *>(d->vertices);
+    for (unsigned i = 0; i < 3 * RWVK_SCREEN_VERTEX; ++i) assert(v[i] == i);
+    assert(d->indexCount == (screens ? 0u : 3u) && !d->indices == !d->indexCount);
+    const uint16_t expected[] = {2, 0, 1};
+    if (d->indices) assert(!std::memcmp(d->indices, expected, sizeof(expected)));
+    ++screens;
+}
+
+void testScreen()
+{
+    RwvkDispatch target = {};
+    unsigned char vertices[3 * RWVK_SCREEN_VERTEX];
+    for (unsigned i = 0; i < sizeof(vertices); ++i) vertices[i] = (unsigned char)i;
+    uint16_t indices[] = {2, 0, 1};
+    RwvkScreen draw = {5, 3, 3, 3, vertices, indices, {}};
+    float *f = draw.block.scale;
+    for (unsigned i = 0; i < 12; ++i) f[i] = float(i + 1);
+    draw.block.alphaRef = .5f;
+    RwvkStream *s = rwvkStreamOpen(192);
+    RwvkStreamRef a, b;
+    auto put = [&](RwvkScreen v, RwvkStreamRef *ref) { return rwvkStreamEnqueue(s, RWVK_SCREEN, &v, sizeof(v), ref); };
+    auto bad = [&](void (*change)(RwvkScreen &)) {
+        RwvkScreen v = draw;
+        change(v);
+        assert(put(v, &b) == RWVK_STREAM_INVALID);
+    };
+    bad([](RwvkScreen &v) { v.primitive = 0; });
+    bad([](RwvkScreen &v) { v.primitive = 6; });
+    bad([](RwvkScreen &v) { v.flags = 4; });
+    bad([](RwvkScreen &v) { v.vertices = nullptr; });
+    bad([](RwvkScreen &v) { v.vertexCount = 0; });
+    bad([](RwvkScreen &v) { v.indices = nullptr; });
+    bad([](RwvkScreen &v) { v.indexCount = 0; });
+    bad([](RwvkScreen &v) { v.vertexCount = 100; });
+    bad([](RwvkScreen &v) { v.vertexCount = UINT32_MAX; });
+    bad([](RwvkScreen &v) { v.indexCount = UINT32_MAX; });
+    assert(!rwvkStreamPending(s));
+    assert(put(draw, &a) == RWVK_STREAM_OK && put(draw, &b) == RWVK_STREAM_FULL);
+    std::memset(vertices, 0, sizeof(vertices));
+    std::memset(indices, 0, sizeof(indices));
+    assert(!rwvkStreamDispatch(s, a, &target));
+    target.screen = screen;
+    assert(rwvkStreamDispatch(s, a, &target) && !rwvkStreamDispatch(s, a, &target) && rwvkStreamReset(s));
+    for (unsigned i = 0; i < sizeof(vertices); ++i) vertices[i] = (unsigned char)i;
+    draw.indices = nullptr;
+    draw.indexCount = 0;
+    assert(put(draw, &a) == RWVK_STREAM_OK && rwvkStreamDrain(s, &target));
+    RwvkStreamStats stats = {};
+    rwvkStreamClose(s, &stats);
+    assert(screens == 2 && stats.screens == 2 && stats.queued == 2 && stats.consumed == 0);
+    assert(stats.screenBytes == 2 * (80 + 84) + 6 && !stats.draws && !stats.indexed && !stats.vertices);
+}
 }
 
 int main()
 {
+    testScreen();
     const RwvkDispatch target = {layout, draw, texture, selectShader, stateTarget, client, bind, release, upload, nullptr};
     const RwvkDispatch missing = {};
     RwvkStream *s = rwvkStreamOpen(512);

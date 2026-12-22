@@ -31,7 +31,9 @@ void emu_SetCameraBasedNormals(unsigned char on);
 void emu_TextureSetDetailTexture(void *texture, unsigned int tiling);
 void emu_DistanceFogSetEnabled(unsigned char on);
 void emu_DistanceFogSetup(float a, float b, float c, float d, float e);
-#ifndef GTASA_LIBRW_RASTER
+#ifdef GTASA_LIBRW_RASTER
+#include "../../../../screen.h"
+#else
 // The legacy driver has an empty vertex selector. The reader uses one fixed layout.
 void _rwOpenGLIm2DSetVertexFuncs(RwBool zTestOn, RwBool zWriteOn, RwBool alphaVertexOn);
 #endif
@@ -297,10 +299,15 @@ RwUInt8 _rwOpenGLGetActiveTextureUnit()
 // PC: D3D9's alpha test is on while blending is (vertex alpha or a texture with alpha) and its function isn't
 // rwALPHATESTFUNCTIONALWAYS (d3d9rendst.c's _RwD3D9StateCache.alphaTestEnable), at its reference: Android's was on for
 // any texture with alpha, at a threshold fixed in its shader
+static bool WantsAlphaTest()
+{
+    return (RenderState.alphaBlendingOn || RenderState.lastTextureHadAlpha) &&
+           RenderState.alphaTestFunction != rwALPHATESTFUNCTIONALWAYS;
+}
+
 static void HandleAlphaTest()
 {
-    if ((RenderState.alphaBlendingOn || RenderState.lastTextureHadAlpha) &&
-        RenderState.alphaTestFunction != rwALPHATESTFUNCTIONALWAYS)
+    if (WantsAlphaTest())
     {
         emu_glEnable(GL_ALPHA_TEST);
     }
@@ -310,7 +317,7 @@ static void HandleAlphaTest()
     }
 }
 
-static void HandleAlphaTestRef()
+static RwReal AlphaThreshold()
 {
     // a pixel's alpha is a multiple of 1/255: GREATER passes from ref + 1, GREATEREQUAL from ref (the shader's test is
     // alpha >= AlphaTestRef); the others aren't used by PC's game
@@ -319,7 +326,12 @@ static void HandleAlphaTestRef()
         ref -= 0.5f;
     else
         ref += 0.5f;
-    emu_SetAlphaTestRef(ref / 255.0f);
+    return ref / 255.0f;
+}
+
+static void HandleAlphaTestRef()
+{
+    emu_SetAlphaTestRef(AlphaThreshold());
 }
 
 // PC: D3D9's linear fog from the camera's fog plane to its far plane, taken when the fog type is set
@@ -1035,6 +1047,23 @@ void RwOpenGLSetColorWriteMask(RwUInt32 mask)
 #ifdef GTASA_LIBRW_RASTER
 // Raster commands bypass the state cache. Reapply the effective state rather
 // than calling setters that would suppress these apparently redundant writes.
+// A pretransformed draw takes no lighting, texture matrix or environment map. Its eye depth is one, so linear fog is
+// the same for every pixel. The colour keeps the 0xAARRGGBB long, whose low byte (the RwRGBA's blue) is red.
+unsigned PortScreenMaterial(float fog[4], float *alphaRef)
+{
+    fog[0] = RenderState.fogColor.blue / 255.0f;
+    fog[1] = RenderState.fogColor.green / 255.0f;
+    fog[2] = RenderState.fogColor.red / 255.0f;
+    fog[3] = 0;
+    if (RenderState.fogOn && AllowDistanceFog())
+    {
+        const float amount = (1.0f - RenderState.fogStart) * (1.0f / (RenderState.fogEnd - RenderState.fogStart));
+        fog[3] = amount > 1 ? 1 : amount > 0 ? amount : 0;
+    }
+    *alphaRef = AlphaThreshold();
+    return (RenderState.texRaster[0] ? PORT_SCREEN_TEXTURED : 0) | (WantsAlphaTest() ? PORT_SCREEN_ALPHA_TEST : 0);
+}
+
 void PortRestoreRasterState(bool blend)
 {
     RQ_QueueState(rqEnableDepthWrite, unsigned(RenderState.depthWriteOn && !textureForceZOff));

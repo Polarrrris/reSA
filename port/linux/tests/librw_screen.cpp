@@ -1,151 +1,123 @@
-// Exercise both device callbacks with real matrix stacks and a recording array sink.
-#include "display_abi.h"
+// Exercise both device callbacks and the raster rectangle with a recording stream.
+// The emulator's matrix stack is only the oracle for the transform.
+#include "screen.h"
+#include "screen_draw.h"
 #include "RWMBR/SDK/gl2toes2/emuinternal.h"
 #include "RWMBR/SDK/rq/RQMatrix.h"
 #include <cassert>
 #include <climits>
+#include <cmath>
 #include <cstdio>
-#include <cstdlib>
 #include <cstring>
 
-void PortInitIm2D(RwDevice *);
 static RwGlobals globals = {};
 void *RwEngineInstance = &globals;
-static char storage[4096];
-RenderQueue *renderQueue;
-RenderQueue::RenderQueue() { queueStart = storage; queueEnd = storage + sizeof(storage); }
-RenderQueue::~RenderQueue() {}
-static RwIm2DVertex input[4], packed[4];
+static RwIm2DVertex input[4];
 static RwImVertexIndex order[] = {3, 2, 0, 1};
-static RwPrimitiveType topology;
-static bool borrowed, indexed, rejectPack;
-static unsigned draws, attributes, packs;
-static GLenum mode;
-static RQMatrix projection;
-static const char *backend = "gles2";
-const char *PortRenderSelected() { return backend; }
+static unsigned draws, material;
+static bool full;
+static RwvkScreen last;
+static RwIm2DVertex copied[4];
 
-RwIm2DVertex *LibrwPackIm2D(RwPrimitiveType type, const RwIm2DVertex *v, RwInt32 n)
+unsigned PortScreenMaterial(float fog[4], float *alphaRef)
 {
-    ++packs;
-    if (rejectPack) return NULL;
-    assert(!borrowed && v == input && n == 4 && topology == type);
-    return packed;
+    for (int i = 0; i < 4; ++i) fog[i] = .125f * (i + 1);
+    *alphaRef = .25f;
+    return material;
 }
-void emu_ArraysReset() { attributes = 0; }
-void emu_ArraysVertex(void *v, unsigned bytes, unsigned n, unsigned stride)
+bool LibrwQueueScreen(const RwvkScreen *draw)
 {
-    assert(!borrowed && v == packed && bytes == sizeof(packed) && n == 4 && stride == 28);
-    attributes |= 1;
-}
-void emu_ArraysIndices(void *p, GLenum type, unsigned n)
-{
-    assert(indexed && p == order && type == GL_UNSIGNED_SHORT && n == 4);
-    attributes |= 2;
-}
-void emu_ArraysVertexAttrib(unsigned slot, int components, GLenum type, GLboolean norm, GLsizei offset)
-{
-    if (slot == 0) assert(components == 3 && type == GL_FLOAT && !norm && !offset);
-    else if (slot == 1) assert(components == 2 && type == GL_FLOAT && !norm && offset == 20);
-    else assert(slot == 3 && components == 4 && type == GL_UNSIGNED_BYTE && norm && offset == 16);
-    attributes |= 4u << slot;
-}
-static void record()
-{
-    // A flipped axis can produce negative zero in the off-diagonal entries.
-    for (int i = 0; i < 16; ++i) assert(GetCurrentProjectionMatrix()->arr[i] == projection.arr[i]);
-    assert(*GetCurrentViewMatrix() == RQMatrix::Identity);
-    assert(*GetCurrentObjectMatrix() == RQMatrix::Identity);
+    last = *draw;
+    assert(draw->vertexCount == 4);
+    memcpy(copied, draw->vertices, sizeof(copied));
+    if (full) return false;
     ++draws;
-}
-void emu_ArraysDrawCurrent(GLenum primitive)
-{
-    assert(primitive == mode && attributes == (1u | (indexed ? 2u : 0u) | 4u | 8u | 32u));
-    record();
-}
-void emu_QueueIm2D(unsigned primitive, const void *v, unsigned n, const void *i, unsigned count)
-{
-    assert(borrowed && primitive == unsigned(topology) && v == input && n == 4);
-    assert(i == (indexed ? order : NULL) && count == (indexed ? 4u : 0u));
-    record();
+    return true;
 }
 
-static void exercise(RwDevice &device)
+static RQMatrix Oracle(const RwRaster *target)
 {
+    emu_glMatrixMode(GL_PROJECTION);
+    emu_glLoadIdentity();
+    const double inside = 1.0 - 1.0 / 1048576.0;
+    emu_glScaled(1, 1, 2 * inside);
+    emu_glTranslated(0, 0, -0.5);
+    if (target) {
+        const double bias = 0.5 - 1.0 / 128.0;
+        const double y = target->cType == rwRASTERTYPECAMERATEXTURE ? 2.0 : -2.0;
+        emu_glScaled(2.0 / target->width, y / target->height, 1);
+        emu_glTranslated(bias - 0.5 * target->width, bias - 0.5 * target->height, 0);
+    }
+    return *GetCurrentProjectionMatrix();
+}
+
+static void Check(const RwRaster *target, unsigned type, bool indexed)
+{
+    const RQMatrix m = Oracle(target);
+    const RwvkScreenBlock &b = last.block;
+    assert(b.scale[0] == m.f11 && b.scale[1] == m.f22 && b.offset[0] == m.f14 && b.offset[1] == m.f24);
+    // GL's -1..1 depth, mapped to Vulkan's 0..1.
+    assert(fabsf(b.scale[2] - m.f33 * .5f) < 1e-7f && fabsf(b.offset[2] - (m.f34 + 1) * .5f) < 1e-7f);
+    assert(b.offset[2] > 0 && b.scale[2] + b.offset[2] < 1);
+    assert(b.fog[0] == .125f && b.fog[3] == .5f && b.alphaRef == .25f);
+    assert(last.primitive == type && last.flags == material && last.vertices == input);
+    assert(last.indices == (indexed ? order : NULL) && last.indexCount == (indexed ? 4u : 0u));
+}
+
+int main()
+{
+    RwDevice device = {};
+    PortInitIm2D(&device);
     RwCamera camera = {};
     RwRaster raster = {}, parent = {};
     parent.parent = &parent;
     parent.width = 1280;
     parent.height = 800;
     raster.parent = &parent;
-    raster.width = 321;
-    raster.height = 181;
     camera.frameBuffer = &raster;
-    RQMatrix *current[] = {GetCurrentProjectionMatrix(), GetCurrentViewMatrix(), GetCurrentObjectMatrix()};
-    for (int i = 0; i < 3; ++i) current[i]->f14 = float(i + 5);
-    const GLenum modes[] = {GL_LINES, GL_LINE_STRIP, GL_TRIANGLES, GL_TRIANGLE_STRIP, GL_TRIANGLE_FAN};
-    unsigned before = draws, oldPacks = packs;
-    for (int target = 0; target < 3; ++target) {
-        RWSRCGLOBAL(curCamera) = target ? &camera : NULL;
-        raster.cType = target == 2 ? rwRASTERTYPECAMERATEXTURE : rwRASTERTYPECAMERA;
-        projection = RQMatrix::Identity;
-        projection.f33 = 2.0f - 1.0f / 524288;
-        projection.f34 = -0.5f * projection.f33;
-        if (target) {
-            projection.f11 = 2.0f / 321;
-            projection.f22 = (target == 2 ? 2.0f : -2.0f) / 181;
-            projection.f14 = projection.f11 * (-160.5f + 63.0f / 128);
-            projection.f24 = projection.f22 * (-90.5f + 63.0f / 128);
+    const int sizes[][2] = {{321, 181}, {1280, 800}, {640, 480}, {1, 1}};
+    for (const auto &size : sizes)
+        for (int target = 0; target < 3; ++target) {
+            raster.width = size[0];
+            raster.height = size[1];
+            RWSRCGLOBAL(curCamera) = target ? &camera : NULL;
+            raster.cType = target == 2 ? rwRASTERTYPECAMERATEXTURE : rwRASTERTYPECAMERA;
+            for (unsigned t = 1; t < 6; ++t) {
+                material = t % 4;
+                assert(device.fpIm2DRenderPrimitive(RwPrimitiveType(t), input, 4));
+                Check(target ? &raster : NULL, t, false);
+                assert(device.fpIm2DRenderIndexedPrimitive(RwPrimitiveType(t), input, 4, order, 4));
+                Check(target ? &raster : NULL, t, true);
+            }
         }
-        for (unsigned t = 0; t < 5; ++t) {
-            topology = RwPrimitiveType(t + 1);
-            mode = modes[t];
-            indexed = false;
-            assert(device.fpIm2DRenderPrimitive(topology, input, 4));
-            indexed = true;
-            assert(device.fpIm2DRenderIndexedPrimitive(topology, input, 4, order, 4));
-            assert(GetCurrentProjectionMatrix() == current[0] && GetCurrentViewMatrix() == current[1] &&
-                   GetCurrentObjectMatrix() == current[2]);
-            for (int i = 0; i < 3; ++i) assert(current[i]->f14 == float(i + 5));
-        }
-    }
-    assert(draws == before + 30 && packs == oldPacks + (borrowed ? 0 : 30));
-    puts(borrowed ? "30 raw draws passed" : "30 packed draws passed");
-    RWSRCGLOBAL(curCamera) = NULL;
+    assert(draws == 120);
     const auto submit = device.fpIm2DRenderIndexedPrimitive;
-    assert(!submit(topology, input, 4, NULL, 4));
-    assert(!submit(topology, input, 4, order, -1));
-    assert(!submit(topology, input, 4, order, INT_MAX));
-    assert(!submit(topology, input, INT_MAX, order, 4));
-    assert(!submit(topology, input, 3, order, 4));
-    assert(!submit(rwPRIMTYPEPOINTLIST, input, 4, order, 4));
-    assert(!device.fpIm2DRenderPrimitive(topology, NULL, 4));
-    RWSRCGLOBAL(curCamera) = &camera;
+    const RwPrimitiveType fan = rwPRIMTYPETRIFAN;
+    assert(!submit(fan, input, 4, NULL, 4));
+    assert(!submit(fan, input, 4, order, -1) && !submit(fan, input, 4, order, 0));
+    assert(!submit(fan, input, 3, order, 4) && !submit(fan, input, 0, order, 4));
+    assert(!submit(rwPRIMTYPEPOINTLIST, input, 4, order, 4) && !submit(rwPRIMTYPENAPRIMTYPE, input, 4, order, 4));
+    assert(!device.fpIm2DRenderPrimitive(fan, NULL, 4) && !device.fpIm2DRenderPrimitive(fan, input, INT_MIN));
     raster.width = 0;
-    assert(!submit(topology, input, 4, order, 4));
+    assert(!submit(fan, input, 4, order, 4));
+    camera.frameBuffer = NULL;
+    assert(!submit(fan, input, 4, order, 4));
     RWSRCGLOBAL(curCamera) = NULL;
-    assert(packs == oldPacks + (borrowed ? 0 : 30));
-    if (!borrowed) {
-        rejectPack = true;
-        assert(!submit(topology, input, 4, order, 4));
-        rejectPack = false;
-    }
-    assert(draws == before + 30 && GetCurrentProjectionMatrix() == current[0]);
-}
+    RwEngineInstance = NULL;
+    assert(!submit(fan, input, 4, order, 4));
+    RwEngineInstance = &globals;
+    assert(draws == 120);
+    full = true;
+    assert(!submit(fan, input, 4, order, 4));
+    full = false;
 
-int main()
-{
-    RenderQueue queue;
-    renderQueue = &queue;
-    RwDevice device = {};
-    setenv("GTASA_LIBRW_VK", "1", 1);
-    PortInitIm2D(&device);
-    exercise(device);
-#ifdef GTASA_WITH_RWVK
-    backend = "vulkan";
-    borrowed = true;
-    PortInitIm2D(&device);
-    exercise(device);
-#endif
-    puts("Im2D matrix restore, routing and rejection passed");
+    const LibrwRasterQuad q = {-1, 1, 2, -2, .25f, .5f, .5f, .25f, TRUE};
+    assert(PortScreenQuad(&q) && draws == 121);
+    assert(last.primitive == 5 && last.flags == RWVK_SCREEN_TEXTURED && !last.indices && !last.indexCount);
+    assert(last.block.scale[0] == 1 && last.block.scale[1] == 1 && !last.block.offset[0] && !last.block.fog[3]);
+    const float expected[][4] = {{-1, 1, .25f, .5f}, {-1, -1, .25f, .75f}, {1, -1, .75f, .75f}, {1, 1, .75f, .5f}};
+    for (int i = 0; i < 4; ++i)
+        assert(copied[i].x == expected[i][0] && copied[i].y == expected[i][1] && copied[i].u == expected[i][2] &&
+               copied[i].v == expected[i][3] && copied[i].emissiveColor == 0xffffffff);
+    puts("120 screen draws, transforms, rejection and the raster rectangle passed");
 }

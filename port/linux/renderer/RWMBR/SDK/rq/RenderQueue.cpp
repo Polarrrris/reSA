@@ -138,6 +138,31 @@ void LibrwQueueCommand(RwvkOp op, const void *value, uint32_t bytes)
     PortRenderQueueWake();
 }
 
+bool LibrwQueueScreen(const RwvkScreen *draw)
+{
+    if (!vk::clientStream || !renderQueue)
+        return false;
+    if (!renderQueue->multiThread)
+    {
+        LibrwDrawScreen(draw);
+        return true;
+    }
+    RwvkStreamRef ref;
+    RwvkStreamResult result = rwvkStreamEnqueue(vk::clientStream, RWVK_SCREEN, draw, sizeof(*draw), &ref);
+    if (result == RWVK_STREAM_FULL)
+    {
+        renderQueue->Flush();
+        result = rwvkStreamEnqueue(vk::clientStream, RWVK_SCREEN, draw, sizeof(*draw), &ref);
+    }
+    if (result != RWVK_STREAM_OK)
+    {
+        fprintf(stderr, "rwvk: rejected screen draw (%u vertices, %u indices)\n", draw->vertexCount, draw->indexCount);
+        return false;
+    }
+    PortRenderQueueWake();
+    return true;
+}
+
 // The consumer owns the read cursor. Reset on that same thread while the
 // producer is waiting at Flush, never after waking the producer.
 static const RwvkDispatch *LibrwDispatchTarget()
@@ -148,7 +173,7 @@ static const RwvkDispatch *LibrwDispatchTarget()
         LibrwStart, LibrwPresent, LibrwReadback};
     static const RwvkDispatch target = {LibrwApplyLayout, LibrwDispatchDraw, LibrwSelectTexture, LibrwSelectShader,
                                         LibrwState, LibrwClientBuffer, LibrwBindBuffer, LibrwReleaseBuffer,
-                                        LibrwUploadBuffer, &resources};
+                                        LibrwUploadBuffer, &resources, LibrwDrawScreen};
     return &target;
 }
 
@@ -438,7 +463,12 @@ void RenderQueue::Initialize()
 #ifdef GTASA_WITH_RWVK
         // Keep the host's rate instrumentation on its original worker.
         const char *setting = getenv("GTASA_LIBRW_WORKER");
-        if (vk::clientStream && !rateTrace && setting && !strcmp(setting, "1")) {
+#ifdef GTASA_LIBRW_ONLY_VULKAN
+        const bool wanted = !setting || strcmp(setting, "0");
+#else
+        const bool wanted = setting && !strcmp(setting, "1");
+#endif
+        if (vk::clientStream && !rateTrace && wanted) {
             worker = rwvkStreamWorkerOpen(vk::clientStream, LibrwDispatchTarget(), PreserveViews);
             if (!worker) {
                 fprintf(stderr, "rwvk: worker allocation failed\n");

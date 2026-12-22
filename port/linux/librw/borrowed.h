@@ -5,9 +5,13 @@
 
 inline bool LibrwVulkanRequested()
 {
+#ifdef GTASA_LIBRW_ONLY_VULKAN
+    return true;
+#else
     static const char *value = getenv("GTASA_LIBRW_VK");
     static const bool requested = value && !strcmp(value, "1");
     return requested;
+#endif
 }
 
 #include "vkworld.h"
@@ -18,9 +22,13 @@ bool BuildLibrwProgram(const char *, const char *, uint64_t, uint64_t, RwvkProgr
 }
 inline bool LibrwGraphicsRequested()
 {
+#ifdef GTASA_LIBRW_ONLY_VULKAN
+    return true;
+#else
     static const char *value = getenv("GTASA_LIBRW_GRAPHICS");
     static const bool enabled = value && !strcmp(value, "1");
     return LibrwVulkanRequested() && enabled;
+#endif
 }
 
 // Render queue thread only, except after it and the warm-up worker have joined.

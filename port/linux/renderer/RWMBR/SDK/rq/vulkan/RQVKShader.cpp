@@ -31,6 +31,7 @@ void PortLibrwWorldClose()
 {
     if (!graphics)
         return;
+    LibrwCloseScreen();
     RwvkWorldStats stats = {};
     rwvkWorldClose(graphics, &stats);
     graphics = nullptr;
