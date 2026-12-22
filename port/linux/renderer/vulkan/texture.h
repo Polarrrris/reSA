@@ -14,7 +14,7 @@ struct PortTexture {
     PortFilter filter;
     PortAniso aniso;
     // The render thread's.
-    bool expand;
+    uint32_t convert; // vkmaterial.h's RWVK_EXPAND...
     vk::Image image;
 };
 struct PortTarget {

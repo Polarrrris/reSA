@@ -1,6 +1,6 @@
 // $GTASA_PORT_RENDER_CHECK for the Vulkan backend (#4718): window_sdl2.cpp's PortWindowRenderCheck with
 // $GTASA_RENDERER=vulkan in a build that has the backend. The game's window made for Vulkan, the instance with the window's extensions, the
-// device the renderer would take (Vulkan 1.3, a queue that draws and presents, VK_KHR_push_descriptor, dynamic
+// device the renderer would take (Vulkan 1.3, a queue that draws and presents, dynamic
 // rendering: rq/vulkan/RQVKDevice.cpp's Open), its swapchain, and one frame cleared and presented; exits with 0 if all
 // of it worked. No game files needed. CI runs it on Mesa's lavapipe (.github/workflows/linux-port.yml).
 #include "platform.h"
@@ -68,20 +68,6 @@ struct Check
             vkDestroyInstance(instance, NULL);
     }
 
-    bool HasExtension(VkPhysicalDevice candidate, const char *name)
-    {
-        uint32_t count = 0;
-        vkEnumerateDeviceExtensionProperties(candidate, NULL, &count, NULL);
-        std::vector<VkExtensionProperties> extensions(count);
-        vkEnumerateDeviceExtensionProperties(candidate, NULL, &count, extensions.data());
-        for (uint32_t i = 0; i < count; i++)
-        {
-            if (!strcmp(extensions[i].extensionName, name))
-                return true;
-        }
-        return false;
-    }
-
     bool Run()
     {
         unsigned numExtensions = 0;
@@ -104,8 +90,8 @@ struct Check
         if (!PortWindowCreateVulkanSurface(instance, &surface))
             return false;
 
-        // as the renderer's Open: the first device with Vulkan 1.3, a queue that draws and presents, and
-        // VK_KHR_push_descriptor ($GTASA_PORT_VULKAN_DEVICE picks one by its number); each listed
+        // as the renderer's Open: the first device with Vulkan 1.3, a queue that draws and presents
+        // ($GTASA_PORT_VULKAN_DEVICE picks one by its number); each listed
         uint32_t numDevices = 0;
         vkEnumeratePhysicalDevices(instance, &numDevices, NULL);
         std::vector<VkPhysicalDevice> devices(numDevices);
@@ -120,8 +106,7 @@ struct Check
             fprintf(stderr, "render check: Vulkan device %u: %s, Vulkan %u.%u.%u\n", i, candidate.deviceName,
                     VK_API_VERSION_MAJOR(candidate.apiVersion), VK_API_VERSION_MINOR(candidate.apiVersion),
                     VK_API_VERSION_PATCH(candidate.apiVersion));
-            if (physical || (wanted && (uint32_t)atoi(wanted) != i) || candidate.apiVersion < VK_API_VERSION_1_3 ||
-                !HasExtension(devices[i], VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME))
+            if (physical || (wanted && (uint32_t)atoi(wanted) != i) || candidate.apiVersion < VK_API_VERSION_1_3)
                 continue;
             uint32_t numFamilies = 0;
             vkGetPhysicalDeviceQueueFamilyProperties(devices[i], &numFamilies, NULL);
@@ -141,7 +126,7 @@ struct Check
         }
         if (!physical)
         {
-            fprintf(stderr, "render check: no Vulkan 1.3 device with push descriptors that draws to the window\n");
+            fprintf(stderr, "render check: no Vulkan 1.3 device that draws to the window\n");
             return false;
         }
         VkPhysicalDeviceDriverProperties driver = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES};
@@ -160,12 +145,12 @@ struct Check
         queueInfo.pQueuePriorities = &priority;
         VkPhysicalDeviceVulkan13Features features13 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
         features13.dynamicRendering = VK_TRUE;
-        const char *deviceExtensions[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME, VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME};
+        const char *deviceExtensions[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
         VkDeviceCreateInfo deviceInfo = {VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
         deviceInfo.pNext = &features13;
         deviceInfo.queueCreateInfoCount = 1;
         deviceInfo.pQueueCreateInfos = &queueInfo;
-        deviceInfo.enabledExtensionCount = 2;
+        deviceInfo.enabledExtensionCount = 1;
         deviceInfo.ppEnabledExtensionNames = deviceExtensions;
         if (!Ok(vkCreateDevice(physical, &deviceInfo, NULL, &device), "vkCreateDevice"))
             return false;

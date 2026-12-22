@@ -2,6 +2,7 @@
 #include "queue.h"
 #include "../glue/renderer_glue.h"
 #include "dxt.h"
+#include <algorithm>
 #include <stdio.h>
 #include <string.h>
 
@@ -200,23 +201,43 @@ void TextureDescriptor(uint32_t slot, VkDescriptorImageInfo &out)
     out.imageLayout = t ? t->image.layout : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 }
 
+uint64_t textureBytes;
+uint32_t textureCount;
+static uint64_t LevelBytes(const Image &image)
+{
+    const bool eight = image.format == VK_FORMAT_BC1_RGB_UNORM_BLOCK || image.format == VK_FORMAT_BC1_RGBA_UNORM_BLOCK;
+    const bool blocks = eight || image.format == VK_FORMAT_BC2_UNORM_BLOCK || image.format == VK_FORMAT_BC3_UNORM_BLOCK ||
+                        image.format == VK_FORMAT_ASTC_4x4_UNORM_BLOCK;
+    uint64_t bytes = 0;
+    for (uint32_t i = 0; i < image.mips; ++i) {
+        const uint64_t w = std::max(1u, image.width >> i), h = std::max(1u, image.height >> i);
+        bytes += blocks ? (w + 3) / 4 * ((h + 3) / 4) * (eight ? 8 : 16) : w * h * 4;
+    }
+    return bytes;
+}
+
 void InitTexture(void *handle)
 {
     PortTexture *t = static_cast<PortTexture *>(handle);
     Require(rwvkStreamAdopt(stream, RWVK_IMAGE, t, [](void *h) {
         PortTexture *texture = static_cast<PortTexture *>(h);
+        textureBytes -= LevelBytes(texture->image);
+        --textureCount;
         DestroyImage(texture->image);
         delete texture;
     }), "init texture");
     RwvkMaterial material = {};
-    Require(rwvkMaterial(physicalDevice, t->format, features.textureCompressionBC, &material), "texture format");
-    t->expand = material.expand;
+    Require(rwvkMaterial(physicalDevice, t->format, features.textureCompressionBC, features.textureCompressionASTC_LDR,
+                         &material), "texture format");
+    t->convert = material.convert;
     uint32_t mips = 1;
     if (t->mips)
         while ((t->width | t->height) >> mips) ++mips;
     CreateImage(t->image, t->width, t->height, mips, material.format,
                 VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
                 VK_IMAGE_ASPECT_COLOR_BIT, &material.swizzle);
+    textureBytes += LevelBytes(t->image);
+    ++textureCount;
 }
 
 void UploadMip(const RwvkMip *m)
@@ -226,7 +247,7 @@ void UploadMip(const RwvkMip *m)
     Cmd(); // The frame begins before its storage is used.
     RwvkSlice slice = {};
     VkBufferImageCopy copy = {};
-    const VkResult result = rwvkStageMip(gpu, t->format, {t->width, t->height}, m->level, t->expand, m->data, m->bytes,
+    const VkResult result = rwvkStageMip(gpu, t->format, {t->width, t->height}, m->level, t->convert, m->data, m->bytes,
                                          &slice, &copy);
     if (result != VK_SUCCESS)
         fprintf(stderr, "rwvk: rejected level %u of a %ux%u texture (%d)\n", m->level, t->width, t->height, int(result));

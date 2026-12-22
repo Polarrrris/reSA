@@ -1,0 +1,27 @@
+{
+    "version": 2,
+    "name": "gtasa.zip",
+    "items": [
+        "Grand Theft Auto San Andreas.sh",
+        "gtasa/"
+    ],
+    "items_opt": null,
+    "attr": {
+        "title": "Grand Theft Auto San Andreas",
+        "porter": [
+            "Polarrrris"
+        ],
+        "desc": "GTA San Andreas for PC (reSA), drawn with librw's Vulkan renderer.",
+        "inst": "Copy the files of the PC game, version 1.0, to roms/ports/gtasa. The Definitive Edition doesn't work. Needs a Vulkan 1.3 driver.",
+        "genres": [
+            "action"
+        ],
+        "image": {},
+        "rtr": false,
+        "runtime": null,
+        "reqs": [],
+        "arch": [
+            "aarch64"
+        ]
+    }
+}

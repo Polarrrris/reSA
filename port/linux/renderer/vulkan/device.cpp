@@ -478,6 +478,7 @@ VkCommandBuffer Cmd()
     if (!recording) {
         PortWaitNote("the GPU: a frame's fence");
         Check(rwvkGpuBegin(gpu, frameIndex), "rwvkGpuBegin");
+        rwvkWorldFrame(World(), frameIndex);
         PortWaitNote(NULL);
         recording = true;
         rendering = false;
@@ -593,6 +594,8 @@ void Readback(const RwvkReadback *r)
 
 void Present()
 {
+    if (trace && frameNumber % 600 == 0)
+        fprintf(stderr, "renderer: %.1f MB in %u textures\n", textureBytes / 1048576.0, textureCount);
     Cmd();
     EndRendering();
     ResolveBack();
@@ -813,7 +816,7 @@ void Present()
 namespace {
 // $GTASA_PORT_VULKAN_TEST_MASK (#4745, tests): a comma-separated list of what the devices are taken not to have, to
 // try the start on a driver that lacks it: device extension names (VK_KHR_push_descriptor ...), "dynamicRendering",
-// "vulkan1.3" (the device's version taken as 1.2), "present" (no queue presents to the window), "devices" (none listed)
+// "textureCompressionBC", "vulkan1.3" (the device's version taken as 1.2), "present" (no queue presents to the window), "devices" (none listed)
 bool Masked(const char *name)
 {
     const char *mask = getenv("GTASA_PORT_VULKAN_TEST_MASK");
@@ -1003,7 +1006,7 @@ bool Open()
                     "match)");
     }
 
-    // the first device with Vulkan 1.3, a queue that draws and presents, VK_KHR_swapchain, VK_KHR_push_descriptor and
+    // the first device with Vulkan 1.3, a queue that draws and presents, VK_KHR_swapchain and
     // dynamic rendering (1.3's extended dynamic state needs nothing more); $GTASA_PORT_VULKAN_DEVICE picks another by
     // its number. Why each other one isn't taken, for the message
     uint32_t numDevices = 0;
@@ -1037,8 +1040,6 @@ bool Open()
                      VK_API_VERSION_MINOR(apiVersion));
         else if (!HasDeviceExtension(devices[i], VK_KHR_SWAPCHAIN_EXTENSION_NAME))
             snprintf(why, sizeof(why), "no %s", VK_KHR_SWAPCHAIN_EXTENSION_NAME);
-        else if (!HasDeviceExtension(devices[i], VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME))
-            snprintf(why, sizeof(why), "no %s", VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME);
         else
         {
             VkPhysicalDeviceVulkan13Features supported13 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
@@ -1081,6 +1082,7 @@ bool Open()
         return Fail("no usable Vulkan device (%s)",
                     rejected.empty() ? "GTASA_PORT_VULKAN_DEVICE names no device" : rejected.c_str());
     vkGetPhysicalDeviceFeatures(physicalDevice, &features);
+    if (Masked("textureCompressionBC")) features.textureCompressionBC = VK_FALSE;
     float priority = 1.0f;
     VkDeviceQueueCreateInfo queueInfo = {VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
     queueInfo.queueFamilyIndex = queueFamily;
@@ -1089,13 +1091,21 @@ bool Open()
     VkPhysicalDeviceFeatures enabled = {};
     enabled.samplerAnisotropy = features.samplerAnisotropy;
     enabled.textureCompressionBC = features.textureCompressionBC;
+    enabled.textureCompressionASTC_LDR = features.textureCompressionASTC_LDR;
     VkPhysicalDeviceVulkan13Features features13 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
     features13.dynamicRendering = VK_TRUE;
     // the Windows exe's precompiled SPIR-V (tools/vkspirv.py, glslc --target-env=vulkan1.3) turns GLSL's discard into
     // OpDemoteToHelperInvocation, which needs this feature on; every Vulkan 1.3 device has it (#4719)
     features13.shaderDemoteToHelperInvocation = VK_TRUE;
-    const char *deviceExtensions[8] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME, VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME};
-    unsigned numDeviceExtensions = 2;
+    const char *deviceExtensions[8] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+    unsigned numDeviceExtensions = 1;
+    // Arm's driver has no push descriptors, or slow ones: descriptor sets there, one a texture (vkworld.h).
+    const uint32_t armVendor = 0x13b5;
+    const bool push = properties.vendorID != armVendor && HasDeviceExtension(physicalDevice, VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME);
+    if (push)
+        deviceExtensions[numDeviceExtensions++] = VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME;
+    if (trace)
+        fprintf(stderr, "renderer: Vulkan descriptors %s\n", push ? "pushed" : "in sets");
     // the window's own, when the device has it (the Windows exe's VK_EXT_full_screen_exclusive, #4766)
     const char *windowExtensionName = PortWindowVulkanDeviceExtension();
     windowExtension = windowExtensionName && HasDeviceExtension(physicalDevice, windowExtensionName);
@@ -1183,7 +1193,7 @@ bool Open()
     if (result != VK_SUCCESS)
     {
         device = VK_NULL_HANDLE;
-        return Fail("the Vulkan device (%s) doesn't open with dynamic rendering and push descriptors (%s, %d)",
+        return Fail("the Vulkan device (%s) doesn't open with dynamic rendering (%s, %d)",
                     properties.deviceName, ResultName(result), (int)result);
     }
     vkGetDeviceQueue(device, queueFamily, 0, &queue);
@@ -1200,7 +1210,7 @@ bool Open()
     }
     if (const char *staging = getenv("GTASA_PORT_VULKAN_STAGING"))
         sharedBuffers = atoi(staging) == 0;
-    pushDescriptors = (PFN_vkCmdPushDescriptorSetKHR)vkGetDeviceProcAddr(device, "vkCmdPushDescriptorSetKHR");
+    pushDescriptors = push ? (PFN_vkCmdPushDescriptorSetKHR)vkGetDeviceProcAddr(device, "vkCmdPushDescriptorSetKHR") : NULL;
     if (presentWait)
         waitForPresent = (PFN_vkWaitForPresentKHR)vkGetDeviceProcAddr(device, "vkWaitForPresentKHR");
     presentWait = presentWait && waitForPresent;
@@ -1262,8 +1272,10 @@ bool Open()
 
     VkDescriptorSetLayout set;
     if (!Check(rwvkGpuOpen(instance, physicalDevice, device, queue, queueFamily, FRAMES, slots, &gpu), "rwvkGpuOpen") ||
-        !Check(rwvkGpuLayout(gpu, &set, &pipelineLayout), "rwvkGpuLayout"))
+        !Check(rwvkGpuLayout(gpu, &set, &pipelineLayout, pushDescriptors != NULL), "rwvkGpuLayout"))
         return Fail("%s", openFailure);
+    if (!pushDescriptors)
+        rwvkWorldSets(World(), set, FRAMES);
     nearestSampler = MakeSampler(VK_FILTER_NEAREST);
     linearSampler = MakeSampler(VK_FILTER_LINEAR);
     if (openFailure[0])

@@ -682,7 +682,7 @@ void ReportIcds()
 // the Vulkan loader's instance and devices, each with what the renderer needs, as RQVKDevice.cpp's Open checks it
 void ReportVulkanDevices(std::vector<std::string> &verdicts)
 {
-    Section("Vulkan (the Vulkan renderer's: 1.3, VK_KHR_swapchain, VK_KHR_push_descriptor, dynamic rendering)");
+    Section("Vulkan (the Vulkan renderer's: 1.3, VK_KHR_swapchain, dynamic rendering)");
     void *library = dlopen(VULKAN_LIBRARY, RTLD_LAZY | RTLD_LOCAL);
     if (!library) {
         const char *error = dlerror();
@@ -771,10 +771,9 @@ void ReportVulkanDevices(std::vector<std::string> &verdicts)
         std::vector<VkExtensionProperties> extensions(numExtensions);
         if (numExtensions)
             vkEnumerateDeviceExtensionProperties(devices[i], NULL, &numExtensions, &extensions[0]);
-        bool swapchain = false, push = false;
+        bool swapchain = false;
         for (uint32_t e = 0; e < numExtensions; e++) {
             swapchain = swapchain || strcmp(extensions[e].extensionName, VK_KHR_SWAPCHAIN_EXTENSION_NAME) == 0;
-            push = push || strcmp(extensions[e].extensionName, VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME) == 0;
         }
         bool dynamicRendering = false;
         if (properties.apiVersion >= VK_API_VERSION_1_3 && vkGetPhysicalDeviceFeatures2) {
@@ -797,8 +796,6 @@ void ReportVulkanDevices(std::vector<std::string> &verdicts)
             missing += ", Vulkan 1.3";
         if (!swapchain)
             missing += ", VK_KHR_swapchain";
-        if (!push)
-            missing += ", VK_KHR_push_descriptor";
         if (!dynamicRendering)
             missing += ", dynamic rendering";
         if (!graphics)

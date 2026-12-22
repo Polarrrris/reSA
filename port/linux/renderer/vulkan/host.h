@@ -67,6 +67,8 @@ VkFormat ColorFormat();         // The back buffer's and the targets', for every
 
 // texture.cpp
 extern PortTarget *currentTarget; // NULL: the back buffer.
+extern uint64_t textureBytes;     // What the textures' levels take, for the trace.
+extern uint32_t textureCount;
 Image &TargetColor();
 void OpenTextures();
 void PrepareTextures(uint32_t slots); // Before the rendering that samples them.

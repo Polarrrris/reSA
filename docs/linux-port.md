@@ -50,7 +50,7 @@ missing **32-bit graphics driver**: the i386 build loads only 32-bit libraries, 
 
   ```
   diagnostics: gta_sa i386 (32-bit), SDL 2.32.72 (x11), renderer OpenGL: OpenGL ES 3.2 Mesa 26.3.0, Mesa, llvmpipe (LLVM 21.1.8, 256 bits), software rendering; Vulkan loader 1.4.357, not used
-  diagnostics: gta_sa i386 (32-bit), SDL 2.32.72 (offscreen), renderer Vulkan: failed: no usable Vulkan device (llvmpipe (LLVM 21.1.8, 256 bits): no VK_KHR_push_descriptor)
+  diagnostics: gta_sa i386 (32-bit), SDL 2.32.72 (offscreen), renderer Vulkan: failed: no usable Vulkan device (llvmpipe (LLVM 21.1.8, 256 bits): no dynamic rendering)
   ```
 
 - **`gta_sa --diagnose`** prints a full report and exits (no game files needed): the environment variables that steer
@@ -62,7 +62,7 @@ missing **32-bit graphics driver**: the i386 build loads only 32-bit libraries, 
 - **A renderer that can't start says why and the game ends** (exit status 1); no other renderer is taken in its place
   (the user's choice, 2026-12-01). For Vulkan the reason is exact: no Vulkan driver of the build's architecture
   (`VK_ERROR_INCOMPATIBLE_DRIVER`, or SDL can't make a Vulkan window), a device below Vulkan 1.3 or without
-  `VK_KHR_push_descriptor`, `VK_KHR_swapchain` or dynamic rendering (each device named with what it lacks), no queue
+  `VK_KHR_swapchain` or dynamic rendering (each device named with what it lacks), no queue
   that presents to the window, a surface, device, swapchain or pipeline that isn't made (with the `VkResult`'s name).
   It goes to stderr, to a message box and into the diagnostics line, as OpenGL's failures do. The next start's
   selection window keeps the renderer chosen and shows the reason under the lists (settings.ini's `RendererNote`), so
@@ -1021,7 +1021,8 @@ Android's):
 nix-shell nix/linux-port-shell.nix --run 'cmake -S port/linux -B build/linux -DGTASA_PORT_VULKAN=on && cmake --build build/linux'
 ```
 
-- **Device** (`RQVKDevice.cpp`): Vulkan 1.3 (dynamic rendering, extended dynamic state) with `VK_KHR_push_descriptor`,
+- **Device** (`RQVKDevice.cpp`): Vulkan 1.3 (dynamic rendering, extended dynamic state) with `VK_KHR_push_descriptor`
+  (without it, or on Arm's driver, the librw build takes descriptor sets, a pool of them a frame),
   on SDL2's Vulkan surface (`PortWindowCreateVulkanSurface`; the window is made with `SDL_WINDOW_VULKAN`). Two frames in
   flight, each a command buffer, a fence and a ring of host-visible buffers for the frame's data (client-side vertices
   and indices, uniform blocks, uploads), and an upload command buffer submitted before the frame's own (below).
@@ -1155,7 +1156,7 @@ on each, then `compare`): see the journal (2026-12-01, rv1).
   `VK_DRIVER_FILES=${VK_DRIVER_FILES%/*}/radeon_icd.i686.json` in the shell (`intel_icd`, `nouveau_icd` likewise;
   `.x86_64.json` in the `--arg x64 true` one). The shell keeps lavapipe as its default, the tests' driver.
 - **`MESA_VK_WSI_DEBUG=sw` on Xvfb.** Xvfb has no DRI3, and a GPU driver presents through DRI3, so RADV reports no
-  surface it can draw to (the render check: "no Vulkan 1.3 device with push descriptors that draws to the window";
+  surface it can draw to (the render check: "no Vulkan 1.3 device that draws to the window";
   RADV's device is dropped). `MESA_VK_WSI_DEBUG=sw` makes Mesa present through X11's software path (each frame
   copied into the window through the X protocol, PutImage or MIT-SHM), which Xvfb has. lavapipe always presents that
   way, so it needs nothing. On a real X server or Wayland, leave it unset.

@@ -23,7 +23,7 @@ if(use_rwvk)
   set(reader_root "${GTASA_RWVK_DIR}")
   file(GLOB reader_sources ${reader_root}/src/*.cpp ${reader_root}/src/d3d/*.cpp ${reader_root}/src/ps2/*.cpp
        ${reader_root}/src/gl/*.cpp ${reader_root}/src/lodepng/*.cpp)
-  foreach(unit IN ITEMS host world material frame stream worker pass screen mesh post vma)
+  foreach(unit IN ITEMS host world bcastc material frame stream worker pass screen mesh post vma)
     list(APPEND host_units "${reader_root}/src/vulkan/vk${unit}.cpp")
   endforeach()
   set_source_files_properties(${host_units} PROPERTIES INCLUDE_DIRECTORIES "${reader_root}/src/vulkan/ext/include")
