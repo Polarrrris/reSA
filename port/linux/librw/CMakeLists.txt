@@ -42,6 +42,10 @@ if(GL_BACKEND_FOUND)
   target_compile_definitions(gtasa_librw_ui PRIVATE RW_NULL LODEPNG_NO_COMPILE_CPP)
   if(use_rwvk)
     target_link_libraries(gtasa_librw_ui PRIVATE PkgConfig::VULKAN pthread)
+    target_sources(gtasa_librw_ui PRIVATE native_layout.cpp)
+    set_source_files_properties(native_layout.cpp PROPERTIES
+      INCLUDE_DIRECTORIES "${ROOT}/src/RenderWare/include" COMPILE_DEFINITIONS "GTASA_LIBRW_NATIVE;PLATFORM_LINUX"
+      COMPILE_OPTIONS "-Wno-invalid-offsetof")
   endif()
   set_target_properties(gtasa_librw_ui PROPERTIES CXX_STANDARD 11 CXX_EXTENSIONS OFF)
 

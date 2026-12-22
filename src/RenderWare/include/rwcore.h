@@ -580,6 +580,19 @@ typedef RwCamera *(*RwCameraCallBack)(RwCamera *, void *);
 
 typedef RwCamera *(*RwCameraEndUpdateFunc)(RwCamera *);
 
+#ifdef GTASA_LIBRW_NATIVE
+struct RwFrame
+{
+    RwObject object;
+    RwLLLink inDirtyListLink;
+    RwLinkList objectList;
+    RwMatrix modelling;
+    RwMatrix ltm;
+    RwFrame *child;
+    RwFrame *next;
+    RwFrame *root;
+};
+#else
 struct RwFrame
 {
     RwObject object;
@@ -591,6 +604,7 @@ struct RwFrame
     RwFrame *next;
     RwFrame *root;
 };
+#endif
 
 typedef RwFrame *(*RwFrameCallBack)(RwFrame *, void *);
 
@@ -616,6 +630,19 @@ typedef RxObjSpace3DVertex RxObjSpace3DLitVertex;
 
 typedef RxObjSpace3DLitVertex RwIm3DVertex;
 
+#ifdef GTASA_LIBRW_NATIVE
+struct RwImage
+{
+    RwInt32 flags;
+    RwInt32 width;
+    RwInt32 height;
+    RwInt32 depth;
+    RwInt32 bytesPerPixel; /* librw's */
+    RwInt32 stride;
+    RwUInt8 *cpPixels;
+    RwRGBA *palette;
+};
+#else
 struct RwImage
 {
     RwInt32 flags;
@@ -626,6 +653,7 @@ struct RwImage
     RwUInt8 *cpPixels;
     RwRGBA *palette;
 };
+#endif
 
 typedef RwImage *(*RwImageCallBackRead)(const RwChar *);
 
@@ -649,6 +677,19 @@ struct RwTexDictionary
 
 typedef RwTexDictionary *(*RwTexDictionaryCallBack)(RwTexDictionary *, void *);
 
+#ifdef GTASA_LIBRW_NATIVE
+struct RwTexture
+{
+    RwRaster *raster;
+    RwTexDictionary *dict;
+    RwLLLink lInDictionary;
+    RwChar name[32];
+    RwChar mask[32];
+    RwUInt32 filterAddressing;
+    RwInt32 refCount;
+    RwLLLink lInGlobalList; /* librw's */
+};
+#else
 struct RwTexture
 {
     RwRaster *raster;
@@ -659,6 +700,7 @@ struct RwTexture
     RwUInt32 filterAddressing;
     RwInt32 refCount;
 };
+#endif
 
 typedef RwTexture *(*RwTextureCallBack)(RwTexture *, void *);
 
@@ -963,6 +1005,36 @@ struct rxHeapSuperBlockDescriptor
     rxHeapSuperBlockDescriptor *next;
 };
 
+#ifdef GTASA_LIBRW_NATIVE
+struct RwCamera
+{
+    RwObjectHasFrame object;
+    RwCameraBeginUpdateFunc beginUpdate;
+    RwCameraEndUpdateFunc endUpdate;
+    RwV2d viewWindow;
+    RwV2d viewOffset;
+    RwReal nearPlane;
+    RwReal farPlane;
+    RwReal fogPlane;
+    RwCameraProjection projectionType;
+    RwMatrix viewMatrix;
+    RwReal zScale;
+    RwReal zShift;
+    RwFrustumPlane frustumPlanes[6];
+    RwV3d frustumCorners[8];
+    RwBBox frustumBoundBox;
+    RwRaster *frameBuffer;
+    RwRaster *zBuffer;
+    /* librw's: its device matrices, clump and world links, and saved callbacks. */
+    RwReal deviceMatrices[2][16];
+    void *clump;
+    RwLLLink inClumpLink;
+    void *world;
+    void *originalCallBacks[3];
+    /* PC's, after librw's object. */
+    RwV2d recipViewWindow;
+};
+#else
 struct RwCamera
 {
     RwObjectHasFrame object;
@@ -984,6 +1056,7 @@ struct RwCamera
     RwBBox frustumBoundBox;
     RwV3d frustumCorners[8];
 };
+#endif
 
 typedef RwUInt32 *RxNodeOutput;
 
@@ -999,6 +1072,29 @@ struct RxD3D9VertexStream
     RwUInt8 dynamicLock;
 };
 
+#ifdef GTASA_LIBRW_NATIVE
+struct RwRaster
+{
+    RwInt32 platform; /* librw's */
+    RwInt32 cType;
+    RwInt32 cFlags;
+    RwInt32 privateFlags;
+    RwInt32 cFormat;
+    RwInt32 width;
+    RwInt32 height;
+    RwInt32 depth;
+    RwInt32 stride;
+    RwUInt8 *cpPixels;
+    RwUInt8 *palette;
+    RwUInt8 *originalPixels;
+    RwInt32 originalWidth;
+    RwInt32 originalHeight;
+    RwInt32 originalStride;
+    RwRaster *parent;
+    RwInt32 nOffsetX;
+    RwInt32 nOffsetY;
+};
+#else
 struct RwRaster
 {
     RwRaster *parent;
@@ -1019,6 +1115,7 @@ struct RwRaster
     RwInt32 originalHeight;
     RwInt32 originalStride;
 };
+#endif
 
 typedef void (*rwD3D9DeviceRestoreCallBack)(void);
 

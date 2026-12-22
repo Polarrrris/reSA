@@ -442,6 +442,28 @@ struct RpInterpolator
     RwReal position;
 };
 
+#ifdef GTASA_LIBRW_NATIVE
+struct RpAtomic
+{
+    RwObjectHasFrame object;
+    RpGeometry *geometry;
+    RwSphere boundingSphere;
+    RwSphere worldBoundingSphere;
+    RpClump *clump;
+    RwLLLink inClumpLink;
+    RxPipeline *pipeline;
+    RpAtomicCallBackRender renderCallBack;
+    /* librw's world link and saved callback. */
+    void *world;
+    void *originalSync;
+    /* PC's, after librw's object. */
+    RwResEntry *repEntry;
+    RpInterpolator interpolator;
+    RwUInt16 renderFrame;
+    RwUInt16 pad;
+    RwLinkList llWorldSectorsInAtomic;
+};
+#else
 struct RpAtomic
 {
     RwObjectHasFrame object;
@@ -458,6 +480,7 @@ struct RpAtomic
     RwLinkList llWorldSectorsInAtomic;
     RxPipeline *pipeline;
 };
+#endif
 
 typedef RpAtomic *(*RpAtomicCallBack)(RpAtomic *, void *);
 
@@ -507,6 +530,16 @@ struct RpLightTie
     RpWorldSector *sect;
 };
 
+#ifdef GTASA_LIBRW_NATIVE
+struct RpMaterial
+{
+    RwTexture *texture;
+    RwRGBA color;
+    RwSurfaceProperties surfaceProps;
+    RxPipeline *pipeline;
+    RwInt32 refCount;
+};
+#else
 struct RpMaterial
 {
     RwTexture *texture;
@@ -516,6 +549,7 @@ struct RpMaterial
     RwInt16 refCount;
     RwInt16 pad;
 };
+#endif
 
 typedef RpMaterial *(*RpMaterialCallBack)(RpMaterial *, void *);
 
@@ -641,6 +675,27 @@ struct RpVertexNormal
 
 typedef RpWorldSector *(*RpWorldSectorCallBackRender)(RpWorldSector *);
 
+#ifdef GTASA_LIBRW_NATIVE
+struct RpWorld
+{
+    RwObject object;
+    RwLinkList lightList;            /* Those with a position. */
+    RwLinkList directionalLightList; /* The others. */
+    RwLinkList clumpList;
+    /* PC's, after librw's object. */
+    RwUInt32 flags;
+    RpWorldRenderOrder renderOrder;
+    RpMaterialList matList;
+    RpSector *rootSector;
+    RwInt32 numTexCoordSets;
+    RwInt32 numClumpsInWorld;
+    RwLLLink *currentClumpLink;
+    RwV3d worldOrigin;
+    RwBBox boundingBox;
+    RpWorldSectorCallBackRender renderCallBack;
+    RxPipeline *pipeline;
+};
+#else
 struct RpWorld
 {
     RwObject object;
@@ -659,6 +714,7 @@ struct RpWorld
     RpWorldSectorCallBackRender renderCallBack;
     RxPipeline *pipeline;
 };
+#endif
 
 typedef RpWorldSector *(*RpWorldSectorCallBack)(RpWorldSector *, void *);
 
@@ -713,6 +769,25 @@ struct rpWorldChunkInfo34000
     RwInt32 format;
 };
 
+#ifdef GTASA_LIBRW_NATIVE
+struct RpLight
+{
+    RwObjectHasFrame object;
+    RwReal radius;
+    RwRGBAReal color;
+    RwReal minusCosAngle;
+    RwLLLink inWorld;
+    /* librw's clump and world links, and saved callback. */
+    void *clump;
+    RwLLLink inClumpLink;
+    void *world;
+    void *originalSync;
+    /* PC's, after librw's object. */
+    RwLinkList WorldSectorsInLight;
+    RwUInt16 lightFrame;
+    RwUInt16 pad;
+};
+#else
 struct RpLight
 {
     RwObjectHasFrame object;
@@ -724,7 +799,21 @@ struct RpLight
     RwUInt16 lightFrame;
     RwUInt16 pad;
 };
+#endif
 
+#ifdef GTASA_LIBRW_NATIVE
+struct RpClump
+{
+    RwObject object;
+    RwLinkList atomicList;
+    RwLinkList lightList;
+    RwLinkList cameraList;
+    void *world; /* librw's */
+    RwLLLink inWorldLink;
+    /* PC's, after librw's object. */
+    RpClumpCallBack callback;
+};
+#else
 struct RpClump
 {
     RwObject object;
@@ -734,6 +823,7 @@ struct RpClump
     RwLLLink inWorldLink;
     RpClumpCallBack callback;
 };
+#endif
 
 struct RpWorldSector
 {
@@ -766,6 +856,28 @@ struct RpBuildMeshTriangle
     RwUInt16 pipelineIndex;
 };
 
+#ifdef GTASA_LIBRW_NATIVE
+struct RpGeometry
+{
+    RwObject object;
+    RwUInt32 flags;
+    RwUInt16 lockedSinceLastInst;
+    RwInt32 numTriangles;
+    RwInt32 numVertices;
+    RwInt32 numMorphTargets;
+    RwInt32 numTexCoordSets;
+    RpTriangle *triangles;
+    RwRGBA *preLitLum;
+    RwTexCoords *texCoords[rwMAXTEXTURECOORDS];
+    RpMorphTarget *morphTarget;
+    RpMaterialList matList;
+    RpMeshHeader *mesh;
+    void *instanceData; /* librw's */
+    RwInt32 refCount;
+    /* PC's, after librw's object. */
+    RwResEntry *repEntry;
+};
+#else
 struct RpGeometry
 {
     RwObject object;
@@ -784,6 +896,7 @@ struct RpGeometry
     RwResEntry *repEntry;
     RpMorphTarget *morphTarget;
 };
+#endif
 
 struct RpMeshHeader
 {

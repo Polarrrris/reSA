@@ -388,6 +388,8 @@ endif()
 set(use_rwvk OFF)
 if(GTASA_LIBRW_DIR AND GTASA_RWVK_DIR AND GTASA_LIBRW_REGISTRY)
   set(use_rwvk ON)
+  # The game's RenderWare structures take librw's layout (librw/native_layout.cpp).
+  target_compile_definitions(gtasa_port_flags INTERFACE GTASA_LIBRW_NATIVE)
   if(NOT VULKAN_FOUND OR NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT EXISTS "${GTASA_RWVK_DIR}/src/vulkan/vkborrow.h")
     message(FATAL_ERROR "GTASA_RWVK_DIR needs Linux, Vulkan and the fork's host interface")
   endif()
