@@ -131,7 +131,6 @@ enum PortEventType
     PORT_EVENT_QUIT,          // the window was closed (WM_CLOSE)
     PORT_EVENT_FOCUS,         // down: gained (WM_ACTIVATE/WM_SETFOCUS), else lost
     PORT_EVENT_MINIMISED,     // down: minimised, else restored
-    PORT_EVENT_RESIZE,        // x, y: the client area's new size (WM_SIZE)
     PORT_EVENT_KEY,           // key: an RsKeyCodes or a character, as gtaTranslateKey gives them
     PORT_EVENT_MOUSE_MOVE,    // x, y: the cursor in the client area (WM_MOUSEMOVE)
     PORT_EVENT_PADS_CHANGED,  // a pad was plugged in or unplugged (no Windows message: PC has no hot-plug, #4641)

@@ -499,8 +499,8 @@ void AddMode(PortVideoMode *modes, int &count, int maxModes, int width, int heig
 
 // The display's own modes, and the standard sizes up to the desktop's. Every one is full-screen as on PC, where the
 // game only offers exclusive modes; the window shows it on the desktop's full screen (SDL_WINDOW_FULLSCREEN_DESKTOP),
-// with no mode change, and the renderer scales the game's back buffer to it. $GTASA_PORT_WINDOWED keeps it a window of
-// the mode's size instead.
+// with no mode change, and the renderer scales the game's back buffer to it. $GTASA_PORT_WINDOWED keeps it a window
+// instead, of the mode's size at first and then whatever the player or the desktop makes it.
 int PortWindowGetVideoModes(PortVideoMode *modes, int maxModes)
 {
     int count = 0;
@@ -555,7 +555,8 @@ SDL_Window *MakeWindow(const char *title, int width, int height, bool fullScreen
     // the window's points, which the compositor stretched, blurred: at 1.5 a full-screen game, a 1920x1080 mode
     // included, was drawn into 1280x720. sdl2-compat's default (SCALE_TO_DISPLAY=1) makes a window's points its pixels
     // anyway, and X11 has no window scale: there it changes nothing
-    Uint32 flags = SDL_WINDOW_HIDDEN | SDL_WINDOW_ALLOW_HIGHDPI | (fullScreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
+    // Resizable: a window of a fixed size is a dialog to a tiling desktop (niri, Sway), which floats it over the others
+    Uint32 flags = SDL_WINDOW_HIDDEN | SDL_WINDOW_ALLOW_HIGHDPI | SDL_WINDOW_RESIZABLE | (fullScreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
     if (vulkanWindow)
         // the Vulkan backend's (#4685, #4687): its surface on the window, made by the backend
         flags |= SDL_WINDOW_VULKAN;
@@ -587,6 +588,8 @@ SDL_Window *MakeWindow(const char *title, int width, int height, bool fullScreen
                                         SDL_WINDOWPOS_CENTERED_DISPLAY(chosenDisplay),
                                         offscreen && desktop.w > width ? desktop.w : width,
                                         offscreen && desktop.h > height ? desktop.h : height, flags);
+    if (made && !fullScreen)
+        SDL_SetWindowMinimumSize(made, 320, 240);
     if (made)
         CatchXServerLoss();  // the GL paths may have changed the video driver (StartGL)
     if (made && offscreen) {
@@ -973,14 +976,8 @@ bool PortWindowPollEvent(PortEvent *event)
                 event->type = PORT_EVENT_MINIMISED;
                 event->down = sdl.window.event == SDL_WINDOWEVENT_MINIMIZED;
                 return true;
-            case SDL_WINDOWEVENT_SIZE_CHANGED:
-                // full screen, the window is the desktop's size and the camera keeps the mode's
-                if (windowFullScreen)
-                    break;
-                event->type = PORT_EVENT_RESIZE;
-                event->x = sdl.window.data1;
-                event->y = sdl.window.data2;
-                return true;
+            // A new size changes nothing in the game: its resolution is the video mode's, and the swap scales the
+            // picture to the window, full screen or not (GameRect maps the mouse back)
             }
             break;
         case SDL_KEYDOWN:

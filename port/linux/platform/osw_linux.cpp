@@ -551,9 +551,8 @@ extern "C" char **GetVideoModeStringArray_()
 }
 
 // PC's RwD3D9ChangeVideoMode resizes the window with SetWindowPos, whose WM_SIZE (sent at once) resizes the camera
-// (rsCAMERASIZE) to the mode's size before SetupBackBufferVertex sizes the post effects' front buffer from it. SDL's
-// resize comes at the next message loop, and never while full screen, so the camera's resize is done here, as the
-// WM_SIZE would; a windowed resize event of the same size then changes nothing. Without it the front buffer kept the
+// (rsCAMERASIZE) to the mode's size before SetupBackBufferVertex sizes the post effects' front buffer from it. The
+// port's window has a size of its own, so the camera's resize is done here, as the WM_SIZE would. Without it the front buffer kept the
 // old mode's size under a larger camera (#4637)
 static void SaveVideoModeSize(RwInt32 mode);  // below, with the start-up's selection
 
@@ -1700,12 +1699,6 @@ static void HandleEvent(const PortEvent &event)
         break;
     case PORT_EVENT_MINIMISED:
         windowMinimised = event.down;
-        break;
-    case PORT_EVENT_RESIZE:
-        if (bRWInitialised && event.x > 0 && event.y > 0) {
-            RwRect rect = {0, 0, event.x, event.y};
-            RsEventHandler(rsCAMERASIZE, &rect);
-        }
         break;
     case PORT_EVENT_KEY: {
         RsKeyCodes ck = (RsKeyCodes)event.key;
