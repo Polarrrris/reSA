@@ -1,6 +1,8 @@
 #include "fx_abi.h"
 #include <string.h>
 #include "resample_abi.h"
+#define RwImageCreateResample(...) NULL /* Until rw::MatFX replaces this file. */
+#define RwImageApplyMask(...) NULL
 #define ABI __attribute__((visibility("default")))
 static LibrwFXHost fx;
 void LibrwBindFX(const LibrwFXHost *host) { fx = host ? *host : (LibrwFXHost){0}; }

@@ -1210,7 +1210,11 @@ void CClothesBuilder::BuildBoneIndexConversionTable(uint8 *pTable, RpHAnimHierar
 RwTexture *CClothesBuilder::CopyTexture(RwTexture *pSrc)
 {
     RwRaster *pSrcRaster = RwTextureGetRaster(pSrc);
+#ifdef GTASA_LIBRW_NATIVE
+    uint32 format = (RwRasterGetFormat(pSrcRaster) & ~(rwRASTERFORMATAUTOMIPMAP | rwRASTERFORMATMIPMAP)) >> 8;
+#else
     uint32 format = pSrcRaster->cFormat & ~((rwRASTERFORMATAUTOMIPMAP | rwRASTERFORMATMIPMAP) >> 8);
+#endif
 
     RwRaster *pDestRaster = RwRasterCreate(RwRasterGetWidth(pSrcRaster), RwRasterGetHeight(pSrcRaster),
                                            pSrcRaster->depth, (format << 8) | rwRASTERTYPETEXTURE);

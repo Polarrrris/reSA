@@ -24,7 +24,7 @@ static RwBool systemRequest(RwInt32 op, void *out, void *in, RwInt32 value)
         display.stop();
         LibrwReleaseIm2D();
         return TRUE;
-    case rwDEVICESYSTEMSTANDARDS: return LibrwRasterStandards(out, value);
+    case rwDEVICESYSTEMSTANDARDS: return TRUE;
     case rwDEVICESYSTEMGETID:
         if (!out) return FALSE;
         *(RwUInt16 *)out = rwID_PCOGL;

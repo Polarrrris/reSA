@@ -1,19 +1,16 @@
 // The engine: rw::Engine owns the globals, the modules and the memory. RwEngineInstance is rw::engine, with PC's
 // globals after librw's fields and the engine plugins after those.
 #include "native.h"
-#include "../librw/device_abi.h"
+#include "raster.h"
 extern "C" {
 #include "../librw/engine_abi.h"
-#include "../librw/raster_abi.h"
 #include "../librw/services_abi.h"
 #include "../librw/pools.h"
 #include "RenderWare/src/plcore/badevice.h"
 #include "../librw/attach_abi.h"
 #include "../librw/camera_abi.h"
-#include "../librw/images_abi.h"
 #include "../librw/immediate_abi.h"
 #include "../librw/resources_abi.h"
-#include "../librw/textures_abi.h"
 #include "RenderWare/src/pipe/p2/bapipe.h"
 }
 #include <cstddef>
@@ -62,8 +59,7 @@ void *systemCalloc(size_t n, size_t bytes, RwUInt32) { return calloc(n, bytes); 
 
 bool attachModules()
 {
-    return LibrwRegisterCameras() && LibrwRegisterImages() &&
-           LibrwRegisterRasters() && LibrwRegisterTextures() &&
+    return LibrwRegisterCameras() &&
            RwEngineRegisterPlugin(sizeof(rwPipeGlobals), rwID_PIPEMODULE, _rwRenderPipelineOpen,
                                   _rwRenderPipelineClose) >= 0 &&
            RwEngineRegisterPlugin(sizeof(rwImmediGlobals), rwID_IMMEDIATEMODULE, _rwIm3DOpen, _rwIm3DClose) >= 0 &&
@@ -178,6 +174,7 @@ NATIVE RwBool RwEngineInit(const RwMemoryFunctions *memory, RwUInt32, RwUInt32 a
     native::sizeObjects();
     rw::MemoryFunctions functions = {allocate, resize, release, NULL, NULL};
     if (rw::Engine::init(&functions)) {
+        native::registerRasters();
         if (attachModules()) {
             closed.engineStatus = rwENGINESTATUSINITED;
             return TRUE;
@@ -186,6 +183,19 @@ NATIVE RwBool RwEngineInit(const RwMemoryFunctions *memory, RwUInt32, RwUInt32 a
     }
     LibrwServicesClose();
     return FALSE;
+}
+
+// librw's own file reading goes through the game's files.
+static long tell(void *file) { return RWSRCGLOBAL(fileFuncs).rwftell(file); }
+static void useFiles(const RwFileFunctions &files, rw::FileFunctions &out)
+{
+    out.rwfopen = files.rwfopen;
+    out.rwfclose = files.rwfclose;
+    out.rwfseek = files.rwfseek;
+    out.rwftell = tell;
+    out.rwfread = files.rwfread;
+    out.rwfwrite = files.rwfwrite;
+    out.rwfeof = files.rwfeof;
 }
 
 static void close()
@@ -203,6 +213,8 @@ NATIVE RwBool RwEngineOpen(RwEngineOpenParams *params)
     memset(tail(rw::engine), 0, rw::Engine::s_plglist.size - own);
     memcpy(tail(rw::engine), tail(&closed), globals);
     RwEngineInstance = rw::engine;
+    useFiles(RWSRCGLOBAL(fileFuncs), rw::engine->filefuncs);
+    native::bindRasters();
     if (!_rwDeviceSystemRequest(&device.driver, rwDEVICESYSTEMREGISTER, &RWSRCGLOBAL(dOpenDevice),
                                 &RWSRCGLOBAL(memoryFuncs), 0) ||
         !_rwDeviceSystemRequest(&device.driver, rwDEVICESYSTEMOPEN, NULL, params, 0)) {
@@ -218,7 +230,6 @@ NATIVE RwBool RwEngineStart(void)
 {
     if (!in(rwENGINESTATUSOPENED)) return fail(E_RW_BADENGINESTATE);
     if (!ask(rwDEVICESYSTEMSTART) || !rw::Engine::start()) return FALSE;
-    RwImageSetGamma(RWSRCGLOBAL(dOpenDevice).gammaCorrection);
     ask(rwDEVICESYSTEMFINALIZESTART);
     RWSRCGLOBAL(engineStatus) = rwENGINESTATUSSTARTED;
     return TRUE;

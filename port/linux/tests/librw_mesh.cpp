@@ -80,7 +80,7 @@ struct Map { RwRaster raster; LibrwRasterState state; RwTexture texture; PortTex
 extern "C" LibrwRasterState *LibrwRasterData(const RwRaster *r) { return &reinterpret_cast<Map *>(const_cast<RwRaster *>(r))->state; }
 static void open(Map &m, bool alpha)
 {
-    m.raster.cFormat = rwRASTERFORMATMIPMAP >> 8;
+    m.raster.cFormat = rwRASTERFORMATMIPMAP;
     m.device.mips = true;
     m.state.tex = &m.device;
     m.state.alpha = alpha;

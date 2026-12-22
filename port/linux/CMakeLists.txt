@@ -759,27 +759,26 @@ if(GTASA_LIBRW_DIR)
                                   COMPILE_DEFINITIONS RW_NULL COMPILE_OPTIONS "-std=gnu++11;-fvisibility=hidden")
       add_library(gtasa_registry OBJECT ${native_sources} librw/mesh_entry.c librw/game_records.c
                   librw/object_abi.c librw/graph_abi.c librw/geometry_abi.c librw/mesh_abi.c librw/mesh_topology.c
-                  librw/dictionary_abi.c librw/txd_abi.c librw/attach_abi.c
+                  librw/dictionary_abi.c librw/attach_abi.c
                   librw/keyframe_abi.c librw/hierarchy_abi.c
                   librw/animation_abi.c librw/uv_animation.c librw/uv_math.c librw/uv_material.c
                   librw/camera_abi.c librw/camera_projection.c librw/camera_links.c
                   librw/camera_view.c librw/clumps_abi.c
-                  librw/fx_abi.c librw/fx_stream.c librw/images_abi.c
-                  librw/image_io.c librw/image_stream.c
+                  librw/fx_abi.c librw/fx_stream.c
+                 
                   librw/immediate_abi.c librw/lights_abi.c
-                  librw/plugins_abi.c librw/raster_abi.c librw/raster_pixels.c
-                  librw/materials_abi.c librw/material_list.c librw/palette_abi.c librw/resample_abi.c librw/resources_abi.c librw/rx_abi.c
+                  librw/plugins_abi.c
+                  librw/materials_abi.c librw/material_list.c librw/resources_abi.c librw/rx_abi.c
                   librw/sector_abi.c librw/usage_abi.c librw/device_light_abi.c
-                  librw/textures_abi.c librw/texture_images.c librw/dxt.c librw/native_texture.c librw/world_abi.c
+                  librw/dxt.c librw/world_abi.c
                   librw/world_links.c librw/world_stream.c)
       set_property(SOURCE librw/world_abi.c librw/world_links.c librw/world_stream.c librw/clumps_abi.c
                    APPEND PROPERTY COMPILE_OPTIONS "-iquote${ROOT}/src/RenderWare/world")
-      target_sources(gtasa_librw_ui PRIVATE librw/native_png.cpp)
       if(NOT GTASA_PORT_SANITIZE) # Its runtime is in the executable.
         target_link_options(gtasa_librw_ui PRIVATE -Wl,-z,defs)
       endif()
       target_sources(gtasa_platform PRIVATE librw/game_plugins.cpp platform/librw_engine.c)
-      target_sources(gtasa_registry PRIVATE librw/device_system.c librw/display_im2d.c librw/raster_ops.c)
+      target_sources(gtasa_registry PRIVATE librw/device_system.c librw/display_im2d.c)
       target_sources(gtasa_renderer PRIVATE librw/draw.cpp ${display_sources} ${mesh_sources}
                      ${host_sources})
       set_property(SOURCE ${display_sources} ${mesh_sources} ${host_sources} tests/librw_device.cpp tests/librw_mesh.cpp

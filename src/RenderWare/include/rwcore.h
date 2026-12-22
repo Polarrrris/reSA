@@ -265,7 +265,11 @@
 #define RwImageSetStride(_image, _stride) ((_image)->stride = (_stride), (_image))
 #define RwRasterGetDepth(_raster) ((_raster)->depth)
 #define RwRasterGetFormat(_raster) RwRasterGetFormatMacro(_raster)
+#ifdef GTASA_LIBRW_NATIVE /* librw keeps the format where the flags have it. */
+#define RwRasterGetFormatMacro(_raster) (((_raster)->cFormat) & rwRASTERFORMATMASK)
+#else
 #define RwRasterGetFormatMacro(_raster) ((((_raster)->cFormat) & (rwRASTERFORMATMASK >> 8)) << 8)
+#endif
 #define RwRasterGetHeight(_raster) ((_raster)->height)
 #define RwRasterGetStride(_raster) ((_raster)->stride)
 #define RwRasterGetWidth(_raster) ((_raster)->width)
