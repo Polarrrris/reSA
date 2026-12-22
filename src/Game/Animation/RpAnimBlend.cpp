@@ -12,6 +12,9 @@ struct AnimBlendInterpolatorInfo
     RwInt32 typeID;
     RwInt32 interpKeyFrameSize;
     RwInt32 animKeyFrameSize;
+#ifdef GTASA_LIBRW_NATIVE // as rtanim.h's
+    RwInt32 customDataSize;
+#endif
     RtAnimKeyFrameApplyCallBack keyFrameApplyCB;
     RtAnimKeyFrameBlendCallBack keyFrameBlendCB;
     RtAnimKeyFrameInterpolateCallBack keyFrameInterpolateCB;
@@ -20,7 +23,9 @@ struct AnimBlendInterpolatorInfo
     RtAnimKeyFrameStreamReadCallBack keyFrameStreamReadCB;
     RtAnimKeyFrameStreamWriteCallBack keyFrameStreamWriteCB;
     RtAnimKeyFrameStreamGetSizeCallBack keyFrameStreamGetSizeCB;
+#ifndef GTASA_LIBRW_NATIVE
     RwInt32 customDataSize;
+#endif
 };
 
 RwInt32 ClumpOffset;

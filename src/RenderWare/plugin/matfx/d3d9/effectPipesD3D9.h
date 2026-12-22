@@ -15,7 +15,9 @@ struct MatFXBumpMapData
     RwTexture *texture;
     RwTexture *bumpTexture;
     RwReal coef;
+#ifndef GTASA_LIBRW_NATIVE
     RwReal invBumpWidth;
+#endif
 };
 
 struct MatFXDualData

@@ -69,6 +69,7 @@ for _ in {1..50}; do
 done
 kill -TERM "$pid"
 wait "$pid"
+grep 'librw: objects left' "$log" || true
 grep -E 'renderer: (frame .* written to|back buffer |smooth gradients (off:|on:)|antialiasing: FXAA)' "$log"
 if [[ -n ${GTASA_PORT_SCREENSHOT_WINDOW+x} ]]; then
     grep -q 'window written to' "$log"

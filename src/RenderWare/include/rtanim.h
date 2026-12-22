@@ -71,18 +71,22 @@ struct RtAnimInterpolator
     RtAnimAnimation *pCurrentAnim;
     RwReal currentTime;
     void *pNextFrame;
+#ifndef GTASA_LIBRW_NATIVE /* librw has neither. */
     RtAnimCallBack pAnimCallBack;
     void *pAnimCallBackData;
     RwReal animCallBackTime;
     RtAnimCallBack pAnimLoopCallBack;
     void *pAnimLoopCallBackData;
+#endif
     RwInt32 maxInterpKeyFrameSize;
     RwInt32 currentInterpKeyFrameSize;
     RwInt32 currentAnimKeyFrameSize;
     RwInt32 numNodes;
+#ifndef GTASA_LIBRW_NATIVE
     RwBool isSubInterpolator;
     RwInt32 offsetInParent;
     RtAnimInterpolator *parentAnimation;
+#endif
     RtAnimKeyFrameApplyCallBack keyFrameApplyCB;
     RtAnimKeyFrameBlendCallBack keyFrameBlendCB;
     RtAnimKeyFrameInterpolateCallBack keyFrameInterpolateCB;
@@ -102,6 +106,9 @@ struct RtAnimInterpolatorInfo
     RwInt32 typeID;
     RwInt32 interpKeyFrameSize;
     RwInt32 animKeyFrameSize;
+#ifdef GTASA_LIBRW_NATIVE
+    RwInt32 customDataSize;
+#endif
     RtAnimKeyFrameApplyCallBack keyFrameApplyCB;
     RtAnimKeyFrameBlendCallBack keyFrameBlendCB;
     RtAnimKeyFrameInterpolateCallBack keyFrameInterpolateCB;
@@ -110,7 +117,9 @@ struct RtAnimInterpolatorInfo
     RtAnimKeyFrameStreamReadCallBack keyFrameStreamReadCB;
     RtAnimKeyFrameStreamWriteCallBack keyFrameStreamWriteCB;
     RtAnimKeyFrameStreamGetSizeCallBack keyFrameStreamGetSizeCB;
+#ifndef GTASA_LIBRW_NATIVE
     RwInt32 customDataSize;
+#endif
 };
 
 struct RtAnimKeyFrameHeader

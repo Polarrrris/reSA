@@ -1940,14 +1940,14 @@ extern "C" int PortLibrwCheck(const char *splash, const char *archive);
 #endif
 
 #ifdef GTASA_LIBRW_OBJECT_ABI
-extern "C" RwBool PortBindLibrwEngine(void);
-extern "C" RwBool PortBindLibrwDevice(void);
+void PortBindLibrwDevice(rwFnFopen openFile);
+static void *OpenAsset(const char *name, const char *mode) { return fopen(name, mode); }
 #endif
 
 int main(int argc, char **argv)
 {
 #ifdef GTASA_LIBRW_OBJECT_ABI
-    if (!PortBindLibrwEngine() || !PortBindLibrwDevice()) return 1;
+    PortBindLibrwDevice(OpenAsset);
 #endif
     bool8 firstRun = true;
     RwV2d pos;

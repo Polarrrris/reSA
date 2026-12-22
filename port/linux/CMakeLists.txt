@@ -744,49 +744,39 @@ if(GTASA_LIBRW_DIR)
                          ${ROOT}/src/Game/Renderer/2dEffect.cpp ${ROOT}/src/Game/Collision/CollisionPlugin.cpp)
       set_property(SOURCE ${record_sources} APPEND PROPERTY COMPILE_DEFINITIONS GTASA_LIBRW_RECORDS)
       set_property(SOURCE ${record_sources} APPEND PROPERTY INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/librw")
-      set_source_files_properties(librw/rx_abi.c librw/resources_abi.c
-                                  PROPERTIES COMPILE_DEFINITIONS GTASA_LIBRW_OBJECT_ABI)
       set(object_abi_sources
                              platform/osw_linux.cpp
-                             platform/librw_engine.c
                              ${ROOT}/src/Game/RwStuff/TxdLoad.cpp
                              ${ROOT}/src/Game/Core/FileLoader_overlay.cpp)
       set_property(SOURCE ${object_abi_sources} APPEND PROPERTY INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/librw")
       set_property(SOURCE ${object_abi_sources} APPEND PROPERTY COMPILE_DEFINITIONS GTASA_LIBRW_OBJECT_ABI)
-      # The game's RenderWare API on librw's own objects. What is not in native/ yet is the C reader's, in librw/.
+      # The game's RenderWare API on librw's own objects.
       file(GLOB native_sources native/*.cpp)
       set_source_files_properties(${native_sources} PROPERTIES INCLUDE_DIRECTORIES "${GTASA_RWVK_DIR}"
                                   COMPILE_DEFINITIONS RW_NULL COMPILE_OPTIONS "-std=gnu++11;-fvisibility=hidden")
-      add_library(gtasa_registry OBJECT ${native_sources} librw/mesh_entry.c librw/game_records.c
-                  librw/dictionary_abi.c librw/attach_abi.c librw/keyframe_abi.c librw/hierarchy_abi.c
-                  librw/animation_abi.c librw/uv_animation.c librw/uv_math.c librw/uv_material.c
-                  librw/fx_abi.c librw/fx_stream.c librw/immediate_abi.c librw/plugins_abi.c
-                  librw/resources_abi.c librw/rx_abi.c librw/device_light_abi.c librw/dxt.c)
+      add_library(gtasa_registry OBJECT ${native_sources} librw/game_records.c librw/dxt.c)
       if(NOT GTASA_PORT_SANITIZE) # Its runtime is in the executable.
         target_link_options(gtasa_librw_ui PRIVATE -Wl,-z,defs)
       endif()
-      target_sources(gtasa_platform PRIVATE librw/game_plugins.cpp platform/librw_engine.c)
-      target_sources(gtasa_registry PRIVATE librw/device_system.c librw/display_im2d.c)
-      target_sources(gtasa_renderer PRIVATE librw/draw.cpp ${display_sources} ${mesh_sources}
-                     ${host_sources})
+      target_sources(gtasa_platform PRIVATE librw/game_plugins.cpp)
+      target_sources(gtasa_renderer PRIVATE ${display_sources} ${mesh_sources} ${host_sources})
       set_property(SOURCE ${display_sources} ${mesh_sources} ${host_sources} tests/librw_device.cpp tests/librw_mesh.cpp
                    tests/librw_present.cpp tests/librw_screen.cpp APPEND PROPERTY COMPILE_OPTIONS -std=gnu++11)
       # Every raster consumer, including the importer and custom pipes, must agree.
       target_compile_definitions(gtasa_renderer PRIVATE GTASA_LIBRW_RASTER)
       target_include_directories(gtasa_renderer PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/librw")
-      set_property(SOURCE librw/draw.cpp APPEND PROPERTY COMPILE_OPTIONS -std=gnu++11)
       set_target_properties(gtasa_registry PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
       target_link_libraries(gtasa_registry PRIVATE gtasa_port_flags)
       target_sources(gtasa_librw_ui PRIVATE $<TARGET_OBJECTS:gtasa_registry>)
-      set_property(SOURCE librw/skin_reader.c APPEND PROPERTY COMPILE_DEFINITIONS GTASA_LIBRW_OBJECT_ABI)
-      target_sources(gtasa_registry PRIVATE librw/services_abi.c
-                     librw/skin_abi.c librw/skin_pose.c librw/skin_split.c librw/skin_reader.c librw/matfx_pipeline.c librw/hanim_reader.c librw/bbox_abi.c)
       add_executable(librw_dxt_test tests/librw_dxt.cpp ${RENDERER_DIR}/RWMBR/SDK/driver/mbr/DXTTextureSwizzler.cpp)
       target_include_directories(librw_dxt_test PRIVATE librw ${RENDERER_DIR} ${ROOT}/thirdparty/glad/include)
       target_compile_options(librw_dxt_test PRIVATE -UNDEBUG -ffunction-sections -fdata-sections)
       target_link_options(librw_dxt_test PRIVATE -Wl,--gc-sections)
       target_link_libraries(librw_dxt_test PRIVATE gtasa_librw_ui)
       add_test(NAME librw_dxt COMMAND librw_dxt_test)
+      add_executable(librw_native_test tests/librw_native.cpp)
+      target_link_libraries(librw_native_test PRIVATE gtasa_librw_ui)
+      set_property(SOURCE tests/librw_native.cpp APPEND PROPERTY COMPILE_OPTIONS -std=gnu++11)
       add_executable(librw_present_test tests/librw_present.cpp renderer/present.cpp)
       add_executable(librw_screen_test tests/librw_screen.cpp renderer/screen.cpp
                      ${RENDERER_DIR}/RWMBR/SDK/gl2toes2/EmuMatrices.cpp ${RQ_DIR}/RQMath.cpp)
@@ -794,7 +784,7 @@ if(GTASA_LIBRW_DIR)
                      ${RENDERER_DIR}/RWMBR/SDK/gl2toes2/EmuMatrices.cpp ${RQ_DIR}/RQMath.cpp)
       add_executable(librw_mesh_test tests/librw_mesh.cpp ${mesh_sources})
       target_link_libraries(librw_mesh_test PRIVATE gtasa_librw_ui)
-      foreach(test IN ITEMS librw_device librw_mesh librw_present librw_screen)
+      foreach(test IN ITEMS librw_device librw_mesh librw_native librw_present librw_screen)
         target_link_libraries(${test}_test PRIVATE gtasa_port_flags gtasa_glad)
         target_include_directories(${test}_test PRIVATE "${GTASA_RWVK_DIR}/src/vulkan" librw ${RENDERER_DIR} ${ROOT}/src/Game ${ROOT}/src/RenderWare)
         target_compile_definitions(${test}_test PRIVATE GTASA_LIBRW_RASTER)
@@ -803,14 +793,16 @@ if(GTASA_LIBRW_DIR)
         add_test(NAME ${test} COMMAND ${test}_test)
       endforeach()
     endif()
-    add_library(gtasa_pools OBJECT librw/pools.c)
-    set_target_properties(gtasa_pools PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
-    target_link_libraries(gtasa_pools PRIVATE gtasa_port_flags)
-    target_sources(gtasa_librw_ui PRIVATE $<TARGET_OBJECTS:gtasa_pools>)
-    add_executable(librw_pools_test librw/pools_test.c)
-    target_compile_options(librw_pools_test PRIVATE -UNDEBUG)
-    target_link_libraries(librw_pools_test PRIVATE gtasa_port_flags gtasa_librw_ui)
-    add_test(NAME librw_pools COMMAND librw_pools_test)
+    if(NOT use_rwvk)
+      add_library(gtasa_pools OBJECT librw/pools.c)
+      set_target_properties(gtasa_pools PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
+      target_link_libraries(gtasa_pools PRIVATE gtasa_port_flags)
+      target_sources(gtasa_librw_ui PRIVATE $<TARGET_OBJECTS:gtasa_pools>)
+      add_executable(librw_pools_test librw/pools_test.c)
+      target_compile_options(librw_pools_test PRIVATE -UNDEBUG)
+      target_link_libraries(librw_pools_test PRIVATE gtasa_port_flags gtasa_librw_ui)
+      add_test(NAME librw_pools COMMAND librw_pools_test)
+    endif()
     target_link_libraries(gta_sa PRIVATE gtasa_librw_ui)
   endif()
   if(GL_BACKEND_FOUND AND NOT GTASA_LIBRW_REGISTRY)

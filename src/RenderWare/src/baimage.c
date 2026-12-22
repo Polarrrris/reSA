@@ -3,9 +3,6 @@
 
 #include <math.h>
 #include <string.h>
-#ifdef GTASA_LIBRW_OBJECT_ABI
-#include "images_abi.h"
-#endif
 
 /* The file's RCS id, which the exe holds with these bytes */
 static const char rcsid[] = "@@@@(#)$Id: //RenderWare/RW36Active/rwsdk/src/baimage.c#1 $";
@@ -73,11 +70,9 @@ static RwUInt8 *ImageGetScratchMem(RwInt32 size);
 
 static RwChar *ImageDetermineExtender(RwChar *pathname, void *data);
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 static RwBool ImageStraightCopy(RwImage *ipDestin, const RwImage *ipSource);
 
 static RwBool ImageConvertDepth(RwImage *ipDestin, const RwImage *ipSource);
-#endif
 
 void RwImageSetFreeListCreateParams(RwInt32 blockSize, RwInt32 numBlocksToPrealloc)
 {
@@ -92,34 +87,6 @@ void RwImageFormatSetFreeListCreateParams(RwInt32 blockSize, RwInt32 numBlocksTo
 }
 
 /* Original bug, as in Android: the image formats' free list takes the images' block size */
-#ifdef GTASA_LIBRW_OBJECT_ABI
-static RwImage *ImageAllocateHost(void)
-{
-    return (RwImage *)RwFreeListAlloc(RWIMAGEGLOBAL(imageFreeList), rwMEMHINTDUR_EVENT | rwID_IMAGE);
-}
-static void ImageReleaseHost(RwImage *image)
-{
-    RwFreeListFree(RWIMAGEGLOBAL(imageFreeList), image);
-}
-static void *ImageAllocatePixelsHost(RwUInt32 bytes)
-{
-    return RwMalloc(bytes, rwMEMHINTDUR_EVENT | rwID_IMAGE);
-}
-static void ImageReleasePixelsHost(void *pixels)
-{
-    RwFree(pixels);
-}
-static void *ImageResizePathHost(void *path, RwUInt32 bytes)
-{
-    return RwRealloc(path, bytes,
-                     rwID_IMAGEMODULE | rwMEMHINTDUR_GLOBAL | rwMEMHINTFLAG_RESIZABLE);
-}
-static void ImagePathNoMemoryHost(RwInt32 bytes)
-{
-    RWERRORCORE((E_RW_NOMEM, bytes));
-}
-#endif
-
 void *_rwImageOpen(void *instance, RwInt32 offset, RwInt32 size)
 {
     imageModule.globalsOffset = offset;
@@ -177,13 +144,6 @@ void *_rwImageOpen(void *instance, RwInt32 offset, RwInt32 size)
         return NULL;
     }
 
-#ifdef GTASA_LIBRW_OBJECT_ABI
-    const LibrwImageHost host = {&imageTKList, ImageAllocateHost, ImageReleaseHost,
-                                 ImageAllocatePixelsHost, ImageReleasePixelsHost,
-                                 &RWIMAGEGLOBAL(imagePath), &RWIMAGEGLOBAL(imagePathSize),
-                                 ImageResizePathHost, ImagePathNoMemoryHost};
-    LibrwBindImages(&host);
-#endif
     return instance;
 }
 void *_rwImageClose(void *instance, RwInt32 offset, RwInt32 size)
@@ -222,9 +182,6 @@ void *_rwImageClose(void *instance, RwInt32 offset, RwInt32 size)
         RWIMAGEGLOBAL(imageFreeList) = NULL;
     }
 
-#ifdef GTASA_LIBRW_OBJECT_ABI
-    LibrwBindImages(NULL);
-#endif
     imageModule.numInstances--;
 
     return instance;
@@ -264,7 +221,6 @@ void _rwImageGammaCorrectArrayOfRGBA(RwRGBA *rgbaOut, RwRGBA *rgbaIn, RwInt32 nu
     }
 }
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RwImage *RwImageCreate(RwInt32 width, RwInt32 height, RwInt32 depth)
 {
     RwImage *image;
@@ -571,9 +527,6 @@ RwImage *RwImageApplyMask(RwImage *image, const RwImage *mask)
     }
 }
 
-#endif
-
-#ifndef GTASA_LIBRW_OBJECT_ABI
 const RwChar *RwImageSetPath(const RwChar *path)
 {
     RwInt32 size = (RwInt32)rwstrlen(path) + 1;
@@ -598,7 +551,6 @@ const RwChar *RwImageSetPath(const RwChar *path)
 
     return path;
 }
-#endif
 
 RwChar *RwImageGetPath(void)
 {
@@ -949,7 +901,6 @@ RwImage *RwImageReadMaskedImage(const RwChar *imageName, const RwChar *maskName)
     return image;
 }
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RwUInt32 RwRGBAToPixel(RwRGBA *rgbIn, RwInt32 rasterFormat)
 {
     RwUInt32 pixelValue;
@@ -1080,8 +1031,6 @@ RwImage *RwImageCopy(RwImage *destImage, const RwImage *sourceImage)
 
     return destImage;
 }
-
-#endif
 
 RwInt32 RwImageRegisterPlugin(RwInt32 size, RwUInt32 pluginID, RwPluginObjectConstructor constructCB,
                               RwPluginObjectDestructor destructCB, RwPluginObjectCopy copyCB)
@@ -1291,3 +1240,4 @@ RwBool RwImageSetGamma(RwReal gammaValue)
 
     return TRUE;
 }
+

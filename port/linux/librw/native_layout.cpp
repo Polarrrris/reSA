@@ -2,6 +2,8 @@
 // PC's own fields follow librw's last one, where its plugins begin.
 #include <rwcore.h>
 #include <rpworld.h>
+#include <rphanim.h>
+#include "RenderWare/plugin/matfx/effectPipes.h"
 #include <rw.h>
 #include <cstddef>
 
@@ -91,3 +93,29 @@ TAIL(RpLight, WorldSectorsInLight, Light);
 
 SAME(RpWorld, lightList, World, localLights); SAME(RpWorld, directionalLightList, World, globalLights); SAME(RpWorld, clumpList, World, clumps);
 TAIL(RpWorld, flags, World);
+
+SIZE(RxPipeline, ObjPipeline); SAME(RxPipeline, pluginData, ObjPipeline, pluginData); SAME(RxPipeline, render, ObjPipeline, impl.render);
+SAME(RpAtomic, pipeline, Atomic, pipeline);
+
+SIZE(RtAnimAnimation, Animation); SAME(RtAnimAnimation, pFrames, Animation, keyframes);
+SIZE(RtAnimInterpolatorInfo, AnimInterpolatorInfo);
+SAME(RtAnimInterpolatorInfo, customDataSize, AnimInterpolatorInfo, customDataSize);
+SAME(RtAnimInterpolatorInfo, keyFrameApplyCB, AnimInterpolatorInfo, applyCB);
+SAME(RtAnimInterpolatorInfo, keyFrameInterpolateCB, AnimInterpolatorInfo, interpCB);
+SIZE(RtAnimInterpolator, AnimInterpolator);
+SAME(RtAnimInterpolator, currentInterpKeyFrameSize, AnimInterpolator, currentInterpKeyFrameSize);
+SAME(RtAnimInterpolator, numNodes, AnimInterpolator, numNodes); SAME(RtAnimInterpolator, keyFrameApplyCB, AnimInterpolator, applyCB);
+
+SIZE(RpHAnimHierarchy, HAnimHierarchy);
+SAME(RpHAnimHierarchy, pMatrixArray, HAnimHierarchy, matrices); SAME(RpHAnimHierarchy, pNodeInfo, HAnimHierarchy, nodeInfo);
+SAME(RpHAnimHierarchy, parentFrame, HAnimHierarchy, parentFrame); SAME(RpHAnimHierarchy, currentAnim, HAnimHierarchy, interpolator);
+SIZE(RpHAnimNodeInfo, HAnimNodeInfo); SAME(RpHAnimNodeInfo, pFrame, HAnimNodeInfo, frame);
+SIZE(RpHAnimInterpFrame, HAnimInterpFrame); SAME(RpHAnimInterpFrame, t, HAnimInterpFrame, t);
+SIZE(RpHAnimKeyFrame, HAnimKeyFrame); SAME(RpHAnimKeyFrame, t, HAnimKeyFrame, t);
+
+SIZE(rpMatFXMaterialData, MatFX); SAME(rpMatFXMaterialData, flags, MatFX, type); SAME(rpMatFXMaterialData, data[1], MatFX, fx[1]);
+SAME(rpMatFXMaterialData, data[0].data.bumpMap.bumpTexture, MatFX, fx[0].bump.tex);
+SAME(rpMatFXMaterialData, data[0].data.bumpMap.coef, MatFX, fx[0].bump.coefficient);
+SAME(rpMatFXMaterialData, data[0].data.envMap.coef, MatFX, fx[0].env.coefficient);
+SAME(rpMatFXMaterialData, data[0].data.dual.dstBlendMode, MatFX, fx[0].dual.dstBlend);
+SAME(rpMatFXMaterialData, data[0].data.uvAnim.dualTransform, MatFX, fx[0].uvtransform.dualTransform);

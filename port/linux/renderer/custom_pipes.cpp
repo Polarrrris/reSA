@@ -1,35 +1,25 @@
-// The game's own pipelines (custompipes.h): the atomic node with their render callback, D3D9's
+// The game's own pipelines (custompipes.h): the mesh pipeline with their render callback, D3D9's
 // texture stage 1 and the car's specular light.
 #include "glue/custompipes.h"
 #include "mesh_pipe.h"
 #include "render_state.h"
 #include "raster_state.h"
 
-static RwBool Instance(void *object, PortMesh *mesh, const RwBool, const RwBool again)
+static RwBool InstanceSecond(const RpAtomic *atomic, PortMesh *mesh, RwBool again)
 {
-    return PortInstanceAtomic(static_cast<const RpAtomic *>(object), mesh, again, PORT_NO_SECOND);
-}
-static RwBool InstanceSecond(void *object, PortMesh *mesh, const RwBool, const RwBool again)
-{
-    return PortInstanceAtomic(static_cast<const RpAtomic *>(object), mesh, again, PORT_SECOND_SET);
+    return PortInstanceAtomic(atomic, mesh, again, PORT_SECOND_SET);
 }
 
 RxPipeline *PortPipeCreateAtomicPipe(RwUInt32 pluginId, PortPipeRenderCallBack render, RwBool texCoords1)
 {
-    RxPipeline *pipe = RxPipelineCreate();
-    if (!pipe) return NULL;
-    RxNodeDefinition *definition = PortAtomicNode();
-    RxLockedPipe *locked = RxPipelineLock(pipe);
-    if (!locked || !RxLockedPipeAddFragment(locked, NULL, definition, NULL) || !RxLockedPipeUnlock(locked)) {
-        RxPipelineDestroy(pipe);
-        return NULL;
-    }
-    PortMeshNode *node = PortNodeData(RxPipelineFindNodeByName(pipe, definition->name, NULL, NULL));
-    node->instanceCB = texCoords1 ? InstanceSecond : Instance;
-    node->renderCB = reinterpret_cast<RxOpenGLAllInOneRenderCallBack>(render);
-    pipe->pluginId = pipe->pluginData = pluginId;
-    return pipe;
+    PortMeshPipe *made = static_cast<PortMeshPipe *>(RwMalloc(sizeof(PortMeshPipe), rwMEMHINTDUR_GLOBAL));
+    if (!made) return NULL;
+    *made = PortMakeMeshPipe(pluginId, pluginId);
+    if (texCoords1) made->instance = InstanceSecond;
+    made->render = render;
+    return &made->pipe;
 }
+extern "C" void _rxPipelineDestroy(RxPipeline *pipe) { RwFree(pipe); }
 
 static PortMesh &Mesh(RwResEntry *entry, RwInt32 mesh) { return PortMeshes(entry).begin()[mesh]; }
 RwInt32 PortPipeGetNumMeshes(RwResEntry *entry) { return PortMeshes(entry).size(); }

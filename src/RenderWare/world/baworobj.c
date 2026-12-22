@@ -2,10 +2,6 @@
 #include <rpworld.h>
 
 #include "baworobj.h"
-#ifdef GTASA_LIBRW_OBJECT_ABI
-#include "lights_abi.h"
-#include "camera_abi.h"
-#endif
 /* RWERROR: rpdbgerr.h's release one, with the world plugin's ID from this folder's rpplugin.h */
 #include <rpdbgerr.h>
 
@@ -43,7 +39,6 @@ static const char rcsid[] = "@@(#)$Id: //RenderWare/RW36Active/rwsdk/world/bawor
 #define WORLDLIGHTEXTFROMCONSTLIGHT(light) ((const RpWorldLightExt *)(((const RwUInt8 *)(light)) + lightExtOffset))
 
 /* Android's (baworobj.cpp) */
-#ifndef GTASA_LIBRW_OBJECT_ABI
 typedef struct RpWorldCameraExt RpWorldCameraExt;
 
 struct RpWorldCameraExt
@@ -56,7 +51,6 @@ struct RpWorldCameraExt
     RwCameraEndUpdateFunc oldEndUpdate;
     RwObjectHasFrameSyncFunction oldSync;
 };
-#endif
 
 typedef struct RpWorldAtomicExt RpWorldAtomicExt;
 
@@ -102,9 +96,7 @@ static RwModuleInfo worldObjModule;
 
 /* Set to 0: the original's .bss has the four at the end of the file's (c925a4-c925b0), in this order, which VC6 gives
    only to definitions with an initialiser; without one, each is a common (symptom 2026-11-19-2241) */
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RwInt32 cameraExtOffset = 0;
-#endif
 RwInt32 atomicExtOffset = 0;
 RwInt32 clumpExtOffset = 0;
 RwInt32 lightExtOffset = 0;
@@ -256,10 +248,6 @@ static void *WorldObjectOpen(void *instance, RwInt32 offset, RwInt32 size)
     RWSRCGLOBAL(renderFrame) = 1;
     RWWORLDOBJGLOBAL(unk8) = 0;
 
-#ifdef GTASA_LIBRW_OBJECT_ABI
-    const LibrwWorldLightsHost host = {lightExtOffset, _rpLightTieDestroy};
-    LibrwBindWorldLights(&host);
-#endif
     worldObjModule.numInstances++;
 
     return instance;
@@ -279,15 +267,11 @@ static void *WorldObjectClose(void *instance, RwInt32 offset, RwInt32 size)
         RWWORLDOBJGLOBAL(tieFreeList) = NULL;
     }
 
-#ifdef GTASA_LIBRW_OBJECT_ABI
-    LibrwBindWorldLights(NULL);
-#endif
     worldObjModule.numInstances--;
 
     return instance;
 }
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 static RwBool SectorsInFrustumDeinitialise(RpWorldCameraExt *cameraExt)
 {
     if (cameraExt->frustumSectors)
@@ -539,7 +523,6 @@ static void *WorldDeInitCameraExt(void *object, RwInt32 offsetInObject, RwInt32 
 
     return object;
 }
-#endif
 
 static RwObjectHasFrame *WorldAtomicSync(RwObjectHasFrame *type)
 {
@@ -879,13 +862,9 @@ RwBool _rpWorldObjRegisterExtensions(void)
 
     status = RwEngineRegisterPlugin(sizeof(rpWorldObjGlobals), rwID_WORLDOBJMODULE, WorldObjectOpen, WorldObjectClose);
 
-#ifdef GTASA_LIBRW_OBJECT_ABI
-    if (!LibrwRegisterWorldCameras()) return FALSE;
-#else
     cameraExtOffset = RwCameraRegisterPlugin(sizeof(RpWorldCameraExt), rwID_WORLDOBJMODULE, WorldInitCameraExt,
                                              WorldDeInitCameraExt, WorldCopyCameraExt);
     status |= cameraExtOffset;
-#endif
 
     atomicExtOffset = RpAtomicRegisterPlugin(sizeof(RpWorldAtomicExt), rwID_WORLDOBJMODULE, WorldInitAtomicExt,
                                              WorldDeInitAtomicExt, WorldCopyAtomicExt);
@@ -931,17 +910,14 @@ RwBool _rpWorldObjRegisterExtensions(void)
         return FALSE;
     }
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
     if (!_rpWorldPipeAttach())
     {
         return FALSE;
     }
-#endif
 
     return TRUE;
 }
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RpWorld *RpWorldAddCamera(RpWorld *world, RwCamera *camera)
 {
     RpWorldCameraExt *cameraExt = WORLDCAMERAEXTFROMCAMERA(camera);
@@ -956,10 +932,8 @@ RpWorld *RpWorldAddCamera(RpWorld *world, RwCamera *camera)
 
     return world;
 }
-#endif
 
 /* PC's doesn't free the camera's list of sectors, as Android's does */
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RpWorld *RpWorldRemoveCamera(RpWorld *world, RwCamera *camera)
 {
     RpWorldCameraExt *cameraExt = WORLDCAMERAEXTFROMCAMERA(camera);
@@ -974,16 +948,13 @@ RpWorld *RpWorldRemoveCamera(RpWorld *world, RwCamera *camera)
 
     return NULL;
 }
-#endif
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RpWorld *RwCameraGetWorld(const RwCamera *camera)
 {
     const RpWorldCameraExt *cameraExt = WORLDCAMERAEXTFROMCONSTCAMERA(camera);
 
     return cameraExt->world;
 }
-#endif
 
 RpWorld *RpWorldAddAtomic(RpWorld *world, RpAtomic *atomic)
 {
@@ -1254,13 +1225,9 @@ static RpLight *WorldRemoveClumpLight(RpLight *light, void *data)
 static RwCamera *WorldRemoveClumpCamera(RwCamera *camera, void *data)
 {
     RpWorld *const world = (RpWorld *)data;
-#ifdef GTASA_LIBRW_OBJECT_ABI
-    if (world == RwCameraGetWorld(camera))
-#else
     RpWorldCameraExt *cameraExt = WORLDCAMERAEXTFROMCAMERA(camera);
 
     if (cameraExt && world == cameraExt->world)
-#endif
     {
         RpWorldRemoveCamera(world, camera);
     }
@@ -1296,7 +1263,6 @@ RpWorld *RpWorldRemoveClump(RpWorld *world, RpClump *clump)
     return NULL;
 }
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RwCamera *RwCameraForAllSectorsInFrustum(RwCamera *camera, RpWorldSectorCallBack callback, void *data)
 {
     RpWorldCameraExt *cameraExt = WORLDCAMERAEXTFROMCAMERA(camera);
@@ -1317,7 +1283,6 @@ RwCamera *RwCameraForAllSectorsInFrustum(RwCamera *camera, RpWorldSectorCallBack
 
     return camera;
 }
-#endif
 
 RpWorld *RpClumpGetWorld(const RpClump *clump)
 {
@@ -1332,9 +1297,7 @@ RpWorld *RpClumpGetWorld(const RpClump *clump)
  * pointer steps in the for statement with the count */
 RwCamera *RwCameraForAllClumpsInFrustum(RwCamera *camera, void *data)
 {
-#ifndef GTASA_LIBRW_OBJECT_ABI
     RpWorldCameraExt *cameraExt;
-#endif
     RpWorldSector **frustumSectors;
     RwInt32 i;
     RwInt32 renderFrame;
@@ -1342,13 +1305,9 @@ RwCamera *RwCameraForAllClumpsInFrustum(RwCamera *camera, void *data)
     RWWORLDOBJGLOBAL(unk8)++;
     renderFrame = RWWORLDOBJGLOBAL(unk8);
 
-#ifdef GTASA_LIBRW_OBJECT_ABI
-    for (i = LibrwCameraSectors(camera, &frustumSectors); i; i--, frustumSectors++)
-#else
     cameraExt = WORLDCAMERAEXTFROMCAMERA(camera);
     frustumSectors = cameraExt->frustumSectors;
     for (i = cameraExt->position; i != 0; i--, frustumSectors++)
-#endif
     {
         RwLLLink *cur, *end;
         RpTie dummyTie;
@@ -1402,9 +1361,7 @@ RwCamera *RwCameraForAllClumpsInFrustum(RwCamera *camera, void *data)
  * in a local, and the sector pointer stepped in the for statement's increment */
 RwCamera *RwCameraForAllAtomicsInFrustum(RwCamera *camera, RpAtomicCallBack callback, void *data)
 {
-#ifndef GTASA_LIBRW_OBJECT_ABI
     RpWorldCameraExt *cameraExt;
-#endif
     RpWorldSector **frustumSectors;
     RwInt32 i;
     RwInt32 renderFrame;
@@ -1412,13 +1369,9 @@ RwCamera *RwCameraForAllAtomicsInFrustum(RwCamera *camera, RpAtomicCallBack call
     RWWORLDOBJGLOBAL(unk8)++;
     renderFrame = RWWORLDOBJGLOBAL(unk8);
 
-#ifdef GTASA_LIBRW_OBJECT_ABI
-    for (i = LibrwCameraSectors(camera, &frustumSectors); i; i--, frustumSectors++)
-#else
     cameraExt = WORLDCAMERAEXTFROMCAMERA(camera);
     frustumSectors = cameraExt->frustumSectors;
     for (i = cameraExt->position; i; i--, frustumSectors++)
-#endif
     {
         RwLinkList *list;
         RwLLLink *cur, *end;
@@ -1463,7 +1416,6 @@ RwCamera *RwCameraForAllAtomicsInFrustum(RwCamera *camera, RpAtomicCallBack call
     return camera;
 }
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RpWorld *RpWorldAddLight(RpWorld *world, RpLight *light)
 {
     RpWorldLightExt *lightExt = WORLDLIGHTEXTFROMLIGHT(light);
@@ -1488,9 +1440,7 @@ RpWorld *RpWorldAddLight(RpWorld *world, RpLight *light)
 
     return world;
 }
-#endif
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RpWorld *RpWorldRemoveLight(RpWorld *world, RpLight *light)
 {
     RpWorldLightExt *lightExt = WORLDLIGHTEXTFROMLIGHT(light);
@@ -1503,18 +1453,14 @@ RpWorld *RpWorldRemoveLight(RpWorld *world, RpLight *light)
 
     return world;
 }
-#endif
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RpWorld *RpLightGetWorld(const RpLight *light)
 {
     const RpWorldLightExt *lightExt = WORLDLIGHTEXTFROMCONSTLIGHT(light);
 
     return lightExt->world;
 }
-#endif
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RpLight *RpLightForAllWorldSectors(RpLight *light, RpWorldSectorCallBack callback, void *data)
 {
     if (RpLightGetType(light) < rpLIGHTPOINT)
@@ -1550,4 +1496,3 @@ RpLight *RpLightForAllWorldSectors(RpLight *light, RpWorldSectorCallBack callbac
 
     return light;
 }
-#endif

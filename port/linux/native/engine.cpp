@@ -2,17 +2,8 @@
 // globals after librw's fields and the engine plugins after those.
 #include "native.h"
 #include "raster.h"
-extern "C" {
-#include "../librw/engine_abi.h"
-#include "../librw/services_abi.h"
-#include "../librw/pools.h"
-#include "RenderWare/src/plcore/badevice.h"
-#include "../librw/attach_abi.h"
-#include "../librw/immediate_abi.h"
-#include "../librw/resources_abi.h"
-#include "RenderWare/src/pipe/p2/bapipe.h"
-}
 #include <cstddef>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
@@ -35,9 +26,16 @@ RwBool fail(RwInt32 code)
     native::error(code);
     return FALSE;
 }
-RwBool ask(RwInt32 request, void *out = NULL, void *inOut = NULL, RwInt32 n = 0)
+// What the window doesn't answer: there is one sub system.
+RwBool ask(RwInt32 request, void *out = NULL, RwInt32 n = 0)
 {
-    return _rwDeviceSystemRequest(&RWSRCGLOBAL(dOpenDevice), request, out, inOut, n);
+    if (device.display.window(request, out, NULL, n)) return TRUE;
+    switch (request) {
+    case rwDEVICESYSTEMGETNUMSUBSYSTEMS: *static_cast<RwInt32 *>(out) = 1; return TRUE;
+    case rwDEVICESYSTEMGETCURRENTSUBSYSTEM: *static_cast<RwInt32 *>(out) = 0; return TRUE;
+    case rwDEVICESYSTEMSETSUBSYSTEM: if (!n) return TRUE;
+    }
+    return fail(E_RW_SYSTEMREQUEST);
 }
 RwInt32 number(RwInt32 request)
 {
@@ -57,14 +55,44 @@ void *systemMalloc(size_t bytes, RwUInt32) { return malloc(bytes); }
 void *systemRealloc(void *p, size_t bytes, RwUInt32) { return realloc(p, bytes); }
 void *systemCalloc(size_t n, size_t bytes, RwUInt32) { return calloc(n, bytes); }
 
-bool attachModules()
+// The game's files. Their ends and sizes fit 32 bits.
+RwBool exists(const RwChar *name)
 {
-    return RwEngineRegisterPlugin(sizeof(rwPipeGlobals), rwID_PIPEMODULE, _rwRenderPipelineOpen,
-                                  _rwRenderPipelineClose) >= 0 &&
-           RwEngineRegisterPlugin(sizeof(rwImmediGlobals), rwID_IMMEDIATEMODULE, _rwIm3DOpen, _rwIm3DClose) >= 0 &&
-           RwEngineRegisterPlugin(sizeof(rwResourcesGlobals), rwID_RESOURCESMODULE, _rwResourcesOpen,
-                                  _rwResourcesClose) >= 0;
+    void *file = openFile(name, "rb");
+    if (file) fclose(static_cast<FILE *>(file));
+    return file != NULL;
 }
+int closeFile(void *f) { return fclose(static_cast<FILE *>(f)); }
+size_t readFile(void *p, size_t size, size_t n, void *f) { return fread(p, size, n, static_cast<FILE *>(f)); }
+size_t writeFile(const void *p, size_t size, size_t n, void *f) { return fwrite(p, size, n, static_cast<FILE *>(f)); }
+char *getLine(char *p, int n, void *f) { return fgets(p, n, static_cast<FILE *>(f)); }
+int putLine(const char *p, void *f) { return fputs(p, static_cast<FILE *>(f)); }
+int atEnd(void *f) { return feof(static_cast<FILE *>(f)); }
+int seekFile(void *f, long offset, int from) { return fseek(static_cast<FILE *>(f), offset, from); }
+int flushFile(void *f) { return fflush(static_cast<FILE *>(f)); }
+int tellFile(void *f) { return ftell(static_cast<FILE *>(f)); }
+
+// In ASCII, whatever the locale.
+int lower(int c) { return c >= 'A' && c <= 'Z' ? c + 'a' - 'A' : c; }
+int compare(const char *a, const char *b)
+{
+    if (!a || !b) return 0;
+    while (*a && lower(*a) == lower(*b)) ++a, ++b;
+    return lower(*a) - lower(*b);
+}
+char *upperCase(char *s)
+{
+    for (char *p = s; p && *p; ++p) if (*p >= 'a' && *p <= 'z') *p -= 'a' - 'A';
+    return s;
+}
+char *lowerCase(char *s)
+{
+    for (char *p = s; p && *p; ++p) *p = lower(*p);
+    return s;
+}
+char *find(const char *s, int c) { return const_cast<char *>(strchr(s, c)); }
+char *findLast(const char *s, int c) { return const_cast<char *>(strrchr(s, c)); }
+char *findText(const char *s, const char *text) { return const_cast<char *>(strstr(s, text)); }
 }
 
 void native::error(RwInt32 code, RwUInt32 plugin)
@@ -89,48 +117,12 @@ NATIVE RwError *RwErrorGet(RwError *error)
     return error;
 }
 
-extern "C" RwBool LibrwUseObjectStores(void) { return FALSE; }
-NATIVE RwBool LibrwBindGameEngine(rwFnFopen open, RwBool, LibrwFrameImport)
+NATIVE void LibrwBindDevice(const LibrwDevice *d, rwFnFopen open)
 {
-    if (!open || rw::Engine::state != rw::Engine::Dead) return FALSE;
+    device = *d;
     openFile = open;
-    PortDescribeAnimation();
-    PortDescribeHAnim();
-    PortDescribeSkin();
-    PortDescribeFX();
-    PortDescribeUV();
-    return TRUE;
 }
-NATIVE RwBool LibrwBindDevice(const LibrwDevice *d)
-{
-    if (rw::Engine::state != rw::Engine::Dead ||
-        (d && (!d->driver.fpSystem || !d->raster.createTarget || !d->raster.deleteTarget || !d->raster.deleteTexture ||
-               !d->raster.upload || !d->raster.readRow || !d->raster.restoreViewport))) return FALSE;
-    if (d) device = *d;
-    else memset(&device, 0, sizeof(device));
-    return TRUE;
-}
-NATIVE RwDevice *_rwDeviceGetHandle(void) { return rw::Engine::state != rw::Engine::Dead ? &device.driver : NULL; }
-NATIVE const LibrwDevice *LibrwActiveDevice(void) { return rw::Engine::state != rw::Engine::Dead ? &device : NULL; }
-
-NATIVE RwBool _rwDeviceSystemRequest(RwDevice *d, RwInt32 request, void *out, void *inOut, RwInt32 n)
-{
-    if (d->fpSystem(request, out, inOut, n)) return TRUE;
-    // What a device with one subsystem needn't answer.
-    switch (request) {
-    case rwDEVICESYSTEMGETNUMSUBSYSTEMS: *static_cast<RwInt32 *>(out) = 1; return TRUE;
-    case rwDEVICESYSTEMGETCURRENTSUBSYSTEM: *static_cast<RwInt32 *>(out) = 0; return TRUE;
-    case rwDEVICESYSTEMGETSUBSYSTEMINFO:
-        if (n) break;
-        strcpy(static_cast<RwSubSystemInfo *>(out)->name, "Only rendering sub system");
-        return TRUE;
-    case rwDEVICESYSTEMSETSUBSYSTEM:
-        if (n) break;
-        return TRUE;
-    case rwDEVICESYSTEMFINALIZESTART: case rwDEVICESYSTEMINITIATESTOP: return TRUE;
-    }
-    return fail(E_RW_SYSTEMREQUEST);
-}
+NATIVE const LibrwDevice *LibrwActiveDevice(void) { return &device; }
 
 NATIVE RwUInt32 _rwGetNumEngineInstances(void) { return rw::engine != NULL; }
 NATIVE RwFileFunctions *RwOsGetFileInterface(void) { return &RWSRCGLOBAL(fileFuncs); }
@@ -143,45 +135,37 @@ NATIVE RwInt32 RwEngineGetPluginOffset(RwUInt32 id) { return rw::Engine::s_plgli
 
 NATIVE RwInt32 RwEngineGetNumSubSystems(void) { return number(rwDEVICESYSTEMGETNUMSUBSYSTEMS); }
 NATIVE RwInt32 RwEngineGetCurrentSubSystem(void) { return number(rwDEVICESYSTEMGETCURRENTSUBSYSTEM); }
-NATIVE RwBool RwEngineSetSubSystem(RwInt32 i) { return ask(rwDEVICESYSTEMSETSUBSYSTEM, NULL, NULL, i); }
-NATIVE RwSubSystemInfo *RwEngineGetSubSystemInfo(RwSubSystemInfo *info, RwInt32 i)
-{
-    return ask(rwDEVICESYSTEMGETSUBSYSTEMINFO, info, NULL, i) ? info : NULL;
-}
+NATIVE RwBool RwEngineSetSubSystem(RwInt32 i) { return ask(rwDEVICESYSTEMSETSUBSYSTEM, NULL, i); }
 NATIVE RwInt32 RwEngineGetNumVideoModes(void) { return number(rwDEVICESYSTEMGETNUMMODES); }
 NATIVE RwInt32 RwEngineGetCurrentVideoMode(void) { return number(rwDEVICESYSTEMGETMODE); }
-NATIVE RwBool RwEngineSetVideoMode(RwInt32 i) { return ask(rwDEVICESYSTEMUSEMODE, NULL, NULL, i); }
+NATIVE RwBool RwEngineSetVideoMode(RwInt32 i) { return ask(rwDEVICESYSTEMUSEMODE, NULL, i); }
 NATIVE RwVideoMode *RwEngineGetVideoModeInfo(RwVideoMode *info, RwInt32 i)
 {
-    return ask(rwDEVICESYSTEMGETMODEINFO, info, NULL, i) ? info : NULL;
+    return ask(rwDEVICESYSTEMGETMODEINFO, info, i) ? info : NULL;
 }
-NATIVE RwInt32 RwEngineGetMaxTextureSize(void) { return number(rwDEVICESYSTEMGETMAXTEXTURESIZE); }
-
-NATIVE RwBool RwEngineInit(const RwMemoryFunctions *memory, RwUInt32, RwUInt32 arena)
+NATIVE RwBool RwEngineInit(const RwMemoryFunctions *memory, RwUInt32, RwUInt32)
 {
-    if (!openFile || !device.driver.fpSystem || rw::Engine::state != rw::Engine::Dead) return fail(E_RW_BADENGINESTATE);
+    if (!openFile || rw::Engine::state != rw::Engine::Dead) return fail(E_RW_BADENGINESTATE);
     const RwMemoryFunctions system = {systemMalloc, free, systemRealloc, systemCalloc};
+    const RwFileFunctions files = {exists, openFile, closeFile, readFile, writeFile, getLine, putLine, atEnd,
+                                   seekFile, flushFile, tellFile};
+    const RwStringFunctions strings = {sprintf, vsprintf, strcpy, strncpy, strcat, strncat, findLast, find, findText,
+                                       strcmp, strncmp, compare, strlen, upperCase, lowerCase, strtok, sscanf};
     memset(&closed, 0, sizeof(closed));
     RwEngineInstance = &closed;
     pending.pluginID = 0;
     pending.errorCode = E_RW_NOERROR;
-    closed.resArenaInitSize = arena;
-    if (!LibrwServicesOpen(memory ? memory : &system, openFile, TRUE, FALSE)) return FALSE;
-    closed.memoryAlloc = LibrwPoolAlloc; // Of the C modules.
-    closed.memoryFree = LibrwPoolRelease;
+    closed.memoryFuncs = memory ? *memory : system;
+    closed.fileFuncs = files;
+    closed.stringFuncs = strings;
+    closed.dOpenDevice = device.driver;
     native::sizeObjects();
     rw::MemoryFunctions functions = {allocate, resize, release, NULL, NULL};
-    if (rw::Engine::init(&functions)) {
-        native::registerRasters();
-        native::registerScene();
-        if (attachModules()) {
-            closed.engineStatus = rwENGINESTATUSINITED;
-            return TRUE;
-        }
-        rw::Engine::term();
-    }
-    LibrwServicesClose();
-    return FALSE;
+    if (!rw::Engine::init(&functions)) return FALSE;
+    native::registerRasters();
+    native::registerScene();
+    closed.engineStatus = rwENGINESTATUSINITED;
+    return TRUE;
 }
 
 // librw's own file reading goes through the game's files.
@@ -214,46 +198,52 @@ NATIVE RwBool RwEngineOpen(RwEngineOpenParams *params)
     RwEngineInstance = rw::engine;
     useFiles(RWSRCGLOBAL(fileFuncs), rw::engine->filefuncs);
     native::bindRasters();
-    if (!_rwDeviceSystemRequest(&device.driver, rwDEVICESYSTEMREGISTER, &RWSRCGLOBAL(dOpenDevice),
-                                &RWSRCGLOBAL(memoryFuncs), 0) ||
-        !_rwDeviceSystemRequest(&device.driver, rwDEVICESYSTEMOPEN, NULL, params, 0)) {
+    if (!device.display.open()) {
         close();
         return FALSE;
     }
-    _rwDeviceSystemRequest(&device.driver, rwDEVICESYSTEMSTANDARDS, RWSRCGLOBAL(stdFunc), NULL,
-                           sizeof(RWSRCGLOBAL(stdFunc)) / sizeof(*RWSRCGLOBAL(stdFunc)));
     native::bindCameras();
+    native::bindImmediate();
     RWSRCGLOBAL(engineStatus) = rwENGINESTATUSOPENED;
     return TRUE;
 }
 NATIVE RwBool RwEngineStart(void)
 {
     if (!in(rwENGINESTATUSOPENED)) return fail(E_RW_BADENGINESTATE);
-    if (!ask(rwDEVICESYSTEMSTART) || !rw::Engine::start()) return FALSE;
-    ask(rwDEVICESYSTEMFINALIZESTART);
+    device.display.start();
+    if (!rw::Engine::start()) return FALSE;
+    // After librw's plugins, which put empty ones there.
+    rw::engine->driver[rw::platform]->defaultPipeline = lib(device.atomic);
+    rw::skinGlobals.pipelines[rw::platform] = lib(device.skin);
+    rw::matFXGlobals.pipelines[rw::platform] = lib(device.matFX);
     RWSRCGLOBAL(engineStatus) = rwENGINESTATUSSTARTED;
     return TRUE;
 }
 NATIVE RwBool RwEngineStop(void)
 {
     if (!in(rwENGINESTATUSSTARTED)) return fail(E_RW_BADENGINESTATE);
-    ask(rwDEVICESYSTEMINITIATESTOP);
     rw::Engine::stop();
     RWSRCGLOBAL(engineStatus) = rwENGINESTATUSOPENED;
-    return ask(rwDEVICESYSTEMSTOP);
+    device.display.stop();
+    return TRUE;
 }
 NATIVE RwBool RwEngineClose(void)
 {
     if (!in(rwENGINESTATUSOPENED)) return fail(E_RW_BADENGINESTATE);
-    if (!ask(rwDEVICESYSTEMCLOSE)) return FALSE;
+    device.display.close();
     close();
     return TRUE;
 }
 NATIVE RwBool RwEngineTerm(void)
 {
     if (!in(rwENGINESTATUSINITED) || rw::engine) return FALSE;
+    if (getenv("GTASA_PORT_TRACE"))
+        fprintf(stderr, "librw: objects left frames=%d rasters=%d textures=%d dictionaries=%d images=%d cameras=%d lights=%d "
+                "materials=%d geometries=%d atomics=%d clumps=%d worlds=%d\n", rw::Frame::numAllocated,
+                rw::Raster::numAllocated, rw::Texture::numAllocated, rw::TexDictionary::numAllocated,
+                rw::Image::numAllocated, rw::Camera::numAllocated, rw::Light::numAllocated, rw::Material::numAllocated,
+                rw::Geometry::numAllocated, rw::Atomic::numAllocated, rw::Clump::numAllocated, rw::World::numAllocated);
     rw::Engine::term();
-    LibrwServicesClose();
     closed.engineStatus = rwENGINESTATUSIDLE;
     return TRUE;
 }

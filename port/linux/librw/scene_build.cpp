@@ -7,11 +7,7 @@
 #include <cstring>
 
 extern "C" {
-#ifdef GTASA_LIBRW_OBJECT_ABI
-#include "registry.h"
-#else
 extern RwPluginRegistry clumpTKList;
-#endif
 int PortLibrwAtomic(RwStream *, RwUInt32, RwInt32 *, RwInt32 *, RwInt32 *);
 RwBool PortLibrwAtomicPlugins(RwStream *, RpAtomic *);
 }
@@ -70,11 +66,7 @@ struct Build {
             RpLightSetFrame(light, frames.frames[frame]);
             RpClumpAddLight(clump, light);
         }
-#ifdef GTASA_LIBRW_OBJECT_ABI
-        return _rwPluginRegistryReadDataChunks(LibrwRpClumpRegistry(), stream, clump) != nullptr;
-#else
         return _rwPluginRegistryReadDataChunks(&clumpTKList, stream, clump) != nullptr;
-#endif
     }
 };
 }

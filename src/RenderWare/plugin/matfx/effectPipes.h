@@ -56,8 +56,13 @@ typedef struct MatFXEffectData MatFXEffectData;
 
 struct MatFXEffectData
 {
+#ifdef GTASA_LIBRW_NATIVE
+    RpMatFXMaterialFlags flag;
+    MatFXEffectUnion data;
+#else
     MatFXEffectUnion data;
     RpMatFXMaterialFlags flag;
+#endif
 };
 
 struct rpMatFXMaterialData

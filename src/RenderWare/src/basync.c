@@ -1,4 +1,3 @@
-#ifndef GTASA_LIBRW_OBJECT_ABI
 #include <rwcore.h>
 
 /* The file's RCS id, which the exe holds with these bytes */
@@ -177,5 +176,3 @@ void _rwFrameSyncHierarchyLTM(RwFrame *frame)
 
     rwObjectSetPrivateFlags(frame, oldFlags & ~(rwFRAMEPRIVATEHIERARCHYSYNCLTM | rwFRAMEPRIVATESUBTREESYNCLTM));
 }
-
-#endif /* !GTASA_LIBRW_OBJECT_ABI */

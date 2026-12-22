@@ -1,4 +1,3 @@
-#ifndef GTASA_LIBRW_OBJECT_ABI
 #include <stdint.h>
 #include <rwcore.h>
 #include <rpworld.h>
@@ -208,4 +207,3 @@ void RpHAnimKeyFrameAdd(void *pVoidOut, void *pVoidIn1, void *pVoidIn2)
 
     RwV3dAdd(&pOut->t, &pIn1->t, &pIn2->t);
 }
-#endif

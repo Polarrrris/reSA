@@ -1,7 +1,6 @@
 // The material effects by D3D9's rules (effectPipesD3D9.c): environment map, bump map, dual pass and UV animation.
 // A map goes into texture stage 1 of the mesh's own draw where D3D9's stages could, else in a blended draw after it.
 #include "mesh_pipe.h"
-#include "matfx_backend.h"
 #include "render_state.h"
 #include "raster_state.h"
 extern "C" {
@@ -15,8 +14,7 @@ const float NO_DIVISOR[4] = {0, 0, 0, 1};
 
 struct Pass {
     const PortMesh *mesh;
-    void *object;
-    bool atomic; // World sectors have neither second coordinates nor a geometry to perturb.
+    const RpAtomic *atomic;
     RwUInt32 flags;
     bool Textured() const { return (flags & (rpGEOMETRYTEXTURED | rpGEOMETRYTEXTURED2)) != 0; }
 };
@@ -194,16 +192,16 @@ bool Corners(const PortMesh &mesh, RwUInt32 i, RwUInt32 &a, RwUInt32 &b)
 }
 
 // Each vertex's second coordinates move towards the light along the tangent and binormal of its first triangle.
-bool Perturb(const Pass &pass, const MatFXBumpMapData &bump, std::vector<BumpVertex> &out)
+bool Perturb(const Pass &pass, const MatFXBumpMapData &bump, const RwTexture *texture, std::vector<BumpVertex> &out)
 {
-    const RpAtomic *atomic = static_cast<const RpAtomic *>(pass.object);
-    const RpGeometry *geometry = RpAtomicGetGeometry(atomic);
+    const RpGeometry *geometry = RpAtomicGetGeometry(pass.atomic);
     const PortMesh &mesh = *pass.mesh;
     const RwUInt32 first = mesh.minVertexIdx, count = mesh.numVertices;
     const RpMorphTarget &shape = geometry->morphTarget[0];
     if (!shape.verts || !geometry->texCoords[0] || !mesh.indexData || !count) return false;
-    const RwReal factor = bump.coef * bump.invBumpWidth;
-    const RwV3d light = BumpLight(bump, RwFrameGetLTM(RpAtomicGetFrame(atomic)));
+    // PC keeps the coefficient negated, librw as the file has it.
+    const RwReal factor = -bump.coef / RwTextureGetRaster(texture)->width;
+    const RwV3d light = BumpLight(bump, RwFrameGetLTM(RpAtomicGetFrame(pass.atomic)));
     out.resize(count);
     for (RwUInt32 i = 0; i < count; ++i) {
         static const RwRGBA white = {255, 255, 255, 255};
@@ -242,11 +240,11 @@ void DrawBump(const Pass &pass, RwTexture *base, const MatFXBumpMapData &bump, c
     static std::vector<BumpVertex> vertices;
     // Without a bump texture, a base texture with alpha is the bump map.
     RwTexture *texture = bump.texture ? bump.texture : PortTextureHasAlpha(base) ? base : NULL;
-    if (!HasRaster(texture) || !pass.atomic || !Perturb(pass, bump, vertices) ||
+    if (!HasRaster(texture) || !Perturb(pass, bump, texture, vertices) ||
         !SetSecond(texture, NULL, RWVK_STAGE_BUMP, 0))
         return DrawPlain(pass, base);
 
-    const RwUInt32 geometry = RpGeometryGetFlags(RpAtomicGetGeometry(static_cast<const RpAtomic *>(pass.object)));
+    const RwUInt32 geometry = RpGeometryGetFlags(RpAtomicGetGeometry(pass.atomic));
     RwvkMeshLayout layout = {};
     layout.stride = sizeof(BumpVertex);
     PortSetInput(layout, RWVK_IN_POSITION, VK_FORMAT_R32G32B32_SFLOAT, 0);
@@ -280,7 +278,7 @@ void DrawDual(const Pass &pass, RwTexture *base, const MatFXDualData &dual, cons
     if (!HasRaster(dual.texture)) return DrawPlain(pass, base);
 
     // One pass where a stage gives the same result as the blend.
-    if (base && pass.atomic) {
+    if (base) {
         int op = -1;
         if (modulate) op = RWVK_STAGE_MODULATE;
         else if (src == rwBLENDSRCALPHA && dst == rwBLENDINVSRCALPHA) op = RWVK_STAGE_BLEND_ALPHA;
@@ -300,7 +298,7 @@ void DrawDual(const Pass &pass, RwTexture *base, const MatFXDualData &dual, cons
     const RwUInt32 black = 0, white = 0xffffffff;
     const RwUInt32 *fog = dst == rwBLENDONE ? &black : src == rwBLENDDESTCOLOR || dst == rwBLENDSRCCOLOR ? &white : NULL;
     Overlay overlay(src, dst, fog);
-    if (pass.atomic && pass.Textured() && SetSecond(dual.texture, transform, RWVK_STAGE_MODULATE_PASS, 0)) {
+    if (pass.Textured() && SetSecond(dual.texture, transform, RWVK_STAGE_MODULATE_PASS, 0)) {
         PortSetTextureMatrix(NULL);
         PortBindTexture(NULL);
     } else
@@ -338,11 +336,11 @@ void DrawEffect(const Pass &pass)
 
 // _rwD3D9AtomicMatFXRenderCallback: unlit and not prelit, a mesh is black, without texture or effect. An unlit mesh
 // takes no material colour.
-void Render(RwResEntry *entry, void *object, const RwUInt8 type, const RwUInt32 flags)
+void Render(RwResEntry *entry, void *atomic, RwUInt8, RwUInt32 flags)
 {
     const bool black = !portDraw.lighting && !(flags & rxGEOMETRY_PRELIT);
     for (const PortMesh &mesh : PortMeshes(entry)) {
-        const Pass pass = {&mesh, object, type == rpATOMIC, flags};
+        const Pass pass = {&mesh, static_cast<const RpAtomic *>(atomic), flags};
         PortSetState(rwRENDERSTATEVERTEXALPHAENABLE,
                      mesh.vertexAlpha || RpMaterialGetColor(mesh.material)->alpha != 255);
         if (portDraw.lighting) PortSetSurface(mesh.material, flags);
@@ -355,17 +353,22 @@ void Render(RwResEntry *entry, void *object, const RwUInt8 type, const RwUInt32 
 }
 
 // Stage 1 reads the second coordinates, or the first where a geometry has one set.
-RwBool Instance(void *object, PortMesh *mesh, const RwBool, const RwBool again)
+RwBool Instance(const RpAtomic *atomic, PortMesh *mesh, RwBool again)
 {
-    return PortInstanceAtomic(static_cast<const RpAtomic *>(object), mesh, again, PORT_SECOND_OR_FIRST_SET);
+    return PortInstanceAtomic(atomic, mesh, again, PORT_SECOND_OR_FIRST_SET);
+}
+
+PortMeshPipe Make()
+{
+    PortMeshPipe made = PortMakeMeshPipe(rwID_MATERIALEFFECTSPLUGIN, 0);
+    made.instance = Instance;
+    made.render = Render;
+    return made;
 }
 } // namespace
 
-extern "C" RwBool LibrwMatFXConfigureNode(RxPipelineNode *node, RwBool atomic)
+RxPipeline *PortMatFXPipe()
 {
-    if (!node) return FALSE;
-    PortMeshNode *data = PortNodeData(node);
-    data->renderCB = Render;
-    if (atomic) data->instanceCB = Instance;
-    return TRUE;
+    static PortMeshPipe pipe = Make();
+    return &pipe.pipe;
 }

@@ -3,16 +3,6 @@
 /* The file's RCS id, which the exe holds with these bytes */
 static const char rcsid[] = "@@(#)$Id: //RenderWare/RW36Active/rwsdk/src/plcore/baerr.c#1 $";
 
-#ifdef GTASA_LIBRW_OBJECT_ABI
-/* The reader's error slot also exists during bootstrap and after device close. */
-void *_rwErrorOpen(void *instance, RwInt32 offset, RwInt32 size)
-{
-    RwError previous;
-    RwErrorGet(&previous);
-    return instance;
-}
-void *_rwErrorClose(void *instance, RwInt32 offset, RwInt32 size) { return instance; }
-#else
 #define RWERRORGLOBAL(var) (RWPLUGINOFFSET(rwErrorGlobals, RwEngineInstance, errorModule.globalsOffset)->var)
 
 /* the bit that marks the core's error codes (errcore.def's, from E_RW_NOERROR = 0x80000000 in rwplcore.h) */
@@ -71,7 +61,6 @@ RwError *RwErrorGet(RwError *code)
 
     return code;
 }
-#endif
 
 /* this build keeps only the code, not its arguments */
 RwInt32 _rwerror(RwInt32 code, ...)

@@ -1,7 +1,6 @@
 // Plugin registration: every RwPluginRegistry is a rw::PluginList, so the game's plugins sit in librw's own lists and
 // librw constructs, copies, reads and destroys their data with the object.
 #include "native.h"
-#include "../librw/registry.h"
 #include <cstddef>
 #include <cstring>
 
@@ -32,19 +31,19 @@ void native::sizeObjects()
     size<RpWorld>(rw::World::s_plglist);
 }
 
-NATIVE RwPluginRegEntry *LibrwFirstEntry(const RwPluginRegistry *reg)
+static RwPluginRegEntry *firstEntry(const RwPluginRegistry *reg)
 {
     const RwLLLink *first = reg->entries.link.next; // NULL in a list no plugin was added to yet.
     return first && first != &reg->entries.link ? rwLLLinkGetData(first, RwPluginRegEntry, inRegistry) : NULL;
 }
-NATIVE RwPluginRegEntry *LibrwNextEntry(const RwPluginRegEntry *entry)
+static RwPluginRegEntry *nextEntry(const RwPluginRegEntry *entry)
 {
     const RwLLLink *next = entry->inRegistry.next;
     return next != &entry->parentRegistry->entries.link ? rwLLLinkGetData(next, RwPluginRegEntry, inRegistry) : NULL;
 }
-NATIVE RwPluginRegEntry *LibrwRegistryFind(const RwPluginRegistry *reg, RwUInt32 id)
+static RwPluginRegEntry *findEntry(const RwPluginRegistry *reg, RwUInt32 id)
 {
-    for (RwPluginRegEntry *e = LibrwFirstEntry(reg); e; e = LibrwNextEntry(e))
+    for (RwPluginRegEntry *e = firstEntry(reg); e; e = nextEntry(e))
         if (e->pluginID == id) return e;
     return NULL;
 }
@@ -53,7 +52,7 @@ NATIVE RwInt32 _rwPluginRegistryAddPlugin(RwPluginRegistry *reg, RwInt32 bytes, 
                                           RwPluginObjectConstructor construct, RwPluginObjectDestructor destruct,
                                           RwPluginObjectCopy copy)
 {
-    const RwPluginRegEntry *existing = LibrwRegistryFind(reg, id);
+    const RwPluginRegEntry *existing = findEntry(reg, id);
     if (rw::Engine::state != rw::Engine::Initialized || bytes < 0 || existing) {
         native::error(E_RW_PLUGININIT);
         return existing ? existing->offset : -1;
@@ -65,7 +64,7 @@ NATIVE RwInt32 _rwPluginRegistryAddPluginStream(RwPluginRegistry *reg, RwUInt32 
                                                 RwPluginDataChunkWriteCallBack write,
                                                 RwPluginDataChunkGetSizeCallBack size)
 {
-    RwPluginRegEntry *e = LibrwRegistryFind(reg, id);
+    RwPluginRegEntry *e = findEntry(reg, id);
     if (!e) return -1;
     e->readCB = read;
     e->writeCB = write;
@@ -74,13 +73,13 @@ NATIVE RwInt32 _rwPluginRegistryAddPluginStream(RwPluginRegistry *reg, RwUInt32 
 }
 NATIVE RwInt32 _rwPluginRegistryAddPlgnStrmlwysCB(RwPluginRegistry *reg, RwUInt32 id, RwPluginDataChunkAlwaysCallBack cb)
 {
-    RwPluginRegEntry *e = LibrwRegistryFind(reg, id);
+    RwPluginRegEntry *e = findEntry(reg, id);
     if (e) e->alwaysCB = cb;
     return e ? e->offset : -1;
 }
 NATIVE RwInt32 _rwPluginRegistryAddPlgnStrmRightsCB(RwPluginRegistry *reg, RwUInt32 id, RwPluginDataChunkRightsCallBack cb)
 {
-    RwPluginRegEntry *e = LibrwRegistryFind(reg, id);
+    RwPluginRegEntry *e = findEntry(reg, id);
     if (e) e->rightsCB = cb;
     return e ? e->offset : -1;
 }
@@ -107,38 +106,14 @@ NATIVE const RwPluginRegistry *_rwPluginRegistryWriteDataChunks(const RwPluginRe
 NATIVE const RwPluginRegistry *_rwPluginRegistryInvokeRights(const RwPluginRegistry *reg, RwUInt32 id, void *object,
                                                              RwUInt32 extra)
 {
-    const RwPluginRegEntry *e = LibrwRegistryFind(reg, id);
+    const RwPluginRegEntry *e = findEntry(reg, id);
     return e && e->rightsCB && e->rightsCB(object, e->offset, e->size, extra) ? reg : NULL;
 }
 NATIVE RwInt32 _rwPluginRegistryGetPluginOffset(const RwPluginRegistry *reg, RwUInt32 id)
 {
-    const RwPluginRegEntry *e = LibrwRegistryFind(reg, id);
+    const RwPluginRegEntry *e = findEntry(reg, id);
     return e ? e->offset : -1;
 }
-
-// What the C modules still call.
-NATIVE RwBool LibrwRegistryInit(const RwPluginRegistry *reg, void *object)
-{
-    for (RwPluginRegEntry *e = LibrwFirstEntry(reg); e; e = LibrwNextEntry(e)) e->constructCB(object, e->offset, e->size);
-    return TRUE;
-}
-NATIVE void LibrwRegistryDestroy(const RwPluginRegistry *reg, void *object)
-{
-    if (LibrwFirstEntry(reg)) const_cast<rw::PluginList *>(lib(reg))->destruct(object);
-}
-NATIVE void LibrwRegistryCopy(const RwPluginRegistry *reg, void *dst, const void *src)
-{
-    for (RwPluginRegEntry *e = LibrwFirstEntry(reg); e; e = LibrwNextEntry(e)) e->copyCB(dst, src, e->offset, e->size);
-}
-NATIVE RwBool LibrwRegistryReadMemory(const RwPluginRegistry *reg, RwStream *s, RwUInt32 bytes, void *object)
-{
-    // The caller has read the extension's header: step back over it for librw.
-    if (s->type != rwSTREAMMEMORY || s->Type.memory.position < rwCHUNKHEADERSIZE ||
-        bytes > s->Type.memory.nSize - s->Type.memory.position) return FALSE;
-    s->Type.memory.position -= rwCHUNKHEADERSIZE;
-    return _rwPluginRegistryReadDataChunks(reg, s, object) != NULL;
-}
-NATIVE RwBool LibrwRegistrySkipMemory(RwStream *s, RwUInt32 bytes) { return RwStreamSkip(s, bytes) != NULL; }
 
 #define REGISTRY(name, theirs) \
     NATIVE RwPluginRegistry *name(void) { return game(&rw::theirs::s_plglist); }
@@ -153,7 +128,7 @@ REGISTRY(LibrwRwRasterRegistry, Raster)
 REGISTRY(LibrwLightRegistry, Light)
 REGISTRY(LibrwCameraRegistry, Camera)
 
-NATIVE RwPluginRegEntry *_rpGeometryGetTKListFirstRegEntry(void) { return LibrwFirstEntry(LibrwRpGeometryRegistry()); }
+NATIVE RwPluginRegEntry *_rpGeometryGetTKListFirstRegEntry(void) { return firstEntry(LibrwRpGeometryRegistry()); }
 
 #define PLUGINS(type, registry) \
     NATIVE RwInt32 type##RegisterPlugin(RwInt32 bytes, RwUInt32 id, RwPluginObjectConstructor construct, \
@@ -163,7 +138,7 @@ NATIVE RwPluginRegEntry *_rpGeometryGetTKListFirstRegEntry(void) { return LibrwF
     } \
     NATIVE RwInt32 type##GetPluginOffset(RwUInt32 id) \
     { \
-        const RwPluginRegEntry *e = LibrwRegistryFind(registry(), id); \
+        const RwPluginRegEntry *e = findEntry(registry(), id); \
         return e ? e->offset : -1; \
     }
 #define STREAMED(type, registry) \

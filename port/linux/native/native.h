@@ -3,6 +3,8 @@
 // the same object on both sides and only its type's name changes.
 #include <rwcore.h>
 #include <rpworld.h>
+#include <rphanim.h>
+#include <rtquat.h>
 #include <rw.h>
 
 #define NATIVE extern "C" __attribute__((visibility("default")))
@@ -40,6 +42,12 @@ NATIVE_TYPE(RpClump, Clump)
 NATIVE_TYPE(RpLight, Light)
 NATIVE_TYPE(RpWorld, World)
 NATIVE_TYPE(RwStream, Stream)
+NATIVE_TYPE(RtQuat, Quat)
+NATIVE_TYPE(RtAnimAnimation, Animation)
+NATIVE_TYPE(RtAnimInterpolator, AnimInterpolator)
+NATIVE_TYPE(RtAnimInterpolatorInfo, AnimInterpolatorInfo)
+NATIVE_TYPE(RpHAnimHierarchy, HAnimHierarchy)
+NATIVE_TYPE(RxPipeline, ObjPipeline)
 NATIVE_TYPE(RwPluginRegistry, PluginList)
 NATIVE_TYPE(RwPluginRegEntry, Plugin)
 
@@ -49,4 +57,5 @@ void error(RwInt32 code, RwUInt32 plugin = rwID_COREPLUGIN);
 void sizeObjects();
 void registerScene(); // PC's own fields, which follow librw's.
 void bindCameras();
+void bindImmediate();
 }

@@ -5,10 +5,6 @@
 #include <rpworld.h>
 #include <rtanim.h>
 #include <rphanim.h>
-#ifdef GTASA_LIBRW_OBJECT_ABI
-#include "plugins_abi.h"
-#include "hierarchy_abi.h"
-#endif
 #ifdef GTASA_LIBRW_SCENE
 #include "rig.h"
 extern int PortLibrwHAnim(RwStream *, RwInt32, const LibrwHAnim **);
@@ -59,19 +55,6 @@ void RpHAnimHierarchySetFreeListCreateParams(RwInt32 blockSize, RwInt32 numBlock
     _rpHAnimHierarchyFreeListPreallocBlocks = numBlocksToPrealloc;
 }
 
-#ifdef GTASA_LIBRW_OBJECT_ABI
-#include "attach_abi.h"
-#include "registry.h"
-void PortDescribeHAnim(void)
-{
-    const LibrwModulePlan plan = {
-        .engine = {{0, rwID_HANIMPLUGIN, HAnimOpen, HAnimClose}},
-        .extensions = {{LibrwRwFrameRegistry(), sizeof(RpHAnimFrameExtension), &RpHAnimAtomicGlobals.engineOffset,
-                        HAnimConstructor, HAnimDestructor, HAnimCopy, HAnimRead, HAnimWrite, HAnimSize}},
-    };
-    LibrwDescribeModule(LIBRW_HANIM_MODULE, &plan);
-}
-#else
 RwBool RpHAnimPluginAttach(void)
 {
     RwInt32 success;
@@ -90,17 +73,7 @@ RwBool RpHAnimPluginAttach(void)
 
     return TRUE;
 }
-#endif
 
-#ifdef GTASA_LIBRW_OBJECT_ABI
-static RpHAnimHierarchy *newHierarchy(void)
-{
-    return RwFreeListAlloc(RpHAnimAtomicGlobals.HAnimFreeList, rwMEMHINTDUR_EVENT | rwID_HANIMPLUGIN);
-}
-static void recycleHierarchy(RpHAnimHierarchy *h) { RwFreeListFree(RpHAnimAtomicGlobals.HAnimFreeList, h); }
-static void *hierarchyData(RwUInt32 bytes) { return RwMalloc(bytes, rwMEMHINTDUR_EVENT | rwID_HANIMPLUGIN); }
-static void releaseData(void *p) { RwFree(p); }
-#endif
 
 static void *HAnimOpen(void *instance, RwInt32 offset, RwInt32 size)
 {
@@ -126,22 +99,12 @@ static void *HAnimOpen(void *instance, RwInt32 offset, RwInt32 size)
     interpInfo.customDataSize = 0;
 
     RtAnimRegisterInterpolationScheme(&interpInfo);
-#ifdef GTASA_LIBRW_OBJECT_ABI
-    if (instance) {
-        const LibrwHierarchyHost host = {newHierarchy, recycleHierarchy, hierarchyData, releaseData,
-                                         &RWSRCGLOBAL(dirtyFrameList)};
-        LibrwBindHierarchies(&host);
-    }
-#endif
 
     return instance;
 }
 
 static void *HAnimClose(void *instance, RwInt32 offset, RwInt32 size)
 {
-#ifdef GTASA_LIBRW_OBJECT_ABI
-    LibrwBindHierarchies(NULL);
-#endif
     if (RpHAnimAtomicGlobals.HAnimFreeList)
     {
         RwFreeListDestroy(RpHAnimAtomicGlobals.HAnimFreeList);
@@ -206,9 +169,6 @@ static void *HAnimCopy(void *dstObject, const void *srcObject, RwInt32 offset, R
                                               (RpHAnimHierarchyFlag)srcHierarchy->flags,
                                               srcHierarchy->currentAnim->maxInterpKeyFrameSize);
 
-#ifdef GTASA_LIBRW_OBJECT_ABI
-        if (!dstHierarchy) return NULL;
-#endif
         for (i = 0; i < dstHierarchy->numNodes; i++)
         {
             dstHierarchy->pNodeInfo[i].pFrame = NULL;
@@ -341,20 +301,6 @@ static RwStream *HAnimRead(RwStream *stream, RwInt32 binaryLength, void *object,
         if (!RwStreamReadInt32(stream, &maxInterpKeyFrameSize, sizeof(RwInt32)))
             return NULL;
 
-#ifdef GTASA_LIBRW_OBJECT_ABI
-        pHierarchy = RpHAnimHierarchyCreate(numNodes, NULL, NULL, flags, maxInterpKeyFrameSize);
-        if (!pHierarchy) return NULL;
-        for (i = 0; i < numNodes; ++i) {
-            pNodeInfo = &pHierarchy->pNodeInfo[i];
-            if (!RwStreamReadInt32(stream, &pNodeInfo->nodeID, sizeof(RwInt32)) ||
-                !RwStreamReadInt32(stream, &pNodeInfo->nodeIndex, sizeof(RwInt32)) ||
-                !RwStreamReadInt32(stream, &pNodeInfo->flags, sizeof(RwInt32))) {
-                RpHAnimHierarchyDestroy(pHierarchy);
-                return NULL;
-            }
-        }
-        pHierarchy->parentFrame = (RwFrame *)object;
-#else
         pHierarchy = (RpHAnimHierarchy *)RwFreeListAlloc(RpHAnimAtomicGlobals.HAnimFreeList,
                                                          rwMEMHINTDUR_EVENT | rwID_HANIMPLUGIN);
         memset(pHierarchy, 0, sizeof(RpHAnimHierarchy));
@@ -403,7 +349,6 @@ static RwStream *HAnimRead(RwStream *stream, RwInt32 binaryLength, void *object,
                 pNodeInfo++;
             }
         }
-#endif
         frameExt->hierarchy = pHierarchy;
     }
 
@@ -435,7 +380,6 @@ static RwInt32 HAnimSize(const void *object, RwInt32 offsetInObject, RwInt32 siz
     return 0;
 }
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RpHAnimHierarchy *RpHAnimHierarchyCreate(RwInt32 numNodes, RwUInt32 *nodeFlags, RwInt32 *nodeIDs,
                                          RpHAnimHierarchyFlag flags, RwInt32 maxInterpKeyFrameSize)
 {
@@ -510,7 +454,6 @@ RpHAnimHierarchy *RpHAnimHierarchyDestroy(RpHAnimHierarchy *hierarchy)
 
     return NULL;
 }
-#endif
 
 RpHAnimHierarchy *RpHAnimHierarchyCreateSubHierarchy(RpHAnimHierarchy *parentHierarchy, RwInt32 startNode,
                                                      RpHAnimHierarchyFlag flags, RwInt32 maxInterpKeyFrameSize)
@@ -581,7 +524,6 @@ RpHAnimHierarchy *RpHAnimHierarchyCreateSubHierarchy(RpHAnimHierarchy *parentHie
     return pHierarchy;
 }
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RpHAnimHierarchy *RpHAnimHierarchyCreateFromHierarchy(RpHAnimHierarchy *hierarchy, RpHAnimHierarchyFlag flags,
                                                       RwInt32 maxInterpKeyFrameSize)
 {
@@ -603,9 +545,7 @@ RpHAnimHierarchy *RpHAnimHierarchyCreateFromHierarchy(RpHAnimHierarchy *hierarch
 
     return pNewHierarchy;
 }
-#endif
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 static RwFrame *HAnimFramesLinkToHierarchy(RwFrame *rootFrame, void *pData)
 {
     RpHAnimHierarchy *pHierarchy = (RpHAnimHierarchy *)pData;
@@ -623,18 +563,14 @@ static RwFrame *HAnimFramesLinkToHierarchy(RwFrame *rootFrame, void *pData)
 
     return rootFrame;
 }
-#endif
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RpHAnimHierarchy *RpHAnimHierarchyAttach(RpHAnimHierarchy *hierarchy)
 {
     HAnimFramesLinkToHierarchy(hierarchy->parentFrame, (void *)hierarchy);
 
     return hierarchy;
 }
-#endif
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RpHAnimHierarchy *RpHAnimHierarchyDetach(RpHAnimHierarchy *hierarchy)
 {
     RwInt32 i;
@@ -644,10 +580,8 @@ RpHAnimHierarchy *RpHAnimHierarchyDetach(RpHAnimHierarchy *hierarchy)
 
     return hierarchy;
 }
-#endif
 
 /* pHierarchy is read before the test, as the game does (Android reads it in the if) */
-#ifndef GTASA_LIBRW_OBJECT_ABI
 static RwFrame *HAnimFrameLinkToHierarchy(RwFrame *rootFrame, void *pData)
 {
     FrameLinkToHierarchyData *fdata = (FrameLinkToHierarchyData *)pData;
@@ -669,9 +603,7 @@ static RwFrame *HAnimFrameLinkToHierarchy(RwFrame *rootFrame, void *pData)
 
     return rootFrame;
 }
-#endif
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RpHAnimHierarchy *RpHAnimHierarchyAttachFrameIndex(RpHAnimHierarchy *hierarchy, RwInt32 nodeIndex)
 {
     FrameLinkToHierarchyData linkInfo;
@@ -683,25 +615,19 @@ RpHAnimHierarchy *RpHAnimHierarchyAttachFrameIndex(RpHAnimHierarchy *hierarchy, 
 
     return hierarchy;
 }
-#endif
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RpHAnimHierarchy *RpHAnimHierarchyDetachFrameIndex(RpHAnimHierarchy *hierarchy, RwInt32 nodeIndex)
 {
     hierarchy->pNodeInfo[nodeIndex].pFrame = NULL;
 
     return hierarchy;
 }
-#endif
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RwMatrix *RpHAnimHierarchyGetMatrixArray(RpHAnimHierarchy *hierarchy)
 {
     return hierarchy->pMatrixArray;
 }
-#endif
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RwBool RpHAnimFrameSetHierarchy(RwFrame *frame, RpHAnimHierarchy *hierarchy)
 {
     RpHAnimFrameExtension *frameExt = FRAMEEXT(frame);
@@ -716,32 +642,24 @@ RwBool RpHAnimFrameSetHierarchy(RwFrame *frame, RpHAnimHierarchy *hierarchy)
 
     return TRUE;
 }
-#endif
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RpHAnimHierarchy *RpHAnimFrameGetHierarchy(RwFrame *frame)
 {
     return FRAMEEXT(frame)->hierarchy;
 }
-#endif
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RwBool RpHAnimFrameSetID(RwFrame *frame, RwInt32 id)
 {
     FRAMEEXT(frame)->id = id;
 
     return TRUE;
 }
-#endif
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RwInt32 RpHAnimFrameGetID(RwFrame *frame)
 {
     return FRAMEEXT(frame)->id;
 }
-#endif
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RwInt32 RpHAnimIDGetIndex(RpHAnimHierarchy *hierarchy, RwInt32 ID)
 {
     RwInt32 result = -1;
@@ -759,9 +677,7 @@ RwInt32 RpHAnimIDGetIndex(RpHAnimHierarchy *hierarchy, RwInt32 ID)
 
     return result;
 }
-#endif
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 /* inlined into RpHAnimHierarchyUpdateMatrices, its only caller */
 static RwBool HAnimHierarchyUpdateFramesOnly(RpHAnimHierarchy *hierarchy)
 {
@@ -1059,4 +975,3 @@ RwBool RpHAnimHierarchyUpdateMatrices(RpHAnimHierarchy *hierarchy)
 
     return TRUE;
 }
-#endif

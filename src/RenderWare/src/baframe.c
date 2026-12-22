@@ -16,12 +16,7 @@ static const char rcsid[] = "@@(#)$Id: //RenderWare/RW36Active/rwsdk/src/baframe
 #define RWFRAMEGLOBAL(var) (RWPLUGINOFFSET(rwFrameGlobals, RwEngineInstance, frameModule.globalsOffset)->var)
 
 /* Android's (sizeof(RwFrame) is the original's 0xa4): the first of the file's .data (8e2270) */
-#ifdef GTASA_LIBRW_OBJECT_ABI
-#include "registry.h"
-#define frameTKList (*LibrwRwFrameRegistry())
-#else
 RwPluginRegistry frameTKList = {sizeof(RwFrame), sizeof(RwFrame), 0, 0, NULL, NULL};
-#endif
 
 static RwInt32 _rwFrameFreeListBlockSize = 50; /* a free list's default block size */
 static RwInt32 _rwFrameFreeListPreallocBlocks = 1;
@@ -34,13 +29,6 @@ void RwFrameSetFreeListCreateParams(RwInt32 blockSize, RwInt32 numBlocksToPreall
     _rwFrameFreeListPreallocBlocks = numBlocksToPrealloc;
 }
 
-#ifdef GTASA_LIBRW_OBJECT_ABI
-#include "graph_abi.h"
-void _rwFrameListBindHost(void);
-void _rwFrameListUnbindHost(void);
-static RwFrame *rwFrameAllocate(void);
-static void rwFrameRelease(RwFrame *frame);
-#endif
 
 void *_rwFrameOpen(void *instance, RwInt32 offset, RwInt32 size)
 {
@@ -69,12 +57,6 @@ void *_rwFrameOpen(void *instance, RwInt32 offset, RwInt32 size)
 
     rwLinkListInitialize(&RWSRCGLOBAL(dirtyFrameList));
 
-#ifdef GTASA_LIBRW_OBJECT_ABI
-    const LibrwFrameHost host = {&frameTKList, frameStore, rwFrameAllocate, rwFrameRelease,
-                                 &RWSRCGLOBAL(dirtyFrameList)};
-    LibrwBindFrames(&host);
-    _rwFrameListBindHost();
-#endif
     frameModule.numInstances++;
 
     return instance;
@@ -96,16 +78,11 @@ void *_rwFrameClose(void *instance, RwInt32 offset, RwInt32 size)
         RWFRAMEGLOBAL(frames) = NULL;
     }
 
-#ifdef GTASA_LIBRW_OBJECT_ABI
-    _rwFrameListUnbindHost();
-    LibrwBindFrames(NULL);
-#endif
     frameModule.numInstances--;
 
     return instance;
 }
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 static void rwSetHierarchyRoot(RwFrame *frame, RwFrame *root)
 {
     frame->root = root;
@@ -117,7 +94,6 @@ static void rwSetHierarchyRoot(RwFrame *frame, RwFrame *root)
         frame = frame->next;
     }
 }
-#endif
 
 #ifdef GTASA_LIBRW_SCENE
 static RwFrame *rwFrameAllocate(void)
@@ -139,7 +115,6 @@ static void rwFrameRelease(RwFrame *frame)
 #define rwFrameRelease(frame) RwFreeListFree(RWFRAMEGLOBAL(frames), frame)
 #endif
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 #ifdef GTASA_LIBRW_SCENE
 /* The parent's constructors have either not run or already unwound. */
 static void rwFrameDiscardPartialClone(RwFrame *frame)
@@ -451,14 +426,12 @@ RwMatrix *RwFrameGetLTM(RwFrame *frame)
 
     return &frame->ltm;
 }
-#endif
 
 RwFrame *(RwFrameGetRoot)(const RwFrame *frame)
 {
     return RwFrameGetRootMacro(frame);
 }
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RwFrame *RwFrameAddChildNoUpdate(RwFrame *parent, RwFrame *child)
 {
     if (RwFrameGetParent(child))
@@ -549,7 +522,6 @@ RwFrame *RwFrameForAllChildren(RwFrame *frame, RwFrameCallBack callBack, void *d
 
     return frame;
 }
-#endif
 
 RwInt32 RwFrameCount(RwFrame *frame)
 {
@@ -566,7 +538,6 @@ RwInt32 RwFrameCount(RwFrame *frame)
     return count;
 }
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RwFrame *RwFrameTranslate(RwFrame *frame, const RwV3d *v, RwOpCombineType combine)
 {
     RwMatrixTranslate(&frame->modelling, v, combine);
@@ -614,9 +585,7 @@ RwFrame *RwFrameOrthoNormalize(RwFrame *frame)
 
     return frame;
 }
-#endif
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RwFrame *RwFrameForAllObjects(RwFrame *frame, RwObjectCallBack callBack, void *data)
 {
     RwLLLink *cur, *end, *next;
@@ -637,7 +606,6 @@ RwFrame *RwFrameForAllObjects(RwFrame *frame, RwObjectCallBack callBack, void *d
 
     return frame;
 }
-#endif
 
 RwInt32 _rwFrameSetStaticPluginsSize(RwInt32 size)
 {
@@ -646,13 +614,11 @@ RwInt32 _rwFrameSetStaticPluginsSize(RwInt32 size)
     return _rwPluginRegistrySetStaticPluginsSize(&frameTKList, size);
 }
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RwInt32 RwFrameRegisterPlugin(RwInt32 size, RwUInt32 pluginID, RwPluginObjectConstructor constructCB,
                               RwPluginObjectDestructor destructCB, RwPluginObjectCopy copyCB)
 {
     return _rwPluginRegistryAddPlugin(&frameTKList, size, pluginID, constructCB, destructCB, copyCB);
 }
-#endif
 
 RwInt32 RwFrameGetPluginOffset(RwUInt32 pluginID)
 {

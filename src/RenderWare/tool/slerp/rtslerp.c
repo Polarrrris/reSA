@@ -1,4 +1,3 @@
-#ifndef GTASA_LIBRW_OBJECT_ABI
 #include <math.h>
 
 #include <rwcore.h>
@@ -244,5 +243,3 @@ void RtQuatSetupSlerpArgandCache(RtQuat *qpFrom, RtQuat *qpTo, RtQuatSlerpArgand
     RtQuatUnitLogMacro(&sArgandCache->logBase, qpFrom);
     RtQuatSubMacro(&sArgandCache->logBase, &sArgandCache->logTo, &sArgandCache->logBase);
 }
-
-#endif

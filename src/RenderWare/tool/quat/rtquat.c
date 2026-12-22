@@ -1,36 +1,3 @@
-#ifdef GTASA_LIBRW_OBJECT_ABI
-#include <rwcore.h>
-#include <rpcriter.h>
-#include <rpdbgerr.h>
-#include "quaternion_abi.h"
-
-/* Error storage remains in the PC host, never in the CPU reader. */
-static void QuaternionHostError(LibrwQuaternionError error)
-{
-    switch (error)
-    {
-    case LIBRW_QUATERNION_NULL:
-        RWERROR((E_RW_NULLP));
-        break;
-    case LIBRW_QUATERNION_COMBINE:
-        RWERROR((E_RW_BADPARAM, "Invalid combination type"));
-        break;
-    case LIBRW_QUATERNION_ZERO_LENGTH:
-    {
-        RwError code;
-        code.pluginID = rwID_COREPLUGIN;
-        code.errorCode = _rwerror(E_RW_ZEROLENGTH);
-        RwErrorSet(&code);
-        break;
-    }
-    }
-}
-
-void LibrwInitQuaternionHost(void)
-{
-    LibrwBindQuaternion(QuaternionHostError);
-}
-#else
 #include <math.h>
 
 #include <rwcore.h>
@@ -279,5 +246,3 @@ RwReal RtQuatModulus(RtQuat *q)
 
     return result;
 }
-
-#endif /* GTASA_LIBRW_OBJECT_ABI */

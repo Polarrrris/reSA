@@ -1,17 +1,21 @@
 #include "mesh_pipe.h"
-#include "mesh_entry.h"
 #include "render_state.h"
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
 namespace {
-// Point lists aren't drawn.
-const RwUInt32 primitives[] = {0, rwPRIMTYPELINELIST, rwPRIMTYPEPOLYLINE, rwPRIMTYPETRILIST, rwPRIMTYPETRISTRIP,
-                               rwPRIMTYPETRIFAN, 0};
-
-PortGeometry *Geometry(u_native ref) { return reinterpret_cast<PortGeometry *>(ref); }
-void DeleteArray(u_native ref) { PortDeleteGeometry(Geometry(ref)); }
-void DestroyEntry(RwResEntry *entry) { LibrwMeshDestroy(entry, DeleteArray); }
+RwUInt32 Primitive(RwUInt32 flags)
+{
+    switch (flags & rpMESHHEADERPRIMMASK) {
+    case 0: return rwPRIMTYPETRILIST;
+    case rpMESHHEADERTRISTRIP: return rwPRIMTYPETRISTRIP;
+    case rpMESHHEADERTRIFAN: return rwPRIMTYPETRIFAN;
+    case rpMESHHEADERLINELIST: return rwPRIMTYPELINELIST;
+    case rpMESHHEADERPOLYLINE: return rwPRIMTYPEPOLYLINE;
+    default: return 0; // Point lists aren't drawn.
+    }
+}
 
 template <class T> void Copy(unsigned char *out, unsigned stride, unsigned count, const T *in)
 {
@@ -49,130 +53,140 @@ Offsets Lay(RwvkMeshLayout &layout, bool normals, bool colors, unsigned sets)
     return at;
 }
 
-void Store(PortMesh *mesh, void *vertices, const RwvkMeshLayout &layout, bool dynamic)
-{
-    PortDeleteGeometry(Geometry(mesh->emuArrayRef));
-    mesh->vertexStride = layout.stride;
-    mesh->vertexDataSize = layout.stride * mesh->numVertices;
-    mesh->emuArrayRef = reinterpret_cast<u_native>(
-        PortCreateGeometry(vertices, mesh->numVertices, mesh->indexData, mesh->numIndices, layout, dynamic));
-}
+RwLinkList built = {{&built.link, &built.link}};
 
-RwBool InstanceAtomic(void *object, PortMesh *mesh, const RwBool, const RwBool again)
+void Destroy(RwResEntry *entry)
 {
-    return PortInstanceAtomic(static_cast<const RpAtomic *>(object), mesh, again, PORT_NO_SECOND);
-}
-
-RwBool InstanceSector(void *object, PortMesh *mesh, const RwBool, const RwBool)
-{
-    const RpWorldSector *sector = static_cast<const RpWorldSector *>(object);
-    const RwUInt32 flags = RpWorldGetFlags(static_cast<RpWorld *>(RWSRCGLOBAL(curWorld)));
-    const bool normals = flags & rpWORLDNORMALS, colors = flags & rpWORLDPRELIT;
-    const unsigned sets = flags & rpWORLDTEXTURED2 ? 2 : flags & rpWORLDTEXTURED ? 1 : 0;
-    const unsigned first = mesh->minVertexIdx, count = mesh->numVertices;
-    RwvkMeshLayout layout = {};
-    const Offsets at = Lay(layout, normals, colors, sets);
-    layout.stride = at.stride;
-    unsigned char *out = static_cast<unsigned char *>(malloc(size_t(count) * at.stride));
-    if (!out) return !count;
-    Copy(out, at.stride, count, sector->vertices + first);
-    if (normals)
-        for (unsigned i = 0; i < count; ++i) {
-            const RpVertexNormal &n = sector->normals[first + i];
-            const RwV3d v = {n.x * (1.0f / 128), n.y * (1.0f / 128), n.z * (1.0f / 128)};
-            memcpy(out + i * at.stride + at.normal, &v, sizeof(v));
-        }
-    mesh->vertexAlpha = FALSE;
-    if (colors) {
-        const RwRGBA *in = sector->preLitLum + first, m = mesh->material->color;
-        mesh->vertexAlpha = Translucent(in, count);
-        if (!(flags & rpWORLDMODULATEMATERIALCOLOR) || (m.red & m.green & m.blue & m.alpha) == 255)
-            Copy(out + at.color, at.stride, count, in);
-        else
-            for (unsigned i = 0; i < count; ++i) {
-                const RwRGBA v = {RwUInt8(in[i].red * (m.red + 1) >> 8), RwUInt8(in[i].green * (m.green + 1) >> 8),
-                                  RwUInt8(in[i].blue * (m.blue + 1) >> 8), RwUInt8(in[i].alpha * (m.alpha + 1) >> 8)};
-                memcpy(out + i * at.stride + at.color, &v, sizeof(v));
-            }
+    rwLinkListRemoveLLLink(&entry->link);
+    for (PortMesh &mesh : PortMeshes(entry)) {
+        PortDeleteGeometry(mesh.geometry);
+        if (mesh.indexData) RwFree(mesh.indexData);
     }
-    for (unsigned s = 0; s < sets; ++s)
-        Copy(out + at.coordinates + s * sizeof(RwTexCoords), at.stride, count, sector->texCoords[s] + first);
-    mesh->vertexDesc = flags;
-    Store(mesh, out, layout, false);
+    *entry->ownerRef = NULL;
+    RwFree(entry);
+}
+
+RwBool CopyIndices(PortMesh &mesh, const RpMesh &from)
+{
+    const RwUInt32 count = from.numIndices;
+    if (!count) return TRUE;
+    mesh.indexData = static_cast<RwUInt16 *>(RwMalloc(count * sizeof(RwUInt16), rwID_WORLDPIPEMODULE | rwMEMHINTDUR_EVENT));
+    if (!mesh.indexData) return FALSE;
+    RwUInt32 low = UINT16_MAX, high = 0;
+    for (RwUInt32 i = 0; i < count; ++i) {
+        const RwUInt32 index = from.indices[i];
+        if (index < low) low = index;
+        if (index > high) high = index;
+    }
+    mesh.numIndices = count;
+    mesh.minVertexIdx = low;
+    mesh.numVertices = high - low + 1;
+    for (RwUInt32 i = 0; i < count; ++i) mesh.indexData[i] = RwUInt16(from.indices[i] - low);
     return TRUE;
 }
 
-void Render(RwResEntry *entry, void *, const RwUInt8, const RwUInt32 flags)
+RwResEntry *Build(const PortMeshPipe *pipe, RpAtomic *atomic, void *owner, RwResEntry **slot)
+{
+    const RpMeshHeader *header = atomic->geometry->mesh;
+    typedef PortMeshes::Record Record;
+    const size_t bytes = sizeof(Record) + header->numMeshes * sizeof(PortMesh);
+    Record *record = static_cast<Record *>(RwMalloc(bytes, rwID_WORLDPIPEMODULE | rwMEMHINTDUR_EVENT));
+    if (!record) return NULL;
+    memset(record, 0, bytes);
+    RwResEntry *entry = *slot = &record->entry;
+    entry->owner = owner;
+    entry->ownerRef = slot;
+    entry->destroyNotify = Destroy;
+    rwLinkListAddLLLink(&built, &entry->link);
+    record->serialNumber = header->serialNum;
+    record->numMeshes = header->numMeshes;
+    const RpMesh *from = reinterpret_cast<const RpMesh *>(reinterpret_cast<const RwUInt8 *>(header + 1) +
+                                                          header->firstMeshOffset);
+    RwUInt32 first = 0;
+    for (PortMesh &mesh : PortMeshes(entry)) {
+        mesh.primType = Primitive(header->flags);
+        mesh.material = from->material;
+        if (header->flags & rpMESHHEADERUNINDEXED) {
+            mesh.minVertexIdx = first;
+            mesh.numVertices = from->numIndices;
+            first += from->numIndices;
+        } else if (!CopyIndices(mesh, *from)) return Destroy(entry), static_cast<RwResEntry *>(NULL);
+        if (!pipe->instance(atomic, &mesh, FALSE)) return Destroy(entry), static_cast<RwResEntry *>(NULL);
+        ++from;
+    }
+    return entry;
+}
+
+// The atomic's meshes, new or as they last were, with what was locked since built again.
+RwResEntry *Prepare(const PortMeshPipe *pipe, RpAtomic *atomic)
+{
+    RpGeometry *geometry = atomic->geometry;
+    const bool shared = geometry->numMorphTargets == 1;
+    RwResEntry **slot = shared ? &geometry->repEntry : &atomic->repEntry;
+    if (RwResEntry *entry = *slot) {
+        const PortMeshes::Record *record = reinterpret_cast<PortMeshes::Record *>(entry);
+        if (record->serialNumber == geometry->mesh->serialNum && record->numMeshes == geometry->mesh->numMeshes) {
+            if (geometry->lockedSinceLastInst)
+                for (PortMesh &mesh : PortMeshes(entry))
+                    if (!pipe->instance(atomic, &mesh, TRUE)) return NULL;
+            geometry->lockedSinceLastInst = 0;
+            return entry;
+        }
+        entry->destroyNotify(entry);
+    }
+    RwResEntry *entry = Build(pipe, atomic, shared ? static_cast<void *>(geometry) : atomic, slot);
+    if (entry) geometry->lockedSinceLastInst = 0;
+    return entry;
+}
+
+bool Empty(const RpGeometry *geometry) { return geometry->numVertices <= 0 || !geometry->mesh->numMeshes; }
+
+void InstancePipe(RxPipeline *pipe, RpAtomic *atomic)
+{
+    if (!Empty(atomic->geometry)) Prepare(reinterpret_cast<PortMeshPipe *>(pipe), atomic);
+}
+
+void RenderPipe(RxPipeline *self, RpAtomic *atomic)
+{
+    const PortMeshPipe *pipe = reinterpret_cast<PortMeshPipe *>(self);
+    const RpGeometry *geometry = atomic->geometry;
+    if (Empty(geometry)) return;
+    RwResEntry *entry = Prepare(pipe, atomic);
+    if (!entry || (pipe->pose && !pipe->pose(atomic))) return;
+    PortLightAtomic(atomic);
+    PortSetWorld(RwFrameGetLTM(RpAtomicGetFrame(atomic)));
+    pipe->render(entry, atomic, rpATOMIC, RpGeometryGetFlags(geometry));
+    PortSetWorld(NULL);
+    portDraw.lighting = false;
+}
+
+RwBool Instance(const RpAtomic *atomic, PortMesh *mesh, RwBool again)
+{
+    return PortInstanceAtomic(atomic, mesh, again, PORT_NO_SECOND);
+}
+
+void Render(RwResEntry *entry, void *, RwUInt8, RwUInt32 flags)
 {
     for (const PortMesh &mesh : PortMeshes(entry)) PortRenderMesh(&mesh, flags, true);
 }
-
-RwBool AtomicNode(RxPipelineNode *self, const RxPipelineNodeParam *params)
-{
-    RpAtomic *atomic = static_cast<RpAtomic *>(RxPipelineNodeParamGetData(params));
-    RpGeometry *geometry = RpAtomicGetGeometry(atomic);
-    if (geometry->numVertices <= 0 || !geometry->mesh->numMeshes) return TRUE;
-    const PortMeshNode *node = PortNodeData(self);
-    RwResEntry *entry = LibrwMeshAtomic(atomic, node, primitives, DestroyEntry);
-    if (!entry) return FALSE;
-    if (node->renderCB) {
-        if (node->lightingCB) node->lightingCB(atomic);
-        PortSetWorld(RwFrameGetLTM(RpAtomicGetFrame(atomic)));
-        node->renderCB(entry, atomic, rpATOMIC, RpGeometryGetFlags(geometry));
-        PortSetWorld(NULL);
-    }
-    portDraw.lighting = false;
-    return TRUE;
-}
-
-RwBool SectorNode(RxPipelineNode *self, const RxPipelineNodeParam *params)
-{
-    RpWorldSector *sector = static_cast<RpWorldSector *>(RxPipelineNodeParamGetData(params));
-    if (!sector->numVertices || !sector->mesh->numMeshes) return TRUE;
-    const PortMeshNode *node = PortNodeData(self);
-    RwResEntry *entry = LibrwMeshSector(sector, node, primitives, DestroyEntry);
-    if (!entry) return FALSE;
-    if (node->lightingCB) node->lightingCB(sector);
-    if (node->renderCB)
-        node->renderCB(entry, sector, rwSECTORATOMIC, RpWorldGetFlags(static_cast<RpWorld *>(RWSRCGLOBAL(curWorld))));
-    portDraw.lighting = false;
-    return TRUE;
-}
-
-RwBool InitAtomicNode(RxPipelineNode *node)
-{
-    *PortNodeData(node) = {FALSE, InstanceAtomic, LibrwMeshReinstance, PortLightAtomic, Render};
-    return TRUE;
-}
-
-RwBool InitSectorNode(RxPipelineNode *node)
-{
-    *PortNodeData(node) = {FALSE, InstanceSector, NULL, PortLightSector, Render};
-    return TRUE;
-}
-
-void Define(RxNodeDefinition &d, const char *name, RxNodeBodyFn body, RxPipelineNodeInitFn init)
-{
-    d.name = const_cast<RwChar *>(name);
-    d.nodeMethods.nodeBody = body;
-    d.nodeMethods.pipelineNodeInit = init;
-    d.pipelineNodePrivateDataSize = sizeof(PortMeshNode);
-    d.editable = rxNODEDEFCONST;
-}
 } // namespace
 
-RxNodeDefinition *PortAtomicNode()
+PortMeshPipe PortMakeMeshPipe(RwUInt32 pluginId, RwUInt32 pluginData)
 {
-    static RxNodeDefinition node;
-    if (!node.name) Define(node, "OpenGLAtomicAllInOne.csl", AtomicNode, InitAtomicNode);
-    return &node;
+    PortMeshPipe made = {};
+    made.pipe.pluginId = pluginId;
+    made.pipe.pluginData = pluginData;
+    made.pipe.instance = InstancePipe;
+    made.pipe.render = RenderPipe;
+    made.instance = Instance;
+    made.render = Render;
+    return made;
 }
 
-RxNodeDefinition *PortSectorNode()
+RxPipeline *PortDefaultPipe()
 {
-    static RxNodeDefinition node;
-    if (!node.name) Define(node, "OpenGLWorldSectorAllInOne.csl", SectorNode, InitSectorNode);
-    return &node;
+    static PortMeshPipe pipe = PortMakeMeshPipe(0, 0);
+    return &pipe.pipe;
 }
 
 // Always the whole vertex, whichever parts were locked: the array is a new one.
@@ -181,7 +195,6 @@ RwBool PortInstanceAtomic(const RpAtomic *atomic, PortMesh *mesh, RwBool again, 
 {
     const RpGeometry *geometry = RpAtomicGetGeometry(atomic);
     const RwUInt32 flags = RpGeometryGetFlags(geometry);
-    mesh->vertexDesc = flags;
     // PC's files hold no native geometry.
     if ((again && !(geometry->lockedSinceLastInst & rpGEOMETRYLOCKALL)) || flags & rpGEOMETRYNATIVE) return TRUE;
 
@@ -215,11 +228,17 @@ RwBool PortInstanceAtomic(const RpAtomic *atomic, PortMesh *mesh, RwBool again, 
     if (fill) fill(atomic, mesh, out + at.stride, layout);
     // What was locked once usually is again (the day and night buildings' colours): keep it on this side. A skinned
     // mesh moves by its bones.
-    Store(mesh, out, layout, again && !fill);
+    PortDeleteGeometry(mesh->geometry);
+    mesh->geometry = PortCreateGeometry(out, count, mesh->indexData, mesh->numIndices, layout, again && !fill);
     return TRUE;
 }
 
-void PortDrawMesh(const PortMesh *mesh) { PortDrawGeometry(Geometry(mesh->emuArrayRef), mesh->primType); }
+void PortReleaseMeshes()
+{
+    while (!rwLinkListEmpty(&built)) Destroy(rwLLLinkGetData(rwLinkListGetFirstLLLink(&built), RwResEntry, link));
+}
+
+void PortDrawMesh(const PortMesh *mesh) { PortDrawGeometry(mesh->geometry, mesh->primType); }
 
 //  - vertex alpha (blending) from the vertices' or the material's, but off for an unlit mesh that isn't prelit in the
 //    default callback, which draws it black with only its texture's alpha;

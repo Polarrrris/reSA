@@ -1,4 +1,4 @@
-// Exercise both device callbacks and the raster rectangle with a recording stream.
+// Exercise the device callbacks with a recording stream.
 // The emulator's matrix stack is only the oracle for the transform.
 #include "screen.h"
 #include "vulkan/queue.h"
@@ -112,13 +112,8 @@ int main()
     assert(!submit(fan, input, 4, order, 4));
     full = false;
 
-    const LibrwRasterQuad q = {-1, 1, 2, -2, .25f, .5f, .5f, .25f, TRUE};
-    assert(PortScreenQuad(&q) && draws == 121);
-    assert(last.primitive == 5 && last.flags == RWVK_SCREEN_TEXTURED && !last.indices && !last.indexCount);
-    assert(last.block.scale[0] == 1 && last.block.scale[1] == 1 && !last.block.offset[0] && !last.block.fog[3]);
-    const float expected[][4] = {{-1, 1, .25f, .5f}, {-1, -1, .25f, .75f}, {1, -1, .75f, .75f}, {1, 1, .75f, .5f}};
-    for (int i = 0; i < 4; ++i)
-        assert(copied[i].x == expected[i][0] && copied[i].y == expected[i][1] && copied[i].u == expected[i][2] &&
-               copied[i].v == expected[i][3] && copied[i].emissiveColor == 0xffffffff);
-    puts("120 screen draws, transforms, rejection and the raster rectangle passed");
+    assert(device.fpIm2DRenderLine(input, 4, 3, 1) && last.primitive == rwPRIMTYPELINELIST && last.indexCount == 2);
+    assert(device.fpIm2DRenderTriangle(input, 4, 3, 1, 2) && last.primitive == rwPRIMTYPETRILIST && last.indexCount == 3);
+    assert(!device.fpIm2DRenderLine(input, 4, 4, 1) && draws == 122);
+    puts("120 screen draws, transforms, rejection, lines and triangles passed");
 }

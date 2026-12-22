@@ -1,6 +1,3 @@
-#ifdef GTASA_LIBRW_OBJECT_ABI
-#include "../../../../port/linux/librw/fx_abi.h"
-#endif
 #include <string.h>
 #include <stddef.h>  /* offsetof */
 
@@ -31,11 +28,7 @@ static RwFreeList *_rpUVAnimCustomDataFreeList;
 const RwV3d rpUVAnimPivot = {-0.5f, -0.5f, 0.0f};
 const RwV3d rpUVAnimInvPivot = {0.5f, 0.5f, 0.0f};
 
-#ifdef GTASA_LIBRW_OBJECT_ABI
-static const RtDictSchema schemaDescription = {
-#else
 RtDictSchema _rpUVAnimDictSchema = {
-#endif
     "UVAnim",
     rwID_UVANIMDICT,
     rwID_ANIMANIMATION,
@@ -94,20 +87,6 @@ static RwStream *UVAnimWrite(RwStream *stream, RwInt32 binaryLength, const void 
                              RwInt32 sizeInObject);
 static RwInt32 UVAnimSize(const void *object, RwInt32 offsetInObject, RwInt32 sizeInObject);
 
-#ifdef GTASA_LIBRW_OBJECT_ABI
-#include "attach_abi.h"
-#include "registry.h"
-void PortDescribeUV(void)
-{
-    LibrwDescribeUV(&schemaDescription);
-    const LibrwModulePlan plan = {
-        .engine = {{0, rwID_UVANIMPLUGIN, UVAnimOpen, UVAnimClose}},
-        .extensions = {{LibrwMaterialRegistry(), sizeof(RpUVAnimMaterialExtension), &RpUVAnimMaterialGlobals.engineOffset,
-                        UVAnimConstructor, UVAnimDestructor, UVAnimCopy, UVAnimRead, UVAnimWrite, UVAnimSize}},
-    };
-    LibrwDescribeModule(LIBRW_UV_MODULE, &plan);
-}
-#else
 RwBool RpUVAnimPluginAttach(void)
 {
     RwInt32 success;
@@ -126,7 +105,6 @@ RwBool RpUVAnimPluginAttach(void)
 
     return TRUE;
 }
-#endif
 
 static void *UVAnimOpen(void *instance, RwInt32 offset, RwInt32 size)
 {
@@ -142,11 +120,6 @@ static void *UVAnimOpen(void *instance, RwInt32 offset, RwInt32 size)
     RtAnimRegisterInterpolationScheme(&_rpUVAnimLinearInterpolatorInfo);
     RtAnimRegisterInterpolationScheme(&_rpUVAnimParamInterpolatorInfo);
 
-#ifdef GTASA_LIBRW_OBJECT_ABI
-    LibrwUVHost host = {RpUVAnimMaterialGlobals.engineOffset, RtAnimInterpolatorSetCurrentTime,
-        RtAnimInterpolatorAddAnimTime, RtAnimInterpolatorSubAnimTime, RwMatrixTransform};
-    LibrwBindUV(&host);
-#endif
     rpUVAnimModule.numInstances++;
 
     return instance;
@@ -155,9 +128,6 @@ static void *UVAnimOpen(void *instance, RwInt32 offset, RwInt32 size)
 static void *UVAnimClose(void *instance, RwInt32 offset, RwInt32 size)
 {
     rpUVAnimModule.numInstances--;
-#ifdef GTASA_LIBRW_OBJECT_ABI
-    if (!rpUVAnimModule.numInstances) LibrwBindUV(NULL);
-#endif
 
     RtDictSchemaDestruct(&_rpUVAnimDictSchema);
 
@@ -558,7 +528,6 @@ RpUVAnim *RpUVAnimAddRef(RpUVAnim *anim)
     return anim;
 }
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RpMaterial *RpMaterialUVAnimApplyUpdate(RpMaterial *material)
 {
     RpUVAnimMaterialExtension *matExt = MATERIALUVANIMEXTFROMMATERIAL(material);
@@ -631,8 +600,6 @@ RpMaterial *RpMaterialUVAnimApplyUpdate(RpMaterial *material)
 
     return material;
 }
-#endif
-
 
 const RwChar *RpUVAnimGetName(const RpUVAnim *anim)
 {
@@ -666,25 +633,18 @@ RpMaterial *RpMaterialSetUVAnim(RpMaterial *material, RpUVAnim *anim, RwUInt32 s
     return material;
 }
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RpUVAnimInterpolator *RpMaterialUVAnimGetInterpolator(RpMaterial *material, RwUInt32 slot)
 {
     return MATERIALUVANIMEXTFROMMATERIAL(material)->interp[slot];
 }
-#endif
 
-
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RpMaterial *RpMaterialUVAnimSetInterpolator(RpMaterial *material, RpUVAnimInterpolator *interp, RwUInt32 slot)
 {
     MATERIALUVANIMEXTFROMMATERIAL(material)->interp[slot] = interp;
 
     return material;
 }
-#endif
 
-
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RpMaterial *RpMaterialUVAnimSetCurrentTime(RpMaterial *material, RwReal time)
 {
     RpUVAnimMaterialExtension *matExt = MATERIALUVANIMEXTFROMMATERIAL(material);
@@ -698,10 +658,7 @@ RpMaterial *RpMaterialUVAnimSetCurrentTime(RpMaterial *material, RwReal time)
 
     return material;
 }
-#endif
 
-
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RpMaterial *RpMaterialUVAnimAddAnimTime(RpMaterial *material, RwReal deltaTime)
 {
     RpUVAnimMaterialExtension *matExt = MATERIALUVANIMEXTFROMMATERIAL(material);
@@ -715,10 +672,7 @@ RpMaterial *RpMaterialUVAnimAddAnimTime(RpMaterial *material, RwReal deltaTime)
 
     return material;
 }
-#endif
 
-
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RpMaterial *RpMaterialUVAnimSubAnimTime(RpMaterial *material, RwReal deltaTime)
 {
     RpUVAnimMaterialExtension *matExt = MATERIALUVANIMEXTFROMMATERIAL(material);
@@ -732,10 +686,7 @@ RpMaterial *RpMaterialUVAnimSubAnimTime(RpMaterial *material, RwReal deltaTime)
 
     return material;
 }
-#endif
 
-
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RwBool RpMaterialUVAnimExists(const RpMaterial *material)
 {
     const RpUVAnimMaterialExtension *matExt = MATERIALUVANIMEXTFROMCONSTMATERIAL(material);
@@ -749,4 +700,3 @@ RwBool RpMaterialUVAnimExists(const RpMaterial *material)
 
     return FALSE;
 }
-#endif

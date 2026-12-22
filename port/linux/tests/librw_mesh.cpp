@@ -1,10 +1,7 @@
 // The 3D producer against a recording stream: vertices, lights, materials, states and effects.
 #include "mesh_pipe.h"
 #include "render_state.h"
-#include "skin_backend.h"
-#include "matfx_backend.h"
-#include "device_light_abi.h"
-#include "mesh_entry.h"
+#include "device_abi.h"
 #include "skin_pose.h"
 #include "glue/custompipes.h"
 #include "raster_state.h"
@@ -14,7 +11,6 @@
 #include <rpskin.h>
 extern "C" {
 #include "RenderWare/plugin/matfx/effectPipes.h"
-#include "RenderWare/plugin/skin2/skin.h"
 }
 #include <cassert>
 #include <cmath>
@@ -96,17 +92,16 @@ bool AllowDistanceFog() { return true; }
 extern "C" {
 RwInt32 LibrwDeviceLightGetIndex(const RpLight *light) { return RwInt32(light->object.object.privateFlags); }
 static RwMatrix bones[4];
-static RpSkin skin;
+static struct { const RwMatrixWeights *weights; const RwUInt32 *indices; RwUInt32 count; } skin;
 static bool skinned;
 static RpHAnimHierarchy hierarchy;
-RpSkin *RpSkinGeometryGetSkin(RpGeometry *) { return skinned ? &skin : NULL; }
+RpSkin *RpSkinGeometryGetSkin(RpGeometry *) { return skinned ? reinterpret_cast<RpSkin *>(&skin) : NULL; }
 RpHAnimHierarchy *RpSkinAtomicGetHAnimHierarchy(const RpAtomic *) { return &hierarchy; }
-const RwMatrixWeights *RpSkinGetVertexBoneWeights(RpSkin *s) { return s->vertexMaps.matrixWeights; }
-const RwUInt32 *RpSkinGetVertexBoneIndices(RpSkin *s) { return s->vertexMaps.matrixIndices; }
-RwUInt32 LibrwSkinWeightCount(const RpSkin *s) { return s->vertexMaps.maxWeights; }
-const RwMatrix *LibrwSkinPose(const RpAtomic *, const RpSkin *, const RpHAnimHierarchy *, RwBool world) { assert(!world); return bones; }
+const RwMatrixWeights *RpSkinGetVertexBoneWeights(RpSkin *) { return skin.weights; }
+const RwUInt32 *RpSkinGetVertexBoneIndices(RpSkin *) { return skin.indices; }
+RwUInt32 LibrwSkinWeightCount(const RpSkin *) { return skin.count; }
+const RwMatrix *LibrwSkinPose(const RpAtomic *, const RpSkin *, const RpHAnimHierarchy *) { return bones; }
 RwMatrix *RwFrameGetLTM(RwFrame *frame) { return &frame->ltm; }
-const RwSphere *RpAtomicGetWorldBoundingSphere(RpAtomic *atomic) { return &atomic->worldBoundingSphere; }
 }
 
 static void identity(RwMatrix &m)
@@ -166,10 +161,10 @@ struct Model {
     }
     ~Model()
     {
-        PortDeleteGeometry(reinterpret_cast<PortGeometry *>(mesh.emuArrayRef));
+        PortDeleteGeometry(mesh.geometry);
         free(material);
     }
-    const PortGeometry &array() const { return *reinterpret_cast<PortGeometry *>(mesh.emuArrayRef); }
+    const PortGeometry &array() const { return *mesh.geometry; }
     std::vector<unsigned char> bytes() const
     {
         const PortGeometry &g = array();
@@ -232,13 +227,7 @@ static void vertices()
 
 static void skins()
 {
-    RxPipelineNode node = {};
-    PortMeshNode data = {};
-    node.privateData = &data;
-    data.reinstanceCB = [](void *object, RwResEntry *entry, const RpMeshHeader *, const RwBool, RxOpenGLAllInOneInstanceCallBack f) -> RwBool {
-        return f(object, reinterpret_cast<PortMesh *>(entry), FALSE, TRUE);
-    };
-    assert(PortConfigureSkinNode(&node) && PortConfigureSkinNode(&node) && !PortConfigureSkinNode(NULL));
+    const PortMeshPipe &pipe = *reinterpret_cast<PortMeshPipe *>(PortSkinPipe());
     static const RwMatrixWeights four[4] = {{.4f, .3f, .2f, .1f}, {.25f, .25f, .25f, .25f}, {1, 0, 0, 0}, {.6f, .2f, .12f, .08f}};
     static const RwMatrixWeights three[4] = {{.5f, .3f, .2f, 0}, {.25f, .25f, .45f, .05f}, {1, 0, 0, 0}, {.6f, .2f, .2f, 0}};
     skinned = true;
@@ -247,10 +236,10 @@ static void skins()
     for (int large = 0; large < 2; ++large) {
         Model m(rpGEOMETRYPOSITIONS | rpGEOMETRYTEXTURED, 1);
         for (int i = 0; i < 4; ++i) { m.weights[i] = (large ? four : three)[i]; m.indices[i] = 0x03020100u ^ i; }
-        skin.vertexMaps.maxWeights = 4;
-        skin.vertexMaps.matrixWeights = m.weights;
-        skin.vertexMaps.matrixIndices = m.indices;
-        assert(data.instanceCB(&m.atomic, &m.mesh, FALSE, FALSE));
+        skin.count = 4;
+        skin.weights = m.weights;
+        skin.indices = m.indices;
+        assert(pipe.instance(&m.atomic, &m.mesh, FALSE) && pipe.pose(&m.atomic));
         const auto &layout = m.array().layout;
         assert(layout.stride == (large ? 32u : 28u) && layout.mask == 0x33);
         assert(layout.inputs[RWVK_IN_BONES].format == VK_FORMAT_R8G8B8A8_UINT);
@@ -263,7 +252,7 @@ static void skins()
         for (int i = 0; i < 4; ++i) assert(at<RwUInt32>(v, (i + 1) * layout.stride - 4) == m.indices[i]);
         // Locked and instanced again: the same bytes, and stored again.
         m.geometry.lockedSinceLastInst = rpGEOMETRYLOCKVERTICES;
-        assert(data.reinstanceCB(&m.atomic, reinterpret_cast<RwResEntry *>(&m.mesh), NULL, FALSE, data.instanceCB));
+        assert(pipe.instance(&m.atomic, &m.mesh, TRUE));
         assert(m.bytes() == v && m.array().gpu && stored == 1);
         PortDrawMesh(&m.mesh);
         const RwvkMesh &d = draws.back().mesh;
@@ -323,26 +312,6 @@ static void lights()
     PortRenderMesh(&m.mesh, FULL & ~rpGEOMETRYPRELIT, true);
     assert(!(draws.back().mesh.flags & (RWVK_MESH_COLOR_AMBIENT | RWVK_MESH_COLOR_EMISSIVE | RWVK_MESH_VERTEX_COLOR)));
 
-    // A point light only switches lighting on, if it reaches the atomic.
-    rwLinkListInitialize(&world.directionalLightList);
-    static RpWorldSector sector;
-    RpTie tie = {};
-    RpLightTie lit = {};
-    rwLinkListInitialize(&sector.lightsInWorldSector);
-    tie.worldSector = &sector;
-    lit.light = &list[3];
-    rwLinkListAddLLLink(&m.atomic.llWorldSectorsInAtomic, &tie.lWorldSectorInAtomic);
-    rwLinkListAddLLLink(&sector.lightsInWorldSector, &lit.lightInWorldSector);
-    frames[2].ltm.pos = {10, 0, 0};
-    m.atomic.worldBoundingSphere.radius = 1;
-    list[3].radius = 8;
-    PortLightAtomic(&m.atomic);
-    assert(!portDraw.lighting);
-    list[3].radius = 10;
-    PortLightAtomic(&m.atomic);
-    assert(portDraw.lighting && !portDraw.lights[2].on);
-    PortRenderMesh(&m.mesh, FULL, true);
-    assert(!(draws.back().mesh.flags & RWVK_MESH_LIGHTS) && draws.back().mesh.flags & RWVK_MESH_LIT);
     m.geometry.flags &= ~rpGEOMETRYLIGHT;
     PortLightAtomic(&m.atomic);
     assert(!portDraw.lighting);
@@ -413,26 +382,23 @@ static void renderStates()
 
 static void effects()
 {
-    RxPipelineNode node = {};
-    PortMeshNode data = {};
-    node.privateData = &data;
-    assert(LibrwMatFXConfigureNode(&node, TRUE));
+    const PortMeshPipe &pipe = *reinterpret_cast<PortMeshPipe *>(PortMatFXPipe());
     RwCamera camera = {};
     identity(cameraFrame.ltm);
     rwLinkListInitialize(&cameraFrame.objectList);
     rwObjectSetParent(&camera, &cameraFrame);
     RWSRCGLOBAL(curCamera) = &camera;
     Model m(FULL, 2);
-    assert(data.instanceCB(&m.atomic, &m.mesh, FALSE, FALSE) && m.array().layout.mask == 0x8f);
-    struct { alignas(16) RwResEntry entry; RxOpenGLResEntryHeader header; PortMesh mesh; } list = {};
-    list.header.numMeshes = 1;
+    assert(pipe.instance(&m.atomic, &m.mesh, FALSE) && m.array().layout.mask == 0x8f);
+    struct { PortMeshes::Record record; PortMesh mesh; } list = {};
+    list.record.numMeshes = 1;
     list.mesh = m.mesh;
     MatFXMaterialDataOffset = sizeof(RpMaterial);
     rpMatFXMaterialData fx = {};
     *MATFXMATERIALGETDATA(m.material) = &fx;
     auto render = [&](RwUInt32 flags) {
         draws.clear();
-        data.renderCB(&list.entry, &m.atomic, rpATOMIC, flags);
+        pipe.render(&list.record.entry, &m.atomic, rpATOMIC, flags);
         assert(!portDraw.stage && !portDraw.textureMatrix);
         return draws.size();
     };
@@ -511,8 +477,8 @@ static void effects()
     memset(&fx.data, 0, sizeof(fx.data));
     MatFXBumpMapData &bump = fx.data[rpSECONDPASS].data.bumpMap;
     bump.texture = &alphaMap.texture;
-    bump.coef = 1;
-    bump.invBumpWidth = .125f;
+    bump.coef = -1;
+    alphaMap.raster.width = 8;
     cameraFrame.ltm.pos = {1, -9, 4};
     rwMatrixSetFlags(&cameraFrame.ltm, rwMATRIXTYPEORTHONORMAL);
     m.material->color.alpha = 200;
@@ -543,9 +509,54 @@ static void customPipes()
     assert(!portDraw.stage && !portDraw.specular);
 }
 
+// Through librw's pipeline: built once, again after a lock, anew for other meshes, and released by its owner.
+static void pipelines()
+{
+    Model m(FULL, 1);
+    m.geometry.numMorphTargets = 1;
+    struct { RpMeshHeader header; RpMesh mesh; } source = {};
+    source.header.flags = rpMESHHEADERTRISTRIP;
+    source.header.numMeshes = 1;
+    source.header.serialNum = 5;
+    source.mesh = {m.order + 1, 3, m.material};
+    m.geometry.mesh = &source.header;
+    RxPipeline *pipe = PortDefaultPipe();
+    draws.clear();
+    pipe->render(pipe, &m.atomic);
+    RwResEntry *entry = m.geometry.repEntry;
+    assert(draws.size() == 1 && draws[0].mesh.vertexCount == 3 && draws[0].mesh.indexCount == 3 && stored == 1);
+    assert(at<RwV3d>(draws[0].vertices, 0).x == 1 && entry && entry->owner == &m.geometry && !m.atomic.repEntry);
+    pipe->render(pipe, &m.atomic);
+    assert(m.geometry.repEntry == entry && stored == 1);
+    m.positions[0][1].x = 9;
+    m.geometry.lockedSinceLastInst = rpGEOMETRYLOCKVERTICES;
+    pipe->render(pipe, &m.atomic);
+    assert(m.geometry.repEntry == entry && !m.geometry.lockedSinceLastInst && at<RwV3d>(draws[2].vertices, 0).x == 9);
+    source.header.serialNum = 6;
+    source.mesh.numIndices = 2;
+    pipe->render(pipe, &m.atomic);
+    assert(draws[3].mesh.vertexCount == 2);
+    m.geometry.repEntry->destroyNotify(m.geometry.repEntry);
+    assert(!m.geometry.repEntry && !stored);
+    // With morph targets each atomic has its own. A pipeline of the game's keeps its name and callback.
+    m.geometry.numMorphTargets = 2;
+    static int called;
+    RxPipeline *own = PortPipeCreateAtomicPipe(77, [](RwResEntry *e, void *, RwUInt8, RwUInt32) { called += PortPipeGetNumMeshes(e); }, FALSE);
+    assert(own->pluginId == 77 && own->pluginData == 77);
+    own->instance(own, &m.atomic);
+    assert(m.atomic.repEntry && !m.geometry.repEntry && !called);
+    own->render(own, &m.atomic);
+    assert(called == 1);
+    PortReleaseMeshes(); // What the game never destroyed.
+    assert(!m.atomic.repEntry);
+    RxPipelineDestroy(own);
+}
+
 int main()
 {
     RwEngineInstance = &engine;
+    engine.memoryFuncs.rwmalloc = [](size_t bytes, RwUInt32) { return malloc(bytes); };
+    engine.memoryFuncs.rwfree = free;
     open(base, false);
     open(second, false);
     open(alphaMap, true);
@@ -556,6 +567,7 @@ int main()
     renderStates();
     effects();
     customPipes();
+    pipelines();
     assert(!stored);
     printf("mesh vertices, skins, lights, states and effects passed (%zu draws in the last case)\n", draws.size());
 }

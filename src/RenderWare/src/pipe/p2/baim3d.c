@@ -19,7 +19,6 @@ RwModuleInfo _rwIm3DModule;
 
 rwImmediGlobals *_rwIm3DGlobals = NULL;
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 void *RwIm3DTransform(RwIm3DVertex *pVerts, RwUInt32 numVerts, RwMatrix *ltm, RwUInt32 flags)
 {
     if (numVerts > rwIM3DMAXVERTICES)
@@ -487,5 +486,3 @@ void *_rwIm3DOpen(void *instance, RwInt32 offset, RwInt32 size)
 
     return NULL;
 }
-
-#endif

@@ -1,4 +1,4 @@
-// Renderer end of the reader's Im2D device. The reader installs line and triangle dispatch.
+// Im2D: the driver's functions the game's macros call.
 // Each draw carries its own transform, fog and alpha test to the Vulkan stream.
 #include "screen.h"
 #include "vulkan/queue.h"
@@ -68,32 +68,23 @@ RwBool Indexed(RwPrimitiveType type, RwIm2DVertex *vertices, RwInt32 count, RwIm
 {
     return n > 0 && Submit(type, vertices, count, indices, n);
 }
-} // namespace
-
-bool PortScreenQuad(const LibrwRasterQuad *q)
+RwBool Line(RwIm2DVertex *vertices, RwInt32 count, RwInt32 a, RwInt32 b)
 {
-    RwIm2DVertex v[4];
-    memset(v, 0, sizeof(v));
-    for (int i = 0; i < 4; ++i) {
-        const bool right = i > 1, far = i == 1 || i == 2;
-        v[i].x = right ? q->x + q->width : q->x;
-        v[i].y = far ? q->y + q->height : q->y;
-        v[i].u = right ? q->u + q->du : q->u;
-        v[i].v = far ? q->v + q->dv : q->v;
-        v[i].rhw = 1;
-        v[i].emissiveColor = 0xffffffff;
-    }
-    RwvkScreen draw = {};
-    draw.primitive = rwPRIMTYPETRIFAN;
-    draw.flags = RWVK_SCREEN_TEXTURED;
-    draw.vertices = v;
-    draw.vertexCount = 4;
-    draw.block.scale[0] = draw.block.scale[1] = 1; // Already in clip space, with no depth test.
-    return Send(draw);
+    RwImVertexIndex indices[] = {RwImVertexIndex(a), RwImVertexIndex(b)};
+    return Submit(rwPRIMTYPELINELIST, vertices, count, indices, 2);
 }
+
+RwBool Triangle(RwIm2DVertex *vertices, RwInt32 count, RwInt32 a, RwInt32 b, RwInt32 c)
+{
+    RwImVertexIndex indices[] = {RwImVertexIndex(a), RwImVertexIndex(b), RwImVertexIndex(c)};
+    return Submit(rwPRIMTYPETRILIST, vertices, count, indices, 3);
+}
+} // namespace
 
 void PortInitIm2D(RwDevice *device)
 {
+    device->fpIm2DRenderLine = Line;
+    device->fpIm2DRenderTriangle = Triangle;
     device->fpIm2DRenderPrimitive = Primitive;
     device->fpIm2DRenderIndexedPrimitive = Indexed;
 }

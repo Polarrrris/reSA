@@ -1,11 +1,6 @@
 // Atomics, clumps, lights and the world.
 #include "native.h"
-extern "C" {
-#include "../librw/device_abi.h"
-#include "../librw/device_light_abi.h"
-#include "../librw/resources_abi.h"
-#include "RenderWare/src/pipe/p2/bapipe.h"
-}
+#include "raster.h"
 #include <cstring>
 
 namespace {
@@ -18,16 +13,18 @@ void *createGeometry(void *object, rw::int32, rw::int32)
     static_cast<RpGeometry *>(object)->repEntry = NULL;
     return object;
 }
+// What the renderer built of it.
+void release(RwResEntry *entry) { if (entry) entry->destroyNotify(entry); }
 void *destroyGeometry(void *object, rw::int32, rw::int32)
 {
-    if (RwResEntry *entry = static_cast<RpGeometry *>(object)->repEntry) RwResourcesFreeResEntry(entry);
+    release(static_cast<RpGeometry *>(object)->repEntry);
     return object;
 }
 
 RpAtomic *render(RpAtomic *a)
 {
-    RxPipeline *pipe = a->pipeline ? a->pipeline : RXPIPELINEGLOBAL(currentAtomicPipeline);
-    return RxPipelineExecute(pipe, a, TRUE) ? a : NULL;
+    lib(a)->getPipeline()->render(lib(a));
+    return a;
 }
 void *createAtomic(void *object, rw::int32, rw::int32)
 {
@@ -43,7 +40,7 @@ void *createAtomic(void *object, rw::int32, rw::int32)
 }
 void *destroyAtomic(void *object, rw::int32, rw::int32)
 {
-    if (RwResEntry *entry = static_cast<RpAtomic *>(object)->repEntry) RwResourcesFreeResEntry(entry);
+    release(static_cast<RpAtomic *>(object)->repEntry);
     return object;
 }
 void *copyAtomic(void *object, void *source, rw::int32, rw::int32)
@@ -67,11 +64,20 @@ void *copyClump(void *object, void *source, rw::int32, rw::int32)
     return object;
 }
 
+rw::int32 slotOffset;
+bool taken[LIBRW_DEVICE_LIGHT_LIMIT];
+int &slot(const void *light) { return *PLUGINOFFSET(int, const_cast<void *>(light), slotOffset); }
 void *createLight(void *object, rw::int32, rw::int32)
 {
     RpLight *l = static_cast<RpLight *>(object);
     rwLinkListInitialize(&l->WorldSectorsInLight);
     l->lightFrame = 0;
+    slot(l) = -1;
+    return object;
+}
+void *destroyLight(void *object, rw::int32, rw::int32)
+{
+    if (slot(object) >= 0) taken[slot(object)] = false;
     return object;
 }
 void *createWorld(void *object, rw::int32, rw::int32)
@@ -92,12 +98,6 @@ template<class T> void reverse(T &list)
     }
 }
 
-void *openPipelines(void *instance, rw::int32, rw::int32) { return _rpWorldPipelineOpen() ? instance : NULL; }
-void *closePipelines(void *instance, rw::int32, rw::int32)
-{
-    _rpWorldPipelineClose();
-    return instance;
-}
 }
 
 void native::registerScene()
@@ -105,7 +105,7 @@ void native::registerScene()
     rw::Geometry::registerPlugin(0, tailID, createGeometry, destroyGeometry, NULL);
     rw::Atomic::registerPlugin(0, tailID, createAtomic, destroyAtomic, copyAtomic);
     rw::Clump::registerPlugin(0, tailID, createClump, NULL, copyClump);
-    rw::Light::registerPlugin(0, tailID, createLight, NULL, NULL);
+    slotOffset = rw::Light::registerPlugin(sizeof(int), tailID, createLight, destroyLight, NULL);
     rw::World::registerPlugin(0, tailID, createWorld, NULL, NULL);
 }
 NATIVE RwBool RpWorldPluginAttach(void)
@@ -113,8 +113,7 @@ NATIVE RwBool RpWorldPluginAttach(void)
     rw::registerMeshPlugin();
     rw::registerMaterialRightsPlugin();
     rw::registerAtomicRightsPlugin();
-    return LibrwDeviceLightAttach() &&
-           RwEngineRegisterPlugin(0, rwID_WORLDMODULE, openPipelines, closePipelines) >= 0;
+    return TRUE;
 }
 
 NATIVE RpAtomic *AtomicDefaultRenderCallBack(RpAtomic *a) { return render(a); }
@@ -160,10 +159,9 @@ NATIVE RwBool RpAtomicInstance(RpAtomic *a)
     RpGeometry *g = a->geometry;
     if (g->numMorphTargets != 1) return FALSE;
     if (g->flags & rpGEOMETRYNATIVE) return TRUE;
-    if (g->repEntry) RwResourcesFreeResEntry(g->repEntry);
-    g->flags |= rpGEOMETRYNATIVEINSTANCE;
-    RpAtomicRender(a);
-    g->flags = (g->flags & ~rpGEOMETRYNATIVEINSTANCE) | rpGEOMETRYNATIVE;
+    release(g->repEntry);
+    lib(a)->getPipeline()->instance(lib(a));
+    g->flags |= rpGEOMETRYNATIVE;
     return TRUE;
 }
 
@@ -230,6 +228,13 @@ NATIVE RpLight *RpLightSetColor(RpLight *l, const RwRGBAReal *c)
     lib(l)->setColor(c->red, c->green, c->blue);
     l->color.alpha = c->alpha;
     return l;
+}
+NATIVE RwInt32 LibrwDeviceLightGetIndex(const RpLight *l)
+{
+    int &own = slot(l);
+    for (int i = 0; own < 0 && i < LIBRW_DEVICE_LIGHT_LIMIT; ++i)
+        if (!taken[i]) taken[own = i] = true;
+    return own;
 }
 
 NATIVE RpWorld *RpWorldCreate(RwBBox *box)

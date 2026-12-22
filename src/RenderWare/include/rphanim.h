@@ -76,7 +76,9 @@ struct RpHAnimHierarchy
     RpHAnimNodeInfo *pNodeInfo;
     RwFrame *parentFrame;
     RpHAnimHierarchy *parentHierarchy;
+#ifndef GTASA_LIBRW_NATIVE
     RwInt32 rootParentOffset;
+#endif
     RtAnimInterpolator *currentAnim;
 };
 

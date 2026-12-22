@@ -3,10 +3,6 @@
 
 #include <math.h>
 
-#ifdef GTASA_LIBRW_OBJECT_ABI
-#include "math_abi.h"
-#endif
-
 /* The file's RCS id, which the exe holds with these bytes */
 static const char rcsid[] = "@@(#)$Id: //RenderWare/RW36Active/rwsdk/src/plcore/bavector.c#1 $";
 
@@ -274,10 +270,6 @@ static RwV3d *VectorMultVector(RwV3d *pointOut, const RwV3d *pointIn, const RwMa
 RwBool _rwVectorSetMultFn(rwVectorMultFn multPoint, rwVectorsMultFn multPoints, rwVectorMultFn multVector,
                           rwVectorsMultFn multVectors)
 {
-#ifdef GTASA_LIBRW_OBJECT_ABI
-    /* Preserve explicit overrides while NULL selects native transforms. */
-    LibrwVectorOverride(multPoint, multPoints, multVector, multVectors);
-#endif
     if (!multPoint)
     {
         multPoint = VectorMultPoint;
@@ -315,7 +307,6 @@ RwReal _rwV3dNormalize(RwV3d *out, const RwV3d *in)
     return recip;
 }
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RwReal RwV3dNormalize(RwV3d *out, const RwV3d *in)
 {
     RwReal length;
@@ -329,9 +320,7 @@ RwReal RwV3dNormalize(RwV3d *out, const RwV3d *in)
 
     return length;
 }
-#endif
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RwReal RwV3dLength(const RwV3d *in)
 {
     RwReal length;
@@ -340,7 +329,6 @@ RwReal RwV3dLength(const RwV3d *in)
 
     return length;
 }
-#endif
 
 RwReal _rwSqrt(const RwReal num)
 {
@@ -402,47 +390,36 @@ RwReal RwV2dNormalize(RwV2d *out, const RwV2d *in)
     return length;
 }
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RwV3d *RwV3dTransformPoint(RwV3d *pointOut, const RwV3d *pointIn, const RwMatrix *matrix)
 {
     RWVECTORGLOBAL(multPoint)(pointOut, pointIn, matrix);
 
     return pointOut;
 }
-#endif
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RwV3d *RwV3dTransformPoints(RwV3d *pointsOut, const RwV3d *pointsIn, RwInt32 numPoints, const RwMatrix *matrix)
 {
     RWVECTORGLOBAL(multPoints)(pointsOut, pointsIn, numPoints, matrix);
 
     return pointsOut;
 }
-#endif
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RwV3d *RwV3dTransformVector(RwV3d *vectorOut, const RwV3d *vectorIn, const RwMatrix *matrix)
 {
     RWVECTORGLOBAL(multVector)(vectorOut, vectorIn, matrix);
 
     return vectorOut;
 }
-#endif
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RwV3d *RwV3dTransformVectors(RwV3d *vectorsOut, const RwV3d *vectorsIn, RwInt32 numPoints, const RwMatrix *matrix)
 {
     RWVECTORGLOBAL(multVectors)(vectorsOut, vectorsIn, numPoints, matrix);
 
     return vectorsOut;
 }
-#endif
 
 void *_rwVectorClose(void *instance, RwInt32 offset, RwInt32 size)
 {
-#ifdef GTASA_LIBRW_OBJECT_ABI
-    LibrwVectorOverride(NULL, NULL, NULL, NULL);
-#endif
     InvSqrtTableDestroy();
     SqrtTableDestroy();
 

@@ -5,7 +5,6 @@
 #include <cstddef>
 
 static_assert(sizeof(RtQuat) == sizeof(rw::Quat) && offsetof(RtQuat, real) == offsetof(rw::Quat, w), "rw::Quat");
-static rw::Quat *lib(RtQuat *q) { return reinterpret_cast<rw::Quat *>(q); }
 static rw::CombineOp lib(RwOpCombineType op) { return static_cast<rw::CombineOp>(op); }
 static_assert(int(rwCOMBINEREPLACE) == int(rw::COMBINEREPLACE) && int(rwCOMBINEPRECONCAT) == int(rw::COMBINEPRECONCAT) &&
               int(rwCOMBINEPOSTCONCAT) == int(rw::COMBINEPOSTCONCAT), "rw::CombineOp");
@@ -128,11 +127,8 @@ NATIVE RwV3d *RtQuatTransformVectors(RwV3d *out, const RwV3d *in, const RwInt32 
     return out;
 }
 
-// The C modules' square roots.
 NATIVE RwReal _rwSqrt(RwReal x) { return sqrtf(x); }
 NATIVE RwReal _rwInvSqrt(RwReal x) { return x > 0.0f ? 1.0f / sqrtf(x) : 0.0f; }
-extern "C" RwReal ReaderRoot(float x) { return sqrtf(x); }
-extern "C" RwReal ReaderInverseRoot(float x) { return _rwInvSqrt(x); }
 NATIVE RwReal _rwV3dNormalize(RwV3d *out, const RwV3d *in)
 {
     const float inverse = _rwInvSqrt(rw::dot(*lib(in), *lib(in)));

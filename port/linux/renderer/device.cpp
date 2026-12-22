@@ -1,14 +1,13 @@
-// Device, target, view and texture callbacks for the CPU reader.
+// What librw's device does with this renderer: targets, views, textures, pipelines and Im3D.
 #include "device_abi.h"
-#include "skin_backend.h"
-#include "matfx_backend.h"
 #include "mesh_pipe.h"
 #include "render_state.h"
 #include "vulkan/queue.h"
 #include "vulkan/texture.h"
+#include <cstddef>
 #include <cstring>
 
-RwBool PortBindDisplay(const LibrwDevice *device);
+void PortBindDisplay(LibrwDevice &);
 
 namespace {
 PortTarget *CreateTarget(RwInt32 width, RwInt32 height, PortTexture **borrowed)
@@ -119,12 +118,27 @@ void Clear(const RwRGBA *color, RwInt32 mask, const RwRect *clip)
     PortClear(flags, rgba, 1.0f, stencil, clip ? &rect : NULL);
     if (!depthWrite) PortState(RWVK_DEPTH_WRITE, FALSE);
 }
+
+// The game's colours are ARGB words.
+void Draw3D(RwUInt32 primitive, const RwIm3DVertex *vertices, RwUInt32 count, const RwUInt16 *indices,
+            RwUInt32 numIndices, const RwMatrix *world, RwUInt32 flags)
+{
+    RwvkMeshLayout layout = {};
+    layout.stride = sizeof(RwIm3DVertex);
+    PortSetInput(layout, RWVK_IN_POSITION, VK_FORMAT_R32G32B32_SFLOAT, offsetof(RwIm3DVertex, objVertex));
+    PortSetInput(layout, RWVK_IN_COLOR, VK_FORMAT_B8G8R8A8_UNORM, offsetof(RwIm3DVertex, color));
+    if (flags & rwIM3D_VERTEXUV)
+        PortSetInput(layout, RWVK_IN_TEXCOORD0, VK_FORMAT_R32G32_SFLOAT, offsetof(RwIm3DVertex, u));
+    PortSetState(rwRENDERSTATEVERTEXALPHAENABLE, !(flags & rwIM3D_ALLOPAQUE));
+    if (world) PortSetWorld(world);
+    PortDrawVertices(primitive, vertices, count, indices, numIndices, layout);
+    if (world) PortSetWorld(NULL);
+}
 } // namespace
 
-extern "C" RwBool PortBindLibrwDevice()
+void PortBindLibrwDevice(rwFnFopen openFile)
 {
     LibrwDevice device = {};
-    // The reader installs the system, Im2D and Im3D entries.
     device.driver.gammaCorrection = 1.0f;
     device.driver.zBufferNear = 0.0f;
     device.driver.zBufferFar = 1.0f;
@@ -139,15 +153,17 @@ extern "C" RwBool PortBindLibrwDevice()
     device.raster.readRow = ReadRow;
     device.raster.restoreViewport = RestoreViewport;
     device.raster.uploadNative = UploadNative;
-    device.atomic = PortAtomicNode();
-    device.sector = PortSectorNode();
+    device.atomic = PortDefaultPipe();
+    device.skin = PortSkinPipe();
+    device.matFX = PortMatFXPipe();
+    device.draw3D = Draw3D;
     device.camera.selected = PortSelectedTarget;
     device.camera.select = SelectTarget;
     device.camera.view = ApplyView;
     device.camera.resetWinding = ResetWinding;
     device.camera.clear = Clear;
-    return PortBindDisplay(&device) && LibrwBindSkinBackend(PortConfigureSkinNode) &&
-           LibrwBindMatFXBackend(LibrwMatFXConfigureNode);
+    PortBindDisplay(device);
+    LibrwBindDevice(&device, openFile);
 }
 
 extern "C" void PortLibrwTextureAniso(RwRaster *raster, int level)

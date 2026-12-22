@@ -1,29 +1,43 @@
-// RenderWare's all-in-one nodes for atomics and world sectors, and the parts skin, matfx and the
-// game's own pipelines replace. The node private data is mesh_layout.h's, shared with the reader.
+// What draws an atomic: librw's pipeline (rw::ObjPipeline) with this renderer's callbacks after it. The skin, the
+// material effects and the game's own pipelines each replace some of them.
 #pragma once
 #include "draw_state.h"
-#include "mesh_layout.h"
 #include <rwcore.h>
 #include <rpworld.h>
 
-typedef RxOpenGLMeshInstanceData PortMesh;
-typedef _rxOpenGLAllInOnePrivateData PortMeshNode;
-
-RxNodeDefinition *PortAtomicNode();
-RxNodeDefinition *PortSectorNode();
-inline PortMeshNode *PortNodeData(RxPipelineNode *node) { return static_cast<PortMeshNode *>(node->privateData); }
-
-// The meshes of an instanced atomic or sector.
-struct PortMeshes {
-    explicit PortMeshes(RwResEntry *entry)
-        : header(reinterpret_cast<RxOpenGLResEntryHeader *>(entry + 1)), first(reinterpret_cast<PortMesh *>(header + 1)) {}
-    PortMesh *begin() const { return first; }
-    PortMesh *end() const { return first + header->numMeshes; }
-    unsigned size() const { return header->numMeshes; }
-private:
-    RxOpenGLResEntryHeader *header;
-    PortMesh *first;
+// One mesh of an instanced atomic. Its indices count from its first vertex.
+struct PortMesh {
+    RpMaterial *material;
+    PortGeometry *geometry;
+    RwUInt16 *indexData;
+    RwUInt32 primType, minVertexIdx, numVertices, numIndices;
+    RwBool vertexAlpha;
 };
+
+// All of them, on the geometry or, with morph targets, the atomic.
+struct PortMeshes {
+    explicit PortMeshes(RwResEntry *entry) : own(reinterpret_cast<Record *>(entry)) {}
+    PortMesh *begin() const { return reinterpret_cast<PortMesh *>(own + 1); }
+    PortMesh *end() const { return begin() + own->numMeshes; }
+    unsigned size() const { return own->numMeshes; }
+    struct alignas(PortMesh) Record {
+        RwResEntry entry;
+        RwUInt16 serialNumber, numMeshes; // The mesh header's they were built from.
+    };
+private:
+    Record *own;
+};
+
+struct PortMeshPipe {
+    RxPipeline pipe; // First: the game and librw know only this.
+    RwBool (*instance)(const RpAtomic *, PortMesh *, RwBool again);
+    RwBool (*pose)(const RpAtomic *); // Before every draw, or NULL.
+    void (*render)(RwResEntry *, void *atomic, RwUInt8 type, RwUInt32 flags);
+};
+PortMeshPipe PortMakeMeshPipe(RwUInt32 pluginId, RwUInt32 pluginData);
+RxPipeline *PortDefaultPipe();
+RxPipeline *PortSkinPipe();
+RxPipeline *PortMatFXPipe();
 
 // What texture stage 1 reads as its own coordinates.
 enum PortSecondCoordinates { PORT_NO_SECOND, PORT_SECOND_SET, PORT_SECOND_OR_FIRST_SET };
@@ -33,12 +47,12 @@ typedef void (*PortFillVertices)(const RpAtomic *, const PortMesh *, unsigned ch
 RwBool PortInstanceAtomic(const RpAtomic *, PortMesh *, RwBool again, PortSecondCoordinates,
                           unsigned extra = 0, PortFillVertices fill = NULL);
 void PortDrawMesh(const PortMesh *);
+void PortReleaseMeshes(); // Of what is still alive when the engine stops.
 
 // The default render callback for one mesh, by the rules of D3D9pipe.c (fixed: its default callback)
 // or of PC's custom pipelines.
 void PortRenderMesh(const PortMesh *, RwUInt32 flags, bool fixed);
 
-// mesh_lights.cpp: the lights for one object, and D3D9's material from RenderWare's.
-void PortLightAtomic(void *atomic);
-void PortLightSector(void *sector);
+// mesh_lights.cpp: the lights for one atomic, and D3D9's material from RenderWare's.
+void PortLightAtomic(const RpAtomic *);
 void PortSetSurface(const RpMaterial *, RwUInt32 flags);

@@ -1,9 +1,6 @@
 // Rasters: rw::Raster with the game's pixel layouts, on a librw driver that uploads through the bound device.
 #include "native.h"
 #include "raster.h"
-extern "C" {
-#include "../librw/display_internal.h"
-}
 #include <cstring>
 
 namespace {
@@ -281,11 +278,11 @@ rw::bool32 renderFast(rw::Raster *raster, rw::int32, rw::int32)
     if (!to || from->cType != rwRASTERTYPECAMERA || !plain(from) || !plain(to) || to->cpPixels) return FALSE;
     const int w = from->width < to->width ? from->width : to->width, h = from->height < to->height ? from->height : to->height;
     const RwInt32 area[8] = {0, from->height - h, w, from->height, 0, h, w, 0};
-    PortTexture *texture = LibrwActiveDisplay()->copy(record(to).data.rt, record(to).data.tex, to->width, to->height, area);
+    PortTexture *texture = LibrwActiveDevice()->display.copy(record(to).data.rt, record(to).data.tex, to->width, to->height, area);
     if (texture) LibrwRasterSetTexture(to, texture);
     return texture != NULL;
 }
-void show(rw::Raster *raster, rw::uint32 flags) { LibrwActiveDisplay()->show(raster, NULL, flags); }
+void show(rw::Raster *raster, rw::uint32 flags) { LibrwActiveDevice()->display.show(raster, NULL, flags); }
 }
 
 void native::readRGBA(const RwRaster *r, RwRGBA *out, int width, int height, int stride)

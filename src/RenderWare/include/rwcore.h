@@ -780,6 +780,18 @@ struct RxIoSpec
     RxOutputSpec *outputs;
 };
 
+#ifdef GTASA_LIBRW_NATIVE /* rw::ObjPipeline: what draws an atomic, without nodes. */
+struct RpAtomic;
+struct RxPipeline
+{
+    RwUInt32 pluginId;
+    RwUInt32 pluginData;
+    RwInt32 platform;
+    void (*instance)(RxPipeline *, struct RpAtomic *);
+    void (*uninstance)(RxPipeline *, struct RpAtomic *);
+    void (*render)(RxPipeline *, struct RpAtomic *);
+};
+#else
 struct RxPipeline
 {
     RwBool locked;
@@ -796,6 +808,7 @@ struct RxPipeline
     RwUInt32 pluginId;
     RwUInt32 pluginData;
 };
+#endif
 
 typedef RxPipeline RxLockedPipe;
 

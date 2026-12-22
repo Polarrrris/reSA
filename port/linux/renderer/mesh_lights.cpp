@@ -1,13 +1,13 @@
 // D3D9 lighting for RenderWare's lights: directional and ambient ones only. The game turns its point
-// lights into directional ones itself, so local lights switch lighting on and add nothing.
+// lights into directional ones itself, and puts no other in the world.
 #include "mesh_pipe.h"
-#include "device_light_abi.h"
+#include "device_abi.h"
 #include <string.h>
 
 static_assert(PORT_LIGHTS == LIBRW_DEVICE_LIGHT_LIMIT, "Device light slots");
 static RwRGBAReal ambientLight; // The sum of the world's ambient lights.
 
-static bool LightGlobally(RwUInt32 kind)
+static bool LightGlobally()
 {
     bool lit = false;
     ambientLight.red = ambientLight.green = ambientLight.blue = 0;
@@ -17,7 +17,7 @@ static bool LightGlobally(RwUInt32 kind)
     RwLLLink *end = rwLinkListGetTerminator(&world->directionalLightList);
     for (RwLLLink *at = rwLinkListGetFirstLLLink(&world->directionalLightList); at != end; at = rwLLLinkGetNext(at)) {
         const RpLight *light = rwLLLinkGetData(at, RpLight, inWorld);
-        if (!rwObjectTestFlags(light, kind)) continue;
+        if (!rwObjectTestFlags(light, rpLIGHTLIGHTATOMICS)) continue;
         lit = true;
         if (RpLightGetType(light) != rpLIGHTDIRECTIONAL) {
             ambientLight.red += light->color.red;
@@ -38,54 +38,9 @@ static bool LightGlobally(RwUInt32 kind)
     return lit;
 }
 
-static bool Reaches(const RpLight *light, const RpAtomic *atomic)
+void PortLightAtomic(const RpAtomic *atomic)
 {
-    const RwSphere *sphere = RpAtomicGetWorldBoundingSphere(const_cast<RpAtomic *>(atomic));
-    RwV3d apart;
-    RwV3dSub(&apart, &sphere->center, RwMatrixGetPos(RwFrameGetLTM(RpLightGetFrame(light))));
-    const RwReal reach = sphere->radius + light->radius;
-    return RwV3dDotProduct(&apart, &apart) < reach * reach;
-}
-
-void PortLightAtomic(void *object)
-{
-    const RpAtomic *atomic = static_cast<const RpAtomic *>(object);
-    portDraw.lighting = false;
-    if (!(RpGeometryGetFlags(RpAtomicGetGeometry(atomic)) & rpGEOMETRYLIGHT) || !RWSRCGLOBAL(curWorld)) return;
-    bool lit = LightGlobally(rpLIGHTLIGHTATOMICS);
-    // A light is looked at once however many of the atomic's sectors it's in.
-    RWSRCGLOBAL(lightFrame)++;
-    const RwLLLink *lastSector = rwLinkListGetTerminator(&atomic->llWorldSectorsInAtomic);
-    for (const RwLLLink *at = rwLinkListGetFirstLLLink(&atomic->llWorldSectorsInAtomic); at != lastSector;
-         at = rwLLLinkGetNext(at)) {
-        RpWorldSector *sector = rwLLLinkGetData(at, RpTie, lWorldSectorInAtomic)->worldSector;
-        const RwLLLink *lastLight = rwLinkListGetTerminator(&sector->lightsInWorldSector);
-        for (const RwLLLink *l = rwLinkListGetFirstLLLink(&sector->lightsInWorldSector); l != lastLight;
-             l = rwLLLinkGetNext(l)) {
-            RpLight *light = rwLLLinkGetData(l, RpLightTie, lightInWorldSector)->light;
-            if (!light || light->lightFrame == RWSRCGLOBAL(lightFrame) ||
-                !rwObjectTestFlags(light, rpLIGHTLIGHTATOMICS)) continue;
-            light->lightFrame = RWSRCGLOBAL(lightFrame);
-            if (!lit) lit = Reaches(light, atomic);
-        }
-    }
-    portDraw.lighting = lit;
-}
-
-void PortLightSector(void *object)
-{
-    const RpWorldSector *sector = static_cast<const RpWorldSector *>(object);
-    portDraw.lighting = false;
-    if (!(RpWorldGetFlags(static_cast<RpWorld *>(RWSRCGLOBAL(curWorld))) & rpWORLDLIGHT)) return;
-    bool lit = LightGlobally(rpLIGHTLIGHTWORLD);
-    RWSRCGLOBAL(lightFrame)++;
-    const RwLLLink *end = rwLinkListGetTerminator(&sector->lightsInWorldSector);
-    for (const RwLLLink *at = rwLinkListGetFirstLLLink(&sector->lightsInWorldSector); !lit && at != end;
-         at = rwLLLinkGetNext(at)) {
-        const RpLight *light = rwLLLinkGetData(at, RpLightTie, lightInWorldSector)->light;
-        lit = light && rwObjectTestFlags(light, rpLIGHTLIGHTWORLD);
-    }
-    portDraw.lighting = lit;
+    portDraw.lighting = RpGeometryGetFlags(RpAtomicGetGeometry(atomic)) & rpGEOMETRYLIGHT && LightGlobally();
 }
 
 // RwD3D9SetSurfaceProperties (d3d9rendst.c): the diffuse from the surface's (times the colour if it isn't white, with

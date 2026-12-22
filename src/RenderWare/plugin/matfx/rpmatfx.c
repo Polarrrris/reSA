@@ -1,7 +1,3 @@
-#ifdef GTASA_LIBRW_OBJECT_ABI
-#include "../../../../port/linux/librw/fx_abi.h"
-#include "matfx_pipeline.h"
-#endif
 #include "effectPipes.h"
 #include "d3d9/effectPipesD3D9.h"
 
@@ -130,7 +126,6 @@ static void GenBumpedTextureName(RwChar *bumpedTexName, const RwTexture *baseTex
     *newPtr = '\0';
 }
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RwTexture *_rpMatFXTextureMaskCreate(const RwTexture *baseTexture, const RwTexture *maskTexture)
 {
     RwRaster *baseRaster;
@@ -246,7 +241,6 @@ RwTexture *_rpMatFXTextureMaskCreate(const RwTexture *baseTexture, const RwTextu
     return result;
 }
 
-#endif
 
 /* From here on: #382 */
 
@@ -314,28 +308,6 @@ static RwStream *MatFXWorldSectorStreamWrite(RwStream *stream, RwInt32 binaryLen
                                              RwInt32 offsetInObject, RwInt32 sizeInObject);
 static RwInt32 MatFXWorldSectorStreamGetSize(const void *object, RwInt32 offsetInObject, RwInt32 sizeInObject);
 
-#ifdef GTASA_LIBRW_OBJECT_ABI
-#include "attach_abi.h"
-#include "registry.h"
-void PortDescribeFX(void)
-{
-    extern RwPluginRegistry sectorTKList;
-    const LibrwModulePlan plan = {
-        .engine = {{0, rwID_MATERIALEFFECTSPLUGIN, MatFXOpen, MatFXClose}},
-        .extensions = {
-            {LibrwMaterialRegistry(), sizeof(rpMatFXMaterialData *), &MatFXMaterialDataOffset,
-             MatFXMaterialConstructor, MatFXMaterialDestructor, MatFXMaterialCopy,
-             MatFXMaterialStreamRead, MatFXMaterialStreamWrite, MatFXMaterialStreamGetSize},
-            {LibrwRpAtomicRegistry(), sizeof(MatFXAtomicData), &MatFXAtomicDataOffset,
-             MatFXAtomicConstructor, MatFXAtomicDestructor, MatFXAtomicCopy,
-             MatFXAtomicStreamRead, MatFXAtomicStreamWrite, MatFXAtomicStreamGetSize},
-            {&sectorTKList, sizeof(MatFXWorldSectorData), &MatFXWorldSectorDataOffset,
-             MatFXWorldSectorConstructor, MatFXWorldSectorDestructor, MatFXWorldSectorCopy,
-             MatFXWorldSectorStreamRead, MatFXWorldSectorStreamWrite, MatFXWorldSectorStreamGetSize}},
-    };
-    LibrwDescribeModule(LIBRW_FX_MODULE, &plan);
-}
-#else
 RwBool RpMatFXPluginAttach(void)
 {
     RwInt32 offset;
@@ -378,22 +350,15 @@ RwBool RpMatFXPluginAttach(void)
 
     return TRUE;
 }
-#endif
 
 static void *MatFXClose(void *instance, RwInt32 offset, RwInt32 size)
 {
     if (--MatFXInfo.Module.numInstances == 0)
     {
-#ifdef GTASA_LIBRW_OBJECT_ABI
-        LibrwBindFX(NULL);
-#endif
         _rpMatFXPipelinesDestroy();
     }
 
     if (
-#ifdef GTASA_LIBRW_OBJECT_ABI
-        MatFXInfo.Module.numInstances == 0 &&
-#endif
         MatFXInfo.MaterialData)
     {
         RwFreeListDestroy(MatFXInfo.MaterialData);
@@ -416,19 +381,10 @@ static void *MatFXOpen(void *instance, RwInt32 offset, RwInt32 size)
 
         if (!_rpMatFXPipelinesCreate())
         {
-#ifdef GTASA_LIBRW_OBJECT_ABI
-            RwFreeListDestroy(MatFXInfo.MaterialData);
-            MatFXInfo.MaterialData = NULL;
-#endif
             return NULL;
         }
     }
 
-#ifdef GTASA_LIBRW_OBJECT_ABI
-    LibrwFXHost host = {MatFXMaterialDataOffset, MatFXAtomicDataOffset, MatFXWorldSectorDataOffset,
-        MatFXInfo.MaterialData, LibrwMatFXAtomicPipeline(), LibrwMatFXSectorPipeline()};
-    LibrwBindFX(&host);
-#endif
     MatFXInfo.Module.numInstances++;
 
     return instance;
@@ -1145,7 +1101,6 @@ static RwInt32 MatFXWorldSectorStreamGetSize(const void *object, RwInt32 offsetI
     return 0;
 }
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RpAtomic *RpMatFXAtomicEnableEffects(RpAtomic *atomic)
 {
     MatFXAtomicData *atomicData;
@@ -1162,20 +1117,16 @@ RpAtomic *RpMatFXAtomicEnableEffects(RpAtomic *atomic)
 
     return atomic;
 }
-#endif
 
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RwBool RpMatFXAtomicQueryEffects(RpAtomic *atomic)
 {
     MatFXAtomicData *atomicData = MATFXATOMICGETDATA(atomic);
 
     return atomicData->enabled;
 }
-#endif
 
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RpWorldSector *RpMatFXWorldSectorEnableEffects(RpWorldSector *worldSector)
 {
     MatFXWorldSectorData *worldSectorData;
@@ -1192,20 +1143,16 @@ RpWorldSector *RpMatFXWorldSectorEnableEffects(RpWorldSector *worldSector)
 
     return worldSector;
 }
-#endif
 
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RwBool RpMatFXWorldSectorQueryEffects(RpWorldSector *worldSector)
 {
     MatFXWorldSectorData *worldSectorData = MATFXWORLDSECTORGETDATA(worldSector);
 
     return worldSectorData->enabled;
 }
-#endif
 
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RpMaterial *RpMatFXMaterialSetEffects(RpMaterial *material, RpMatFXMaterialFlags flags)
 {
     rpMatFXMaterialData *materialData;
@@ -1250,7 +1197,6 @@ RpMaterial *RpMatFXMaterialSetEffects(RpMaterial *material, RpMatFXMaterialFlags
 
     return material;
 }
-#endif
 
 
 RpMaterial *RpMatFXMaterialSetupBumpMap(RpMaterial *material, RwTexture *texture, RwFrame *frame, RwReal coef)
@@ -1299,7 +1245,6 @@ RpMaterial *RpMatFXMaterialSetupDualTexture(RpMaterial *material, RwTexture *tex
     return material;
 }
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RpMatFXMaterialFlags RpMatFXMaterialGetEffects(const RpMaterial *material)
 {
     const rpMatFXMaterialData *materialData;
@@ -1311,7 +1256,6 @@ RpMatFXMaterialFlags RpMatFXMaterialGetEffects(const RpMaterial *material)
 
     return materialData->flags;
 }
-#endif
 
 
 RpMaterial *RpMatFXMaterialSetBumpMapTexture(RpMaterial *material, RwTexture *bumpTexture)
@@ -1412,7 +1356,6 @@ RpMaterial *RpMatFXMaterialSetBumpMapTexture(RpMaterial *material, RwTexture *bu
 /* (sdk) No result local (Android's form, 38 for VC6's inliner): with braces round the single-statement `if` bodies in
    MatFXGetData/MatFXGetConstData (84 each) and MatFXMaterialStreamRead, every inline verdict in this file is the SDK
    object's (rw8's result local was a stand-in for those braces) */
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RpMaterial *RpMatFXMaterialSetBumpMapFrame(RpMaterial *material, RwFrame *frame)
 {
     MatFXBumpMapData *bumpMapData;
@@ -1422,10 +1365,8 @@ RpMaterial *RpMatFXMaterialSetBumpMapFrame(RpMaterial *material, RwFrame *frame)
 
     return material;
 }
-#endif
 
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RpMaterial *RpMatFXMaterialSetBumpMapCoefficient(RpMaterial *material, RwReal coef)
 {
     MatFXBumpMapData *bumpMapData;
@@ -1436,10 +1377,8 @@ RpMaterial *RpMatFXMaterialSetBumpMapCoefficient(RpMaterial *material, RwReal co
 
     return material;
 }
-#endif
 
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RwTexture *RpMatFXMaterialGetBumpMapBumpedTexture(const RpMaterial *material)
 {
     const MatFXBumpMapData *bumpMapData;
@@ -1448,10 +1387,8 @@ RwTexture *RpMatFXMaterialGetBumpMapBumpedTexture(const RpMaterial *material)
 
     return bumpMapData->texture;
 }
-#endif
 
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RwTexture *RpMatFXMaterialGetBumpMapTexture(const RpMaterial *material)
 {
     const MatFXBumpMapData *bumpMapData;
@@ -1460,10 +1397,8 @@ RwTexture *RpMatFXMaterialGetBumpMapTexture(const RpMaterial *material)
 
     return bumpMapData->bumpTexture;
 }
-#endif
 
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RwFrame *RpMatFXMaterialGetBumpMapFrame(const RpMaterial *material)
 {
     const MatFXBumpMapData *bumpMapData;
@@ -1472,10 +1407,8 @@ RwFrame *RpMatFXMaterialGetBumpMapFrame(const RpMaterial *material)
 
     return bumpMapData->frame;
 }
-#endif
 
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RwReal RpMatFXMaterialGetBumpMapCoefficient(const RpMaterial *material)
 {
     const MatFXBumpMapData *bumpMapData;
@@ -1484,10 +1417,8 @@ RwReal RpMatFXMaterialGetBumpMapCoefficient(const RpMaterial *material)
 
     return -bumpMapData->coef;
 }
-#endif
 
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RpMaterial *RpMatFXMaterialSetEnvMapTexture(RpMaterial *material, RwTexture *texture)
 {
     MatFXEnvMapData *envMapData;
@@ -1506,10 +1437,8 @@ RpMaterial *RpMatFXMaterialSetEnvMapTexture(RpMaterial *material, RwTexture *tex
 
     return material;
 }
-#endif
 
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RpMaterial *RpMatFXMaterialSetEnvMapFrame(RpMaterial *material, RwFrame *frame)
 {
     MatFXEnvMapData *envMapData;
@@ -1519,10 +1448,8 @@ RpMaterial *RpMatFXMaterialSetEnvMapFrame(RpMaterial *material, RwFrame *frame)
 
     return material;
 }
-#endif
 
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RpMaterial *RpMatFXMaterialSetEnvMapFrameBufferAlpha(RpMaterial *material, RwBool useFrameBufferAlpha)
 {
     MatFXEnvMapData *envMapData;
@@ -1532,10 +1459,8 @@ RpMaterial *RpMatFXMaterialSetEnvMapFrameBufferAlpha(RpMaterial *material, RwBoo
 
     return material;
 }
-#endif
 
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RpMaterial *RpMatFXMaterialSetEnvMapCoefficient(RpMaterial *material, RwReal coef)
 {
     MatFXEnvMapData *envMapData;
@@ -1545,10 +1470,8 @@ RpMaterial *RpMatFXMaterialSetEnvMapCoefficient(RpMaterial *material, RwReal coe
 
     return material;
 }
-#endif
 
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RwTexture *RpMatFXMaterialGetEnvMapTexture(const RpMaterial *material)
 {
     const MatFXEnvMapData *envMapData;
@@ -1557,10 +1480,8 @@ RwTexture *RpMatFXMaterialGetEnvMapTexture(const RpMaterial *material)
 
     return envMapData->texture;
 }
-#endif
 
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RwFrame *RpMatFXMaterialGetEnvMapFrame(const RpMaterial *material)
 {
     const MatFXEnvMapData *envMapData;
@@ -1569,10 +1490,8 @@ RwFrame *RpMatFXMaterialGetEnvMapFrame(const RpMaterial *material)
 
     return envMapData->frame;
 }
-#endif
 
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RwBool RpMatFXMaterialGetEnvMapFrameBufferAlpha(const RpMaterial *material)
 {
     const MatFXEnvMapData *envMapData;
@@ -1581,10 +1500,8 @@ RwBool RpMatFXMaterialGetEnvMapFrameBufferAlpha(const RpMaterial *material)
 
     return envMapData->useFrameBufferAlpha;
 }
-#endif
 
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RwReal RpMatFXMaterialGetEnvMapCoefficient(const RpMaterial *material)
 {
     const MatFXEnvMapData *envMapData;
@@ -1595,10 +1512,8 @@ RwReal RpMatFXMaterialGetEnvMapCoefficient(const RpMaterial *material)
        coefficient through the FPU, as the original does */
     return (envMapData->coef);
 }
-#endif
 
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RpMaterial *RpMatFXMaterialSetDualTexture(RpMaterial *material, RwTexture *texture)
 {
     MatFXDualData *dualData;
@@ -1620,10 +1535,8 @@ RpMaterial *RpMatFXMaterialSetDualTexture(RpMaterial *material, RwTexture *textu
 
     return material;
 }
-#endif
 
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RpMaterial *RpMatFXMaterialSetDualBlendModes(RpMaterial *material, RwBlendFunction srcBlendMode,
                                              RwBlendFunction dstBlendMode)
 {
@@ -1639,10 +1552,8 @@ RpMaterial *RpMatFXMaterialSetDualBlendModes(RpMaterial *material, RwBlendFuncti
 
     return material;
 }
-#endif
 
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RwTexture *RpMatFXMaterialGetDualTexture(const RpMaterial *material)
 {
     const MatFXDualData *dualData;
@@ -1651,10 +1562,8 @@ RwTexture *RpMatFXMaterialGetDualTexture(const RpMaterial *material)
 
     return dualData->texture;
 }
-#endif
 
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 const RpMaterial *RpMatFXMaterialGetDualBlendModes(const RpMaterial *material, RwBlendFunction *srcBlendMode,
                                                    RwBlendFunction *dstBlendMode)
 {
@@ -1667,10 +1576,8 @@ const RpMaterial *RpMatFXMaterialGetDualBlendModes(const RpMaterial *material, R
 
     return material;
 }
-#endif
 
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RpMaterial *RpMatFXMaterialSetUVTransformMatrices(RpMaterial *material, RwMatrix *baseTransform,
                                                   RwMatrix *dualTransform)
 {
@@ -1683,10 +1590,8 @@ RpMaterial *RpMatFXMaterialSetUVTransformMatrices(RpMaterial *material, RwMatrix
 
     return material;
 }
-#endif
 
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 const RpMaterial *RpMatFXMaterialGetUVTransformMatrices(const RpMaterial *material, RwMatrix **baseTransform,
                                                         RwMatrix **dualTransform)
 {
@@ -1702,4 +1607,3 @@ const RpMaterial *RpMatFXMaterialGetUVTransformMatrices(const RpMaterial *materi
 
     return material;
 }
-#endif

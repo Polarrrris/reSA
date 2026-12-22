@@ -1,6 +1,5 @@
 // Skinned atomics: the default instance with bone weights and indices, and the pose as a palette.
 #include "mesh_pipe.h"
-#include "skin_backend.h"
 #include "skin_pose.h"
 #include <rphanim.h>
 #include <rpskin.h>
@@ -8,7 +7,6 @@
 
 namespace {
 enum { SMALL = 8, LARGE = 12 }; // Bytes per vertex: four 8-bit or 16-bit weights, and four bones.
-RxOpenGLAllInOneReinstanceCallBack defaultReinstance;
 
 RpSkin *Skin(const RpAtomic *atomic) { return RpSkinGeometryGetSkin(RpAtomicGetGeometry(atomic)); }
 
@@ -51,8 +49,8 @@ void Fill(const RpAtomic *atomic, const PortMesh *mesh, unsigned char *out, Rwvk
 RwBool Pose(const RpAtomic *atomic)
 {
     const RpHAnimHierarchy *hierarchy = RpSkinAtomicGetHAnimHierarchy(atomic);
-    if (!hierarchy) return TRUE;
-    const RwMatrix *bones = LibrwSkinPose(atomic, Skin(atomic), hierarchy, FALSE);
+    if (!hierarchy || !Skin(atomic)) return TRUE;
+    const RwMatrix *bones = LibrwSkinPose(atomic, Skin(atomic), hierarchy);
     if (!bones || hierarchy->numNodes > RwInt32(RWVK_MESH_BONES)) return FALSE;
     static float rows[RWVK_MESH_BONE_ROWS][4];
     for (int i = 0; i < hierarchy->numNodes; ++i) {
@@ -65,29 +63,24 @@ RwBool Pose(const RpAtomic *atomic)
     return TRUE;
 }
 
-RwBool Instance(void *object, PortMesh *mesh, const RwBool, const RwBool again)
+RwBool Instance(const RpAtomic *atomic, PortMesh *mesh, RwBool again)
 {
-    const RpAtomic *atomic = static_cast<const RpAtomic *>(object);
     const RpSkin *skin = Skin(atomic);
     if (!skin) return PortInstanceAtomic(atomic, mesh, again, PORT_NO_SECOND);
-    return PortInstanceAtomic(atomic, mesh, again, PORT_NO_SECOND, FourWeights(skin, mesh) ? LARGE : SMALL, Fill) &&
-           (again || Pose(atomic));
+    return PortInstanceAtomic(atomic, mesh, again, PORT_NO_SECOND, FourWeights(skin, mesh) ? LARGE : SMALL, Fill);
 }
 
-RwBool Reinstance(void *object, RwResEntry *entry, const RpMeshHeader *header, const RwBool arrays,
-                  RxOpenGLAllInOneInstanceCallBack instance)
+PortMeshPipe Make()
 {
-    const RpAtomic *atomic = static_cast<const RpAtomic *>(object);
-    return defaultReinstance(object, entry, header, arrays, instance) && (!Skin(atomic) || Pose(atomic));
+    PortMeshPipe made = PortMakeMeshPipe(rwID_SKINPLUGIN, rpSKINTYPEGENERIC);
+    made.instance = Instance;
+    made.pose = Pose;
+    return made;
 }
 } // namespace
 
-extern "C" RwBool PortConfigureSkinNode(RxPipelineNode *node)
+RxPipeline *PortSkinPipe()
 {
-    if (!node) return FALSE;
-    PortMeshNode *data = PortNodeData(node);
-    data->instanceCB = Instance;
-    if (data->reinstanceCB != Reinstance) defaultReinstance = data->reinstanceCB;
-    data->reinstanceCB = Reinstance;
-    return defaultReinstance != NULL;
+    static PortMeshPipe pipe = Make();
+    return &pipe.pipe;
 }

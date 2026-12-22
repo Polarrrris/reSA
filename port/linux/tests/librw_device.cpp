@@ -1,8 +1,6 @@
 // Device callbacks against a recording queue. The expected matrices come from the emulator
 // calls that baintogl.cpp used to make.
 #include "device_abi.h"
-#include "skin_backend.h"
-#include "matfx_backend.h"
 #include "mesh_pipe.h"
 #include "render_state.h"
 #include "raster_state.h"
@@ -16,29 +14,47 @@
 #include <cstring>
 #include <string>
 
-extern "C" RwBool PortBindLibrwDevice();
+void PortBindLibrwDevice(rwFnFopen);
 extern "C" void PortLibrwTextureAniso(RwRaster *, int);
 void emu_glOrtho(GLdouble, GLdouble, GLdouble, GLdouble, GLdouble, GLdouble);
 
 static LibrwDevice device;
-static RwBool bindDisplay = TRUE, bindSkin = TRUE, bindMatFX = TRUE;
+static rwFnFopen opener;
 static std::string trace;
 static RwBool depthWrite;
 static unsigned stencil, clearFlags;
 static float clearColor[4];
 static int area[4];
 
-RwBool PortBindDisplay(const LibrwDevice *plan) { device = *plan; return bindDisplay; }
-extern "C" {
-RwBool LibrwBindSkinBackend(LibrwSkinConfigureNode f) { assert(f == PortConfigureSkinNode); return bindSkin; }
-RwBool LibrwBindMatFXBackend(LibrwMatFXConfigure f) { assert(f == LibrwMatFXConfigureNode); return bindMatFX; }
-RwBool PortConfigureSkinNode(RxPipelineNode *) { return TRUE; }
-RwBool LibrwMatFXConfigureNode(RxPipelineNode *, RwBool) { return TRUE; }
+void PortBindDisplay(LibrwDevice &d) { d.display.show = reinterpret_cast<RwStandardFunc>(1); }
+extern "C" void LibrwBindDevice(const LibrwDevice *d, rwFnFopen open) { device = *d; opener = open; }
+static RxPipeline pipes[3];
+RxPipeline *PortDefaultPipe() { return &pipes[0]; }
+RxPipeline *PortSkinPipe() { return &pipes[1]; }
+RxPipeline *PortMatFXPipe() { return &pipes[2]; }
+// Im3D's draw.
+static const void *world;
+static RwBool alpha;
+static RwvkMeshLayout layout3D;
+void PortSetWorld(const RwMatrix *m) { world = m; trace += m ? "world " : "no world "; }
+void PortSetInput(RwvkMeshLayout &layout, RwvkMeshInput input, VkFormat format, size_t offset)
+{
+    layout.mask |= 1u << input;
+    layout.inputs[input].format = uint16_t(format);
+    layout.inputs[input].offset = uint16_t(offset);
 }
-static RxNodeDefinition nodes[2];
-RxNodeDefinition *PortAtomicNode() { return &nodes[0]; }
-RxNodeDefinition *PortSectorNode() { return &nodes[1]; }
-RwBool PortSetRenderState(RwRenderState, void *) { assert(false); return FALSE; }
+void PortDrawVertices(uint32_t type, const void *v, uint32_t count, const uint16_t *, uint32_t indices, const RwvkMeshLayout &layout)
+{
+    assert(type == rwPRIMTYPETRILIST && v && count == 5 && indices == 6);
+    layout3D = layout;
+    trace += "draw ";
+}
+RwBool PortSetRenderState(RwRenderState state, void *value)
+{
+    assert(state == rwRENDERSTATEVERTEXALPHAENABLE);
+    alpha = value != NULL;
+    return TRUE;
+}
 RwBool PortGetRenderState(RwRenderState state, void *value)
 {
     assert(state == rwRENDERSTATEZWRITEENABLE);
@@ -264,17 +280,20 @@ static void textures()
 
 int main()
 {
-    assert(PortBindLibrwDevice());
-    assert(device.driver.gammaCorrection == 1.0f && !device.driver.fpSystem && device.driver.zBufferFar == 1.0f &&
-           device.driver.fpRenderStateSet == PortSetRenderState &&
-           device.driver.fpRenderStateGet == PortGetRenderState && !device.driver.fpIm2DRenderPrimitive);
-    assert(device.raster.zDepth == 16 && device.atomic == &nodes[0] && device.sector == &nodes[1]);
-    RwBool *steps[] = {&bindDisplay, &bindSkin, &bindMatFX};
-    for (RwBool *step : steps) {
-        *step = FALSE;
-        assert(!PortBindLibrwDevice());
-        *step = TRUE;
-    }
+    const rwFnFopen open = [](const RwChar *, const RwChar *) -> void * { return NULL; };
+    PortBindLibrwDevice(open);
+    assert(opener == open && device.driver.gammaCorrection == 1.0f && device.driver.zBufferFar == 1.0f &&
+           device.driver.fpRenderStateSet == PortSetRenderState && device.driver.fpRenderStateGet == PortGetRenderState);
+    assert(device.raster.zDepth == 16 && device.atomic == pipes && device.skin == pipes + 1 && device.matFX == pipes + 2 &&
+           device.display.show);
+    RwIm3DVertex vertices[5];
+    RwMatrix matrix;
+    device.draw3D(rwPRIMTYPETRILIST, vertices, 5, NULL, 6, &matrix, rwIM3D_VERTEXUV);
+    assert(trace == "world draw no world " && alpha && layout3D.stride == 36 && layout3D.mask == (1u << RWVK_IN_POSITION |
+           1u << RWVK_IN_COLOR | 1u << RWVK_IN_TEXCOORD0) && layout3D.inputs[RWVK_IN_COLOR].format == VK_FORMAT_B8G8R8A8_UNORM);
+    device.draw3D(rwPRIMTYPETRILIST, vertices, 5, NULL, 6, NULL, rwIM3D_ALLOPAQUE);
+    assert(trace == "world draw no world draw " && !alpha && !(layout3D.mask & 1u << RWVK_IN_TEXCOORD0));
+    trace.clear();
     views();
     clears();
     textures();

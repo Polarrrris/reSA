@@ -29,24 +29,10 @@ static const char rcsid[] = "@@(#)$Id: //RenderWare/RW36Active/rwsdk/world/bageo
 #define rpGEOMETRYBOUNDINGSPHERESCALE 1.001f  /* real name unknown */
 
 /* Static in the SDK's object (sizeof(RpGeometry) is the original's 0x60): the file's .data (8d6284) */
-#ifdef GTASA_LIBRW_OBJECT_ABI
-#include "registry.h"
-#define geometryTKList (*LibrwRpGeometryRegistry())
-#else
 static RwPluginRegistry geometryTKList = {sizeof(RpGeometry), sizeof(RpGeometry), 0, 0, NULL, NULL};
-#endif
 
 static RwModuleInfo geometryModule;
 
-#ifdef GTASA_LIBRW_OBJECT_ABI
-#include "graph_abi.h"
-#include "bamateri.h"
-extern int PortLibrwGeometry(RwStream *, RpGeometry *);
-static void *allocateGeometry(RwUInt32 bytes) { return RwMalloc(bytes, rwMEMHINTDUR_EVENT | rwID_GEOMETRY); }
-static void releaseGeometry(void *object) { RwFree(object); }
-static void tooManyVertices(void) { RWERROR((E_RP_WORLD_TOOMANYVERTICES)); }
-static void noGeometryMemory(RwUInt32 bytes) { RWERROR((E_RW_NOMEM, bytes)); }
-#endif
 
 void *_rpGeometryOpen(void *instance, RwInt32 offset, RwInt32 size)
 {
@@ -66,14 +52,6 @@ void *_rpGeometryOpen(void *instance, RwInt32 offset, RwInt32 size)
         }
     }
 #endif
-#ifdef GTASA_LIBRW_OBJECT_ABI
-    const LibrwGeometryHost host = {&geometryTKList, geometryStore, morphStore, allocateGeometry, releaseGeometry,
-                                    _rpMeshDestroy,
-                                    tooManyVertices, noGeometryMemory, _rpBuildMeshCreate,
-                                     _rpBuildMeshAddTriangle, _rpBuildMeshDestroy, _rpMeshOptimise,
-                                    PortLibrwGeometry};
-    LibrwBindGeometry(&host);
-#endif
     geometryModule.numInstances++;
 
     return instance;
@@ -89,20 +67,15 @@ void *_rpGeometryClose(void *instance, RwInt32 offset, RwInt32 size)
         geometryStore = morphStore = NULL;
     }
 #endif
-#ifdef GTASA_LIBRW_OBJECT_ABI
-    LibrwBindGeometry(NULL);
-#endif
     geometryModule.numInstances--;
 
     return instance;
 }
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RwPluginRegEntry *_rpGeometryGetTKListFirstRegEntry(void)
 {
     return geometryTKList.firstRegEntry;
 }
-#endif
 
 RpGeometry *RpGeometryTransform(RpGeometry *geometry, const RwMatrix *matrix)
 {
@@ -172,7 +145,6 @@ RpGeometry *RpGeometryCreateSpace(RwReal radius)
     return geometry;
 }
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 const RpMorphTarget *RpMorphTargetCalcBoundingSphere(const RpMorphTarget *morphTarget, RwSphere *boundingSphere)
 {
     RwBBox bbox;
@@ -214,9 +186,7 @@ const RpMorphTarget *RpMorphTargetCalcBoundingSphere(const RpMorphTarget *morphT
 
     return morphTarget;
 }
-#endif
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RwInt32 RpGeometryAddMorphTargets(RpGeometry *geometry, RwInt32 mtcount)
 {
     RwInt32 i;
@@ -455,7 +425,6 @@ RpGeometry *RpGeometryTriangleSetMaterial(RpGeometry *geometry, RpTriangle *tria
 
     return geometry;
 }
-#endif
 
 const RpGeometry *RpGeometryTriangleGetVertexIndices(const RpGeometry *geometry, const RpTriangle *triangle, RwUInt16 *vert1,
                                                      RwUInt16 *vert2, RwUInt16 *vert3)
@@ -478,7 +447,6 @@ const RpGeometry *RpGeometryTriangleGetVertexIndices(const RpGeometry *geometry,
     return geometry;
 }
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RpMaterial *RpGeometryTriangleGetMaterial(const RpGeometry *geometry, const RpTriangle *triangle)
 {
     if (triangle->matIndex == rpTRIANGLENOMATERIAL)
@@ -524,9 +492,7 @@ RpGeometry *RpGeometryLock(RpGeometry *geometry, RwInt32 lockMode)
 
     return geometry;
 }
-#endif
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 /* Not Android's: PC's _rpBuildMeshAddTriangle also takes each triangle's index among the geometry's distinct textures,
  * rasters and pipelines, which this counts in three lists as big as its material list, as RpWorldUnlock does.
  * The nested `if (buildMesh)` and `if (newMesh)` with one `return NULL` at the end give the original's layout. Under
@@ -647,7 +613,6 @@ RpGeometry *RpGeometryUnlock(RpGeometry *geometry)
     return geometry;
 }
 
-#endif
 
 const RpGeometry *RpGeometryForAllMeshes(const RpGeometry *geometry, RpMeshCallBack fpCallBack, void *pData)
 {
@@ -728,7 +693,6 @@ const RpGeometry *RpGeometryForAllMeshes(const RpGeometry *geometry, RpMeshCallB
 /* (lev, 2026-11-21) Re-measured on main 2abe17a76: the plain reads give the SDK object's bytes, so both volatile reads
    are gone (whole-file try-func, each alone and both). What moved the colouring since rwnat isn't traced; the later
    changes to this file and its headers (#3394's TKList globals, #3325's enums) are where to look */
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RpGeometry *RpGeometryCreate(RwInt32 numVerts, RwInt32 numTriangles, RwUInt32 format)
 {
     RpGeometry *geometry;
@@ -934,35 +898,28 @@ RwBool RpGeometryDestroy(RpGeometry *geometry)
 
     return TRUE;
 }
-#endif
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RwInt32 RpGeometryRegisterPlugin(RwInt32 size, RwUInt32 pluginID, RwPluginObjectConstructor constructCB,
                                  RwPluginObjectDestructor destructCB, RwPluginObjectCopy copyCB)
 {
     return _rwPluginRegistryAddPlugin(&geometryTKList, size, pluginID, constructCB, destructCB, copyCB);
 }
-#endif
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RwInt32 RpGeometryRegisterPluginStream(RwUInt32 pluginID, RwPluginDataChunkReadCallBack readCB,
                                        RwPluginDataChunkWriteCallBack writeCB, RwPluginDataChunkGetSizeCallBack getSizeCB)
 {
     return _rwPluginRegistryAddPluginStream(&geometryTKList, pluginID, readCB, writeCB, getSizeCB);
 }
-#endif
 
 RwInt32 RpGeometrySetStreamAlwaysCallBack(RwUInt32 pluginID, RwPluginDataChunkAlwaysCallBack alwaysCB)
 {
     return _rwPluginRegistryAddPlgnStrmlwysCB(&geometryTKList, pluginID, alwaysCB);
 }
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RwInt32 RpGeometryGetPluginOffset(RwUInt32 pluginID)
 {
     return _rwPluginRegistryGetPluginOffset(&geometryTKList, pluginID);
 }
-#endif
 
 RwBool RpGeometryValidatePlugins(const RpGeometry *geometry)
 {
@@ -1193,7 +1150,6 @@ const RpGeometry *RpGeometryStreamWrite(const RpGeometry *geometry, RwStream *st
    failure's RpGeometryDestroy is expanded, and GeometryAnnihilate inside it at the first nine and called at the last
    three (the _rpMaterialListStreamRead, plugin and RpGeometryUnlock failures): VC6 looks at each copy's own calls with
    the budget left divided by the calls still to come, and what's left runs out there */
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RpGeometry *RpGeometryStreamRead(RwStream *streamArg)
 {
     RwStream *stream = streamArg;
@@ -1413,7 +1369,6 @@ readMaterials:
 
     return geometry;
 }
-#endif
 
 RpGeometryChunkInfo *_rpGeometryChunkInfoRead(RwStream *stream, RpGeometryChunkInfo *geometryChunkInfo, RwInt32 *bytesRead)
 {

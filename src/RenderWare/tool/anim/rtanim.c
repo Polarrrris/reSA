@@ -23,47 +23,11 @@ void RtAnimAnimationFreeListCreateParams(RwInt32 blockSize, RwInt32 numBlocksToP
 
 RwFreeList *RtAnimAnimationFreeList;
 RwFreeList RtAnimAnimationFreeListSpace;
-#ifndef GTASA_LIBRW_OBJECT_ABI
 /* the most interpolator schemes RtAnimRegisterInterpolationScheme takes */
 #define rtANIMMAXINTERPOLATORS 16 /* real name unknown */
 
 RwInt32 RtAnimInterpolatorInfoBlockNumEntries = 0;
 RtAnimInterpolatorInfo RtAnimInterpolatorInfoBlock[rtANIMMAXINTERPOLATORS];
-#endif
-
-#ifdef GTASA_LIBRW_OBJECT_ABI
-#include "animation_abi.h"
-
-static void *allocateAnimation(size_t bytes)
-{
-    return RwMalloc(bytes, rwMEMHINTDUR_EVENT | rwID_ANIMANIMATION);
-}
-
-static void releaseAnimation(void *object)
-{
-    RwFree(object);
-}
-
-static void destroyAnimationMatrix(RwMatrix *matrix)
-{
-    RwMatrixDestroy(matrix);
-}
-
-static void bindAnimation(void)
-{
-    const LibrwAnimationHost host = {
-        .allocate = allocateAnimation,
-        .release = releaseAnimation,
-        .createMatrix = RwMatrixCreate,
-        .destroyMatrix = destroyAnimationMatrix,
-        .invertMatrix = RwMatrixInvert,
-        .transformMatrix = RwMatrixTransform,
-        .queryRotate = RwMatrixQueryRotate,
-        .rotateMatrix = RwMatrixRotate
-    };
-    LibrwBindAnimation(&host);
-}
-#endif
 
 /* Clearing instance and returning it once is the SDK's own idiom, as HAnimOpen and UVAnimOpen write it; Android's
  * returns NULL from the test, which cl 13 makes branchless (neg, sbb, and) */
@@ -76,21 +40,13 @@ static void *AnimOpen(void *instance, RwInt32 offset, RwInt32 size)
                                                                   rwMEMHINTDUR_GLOBAL | rwID_ANIMANIMATION);
     if (!RtAnimAnimationFreeList)
         instance = NULL;
-#ifdef GTASA_LIBRW_OBJECT_ABI
-    else
-        bindAnimation();
-#endif
 
     return instance;
 }
 
 static void *AnimClose(void *instance, RwInt32 offset, RwInt32 size)
 {
-#ifdef GTASA_LIBRW_OBJECT_ABI
-    LibrwResetAnimationSchemes();
-#else
     RtAnimInterpolatorInfoBlockNumEntries = 0;
-#endif
 
     if (RtAnimAnimationFreeList)
     {
@@ -98,24 +54,9 @@ static void *AnimClose(void *instance, RwInt32 offset, RwInt32 size)
         RtAnimAnimationFreeList = NULL;
     }
 
-#ifdef GTASA_LIBRW_OBJECT_ABI
-    LibrwBindAnimation(NULL);
-#endif
-
     return instance;
 }
 
-#ifdef GTASA_LIBRW_OBJECT_ABI
-#include "attach_abi.h"
-#include "registry.h"
-void PortDescribeAnimation(void)
-{
-    const LibrwModulePlan plan = {
-        .engine = {{0, rwID_ANIMTOOLKIT, AnimOpen, AnimClose}},
-    };
-    LibrwDescribeModule(LIBRW_ANIMATION_MODULE, &plan);
-}
-#else
 RwBool RtAnimInitialize(void)
 {
     RwBool result;
@@ -124,9 +65,7 @@ RwBool RtAnimInitialize(void)
 
     return result;
 }
-#endif
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RwBool RtAnimRegisterInterpolationScheme(RtAnimInterpolatorInfo *interpInfo)
 {
     if (RtAnimInterpolatorInfoBlockNumEntries < rtANIMMAXINTERPOLATORS)
@@ -167,9 +106,7 @@ RtAnimInterpolatorInfo *RtAnimGetInterpolatorInfo(RwInt32 typeID)
     RWERROR((E_RT_ANIM_INTERP_IDUNKNOWN));
     return NULL;
 }
-#endif
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RtAnimAnimation *RtAnimAnimationCreate(RwInt32 typeID, RwInt32 numFrames, RwInt32 flags, RwReal duration)
 {
     RtAnimAnimation *pAnimation;
@@ -202,18 +139,13 @@ RtAnimAnimation *RtAnimAnimationCreate(RwInt32 typeID, RwInt32 numFrames, RwInt3
 
     return pAnimation;
 }
-#endif
 
-
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RwBool RtAnimAnimationDestroy(RtAnimAnimation *animation)
 {
     RwFree(animation);
 
     return TRUE;
 }
-#endif
-
 
 RtAnimAnimation *RtAnimAnimationRead(const RwChar *filename)
 {
@@ -376,7 +308,6 @@ RwUInt32 RtAnimAnimationGetNumNodes(const RtAnimAnimation *animation)
     return numNodes;
 }
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RtAnimInterpolator *RtAnimInterpolatorCreate(RwInt32 numNodes, RwInt32 maxInterpKeyFrameSize)
 {
     void *ptr;
@@ -411,18 +342,12 @@ RtAnimInterpolator *RtAnimInterpolatorCreate(RwInt32 numNodes, RwInt32 maxInterp
 
     return anim;
 }
-#endif
 
-
-#ifndef GTASA_LIBRW_OBJECT_ABI
 void RtAnimInterpolatorDestroy(RtAnimInterpolator *anim)
 {
     RwFree(anim);
 }
-#endif
 
-
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RwBool RtAnimInterpolatorSetCurrentAnim(RtAnimInterpolator *animI, RtAnimAnimation *anim)
 {
     RtAnimInterpolatorInfo *interpInfo;
@@ -469,10 +394,7 @@ RwBool RtAnimInterpolatorSetCurrentAnim(RtAnimInterpolator *animI, RtAnimAnimati
 
     return TRUE;
 }
-#endif
 
-
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RwBool RtAnimInterpolatorSetKeyFrameCallBacks(RtAnimInterpolator *anim, RwInt32 keyFrameTypeID)
 {
     RtAnimInterpolatorInfo *interpInfo;
@@ -490,29 +412,20 @@ RwBool RtAnimInterpolatorSetKeyFrameCallBacks(RtAnimInterpolator *anim, RwInt32 
 
     return TRUE;
 }
-#endif
 
-
-#ifndef GTASA_LIBRW_OBJECT_ABI
 void RtAnimInterpolatorSetAnimLoopCallBack(RtAnimInterpolator *anim, RtAnimCallBack callBack, void *data)
 {
     anim->pAnimLoopCallBack = callBack;
     anim->pAnimLoopCallBackData = data;
 }
-#endif
 
-
-#ifndef GTASA_LIBRW_OBJECT_ABI
 void RtAnimInterpolatorSetAnimCallBack(RtAnimInterpolator *anim, RtAnimCallBack callBack, RwReal time, void *data)
 {
     anim->pAnimCallBack = callBack;
     anim->animCallBackTime = time;
     anim->pAnimCallBackData = data;
 }
-#endif
 
-
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RwBool RtAnimInterpolatorCopy(RtAnimInterpolator *outAnim, RtAnimInterpolator *inAnim)
 {
     memcpy(rtANIMGETINTERPFRAME(outAnim, 0), rtANIMGETINTERPFRAME(inAnim, 0),
@@ -520,8 +433,6 @@ RwBool RtAnimInterpolatorCopy(RtAnimInterpolator *outAnim, RtAnimInterpolator *i
 
     return TRUE;
 }
-#endif
-
 
 /* triggered starts FALSE and takes the first test with |=, as the loop arm adds the second: VC6 then works it out in
  * eax and only pushes ebp to keep it, as the original does (with triggered assigned directly, ebp is pushed on entry).
@@ -813,7 +724,6 @@ RwBool RtAnimInterpolatorAddTogether(RtAnimInterpolator *outAnim, RtAnimInterpol
     return TRUE;
 }
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RtAnimInterpolator *RtAnimInterpolatorCreateSubInterpolator(RtAnimInterpolator *parentAnim, RwInt32 startNode,
                                                             RwInt32 numNodes, RwInt32 maxInterpKeyFrameSize)
 {
@@ -832,8 +742,6 @@ RtAnimInterpolator *RtAnimInterpolatorCreateSubInterpolator(RtAnimInterpolator *
 
     return anim;
 }
-#endif
-
 
 /* `== TRUE` is what gives the original's `mov eax, 1` and `cmp` */
 RwBool RtAnimInterpolatorBlendSubInterpolator(RtAnimInterpolator *outAnim, RtAnimInterpolator *inAnim1,
