@@ -50,9 +50,10 @@ rw::uint32 GameStream::tell()
 {
     return isFile(self()) ? files().rwftell(Type.file.fpFile) : type == rwSTREAMMEMORY ? Type.memory.position : 0;
 }
+// As a file's: true once a read went past the end, not when one ended at it. A memory stream is then one past its end.
 bool GameStream::eof()
 {
-    return isFile(self()) ? files().rwfeof(Type.file.fpFile) != 0 : type == rwSTREAMMEMORY && !left(Type.memory);
+    return isFile(self()) ? files().rwfeof(Type.file.fpFile) != 0 : type == rwSTREAMMEMORY && Type.memory.position > Type.memory.nSize;
 }
 
 NATIVE RwStream *_rwStreamInitialize(RwStream *stream, RwBool owned, RwStreamType type, RwStreamAccessType access,
@@ -139,13 +140,13 @@ NATIVE RwUInt32 RwStreamRead(RwStream *s, void *buffer, RwUInt32 length)
     }
     if (s->type == rwSTREAMMEMORY) {
         RwStreamMemory &m = s->Type.memory;
-        if (length > left(m)) {
-            length = left(m);
-            native::error(E_RW_ENDOFSTREAM);
-        }
-        if (length) memcpy(buffer, m.memBlock + m.position, length);
-        m.position += length;
-        return length;
+        const RwUInt32 got = length < left(m) ? length : left(m);
+        if (got) memcpy(buffer, m.memBlock + m.position, got);
+        m.position += got;
+        if (got == length) return got;
+        native::error(E_RW_ENDOFSTREAM);
+        m.position = m.nSize + 1;
+        return got;
     }
     if (s->type == rwSTREAMCUSTOM) return s->Type.custom.sfnread(s->Type.custom.data, buffer, length);
     native::error(E_RW_INVSTREAMTYPE);

@@ -81,19 +81,24 @@ RwRaster *decode(const Header &h, const RwUInt8 *data, RwUInt32 length)
     }
     RwRaster *r = RwRasterCreate(h.width, h.height, h.depth, rwRASTERTYPETEXTURE | (h.levels > 1 ? rwRASTERFORMATMIPMAP : 0) |
                                  (bytes == 1 ? int(rwRASTERFORMAT888) : pixel));
+    const void *block = NULL;
     for (unsigned level = 0; r && level < h.levels; ++level) {
         const unsigned w = h.width >> level ? h.width >> level : 1, height = h.height >> level ? h.height >> level : 1;
         const RwUInt32 size = d3d9 ? levelSize(format, w, height) : w * height * bytes;
         RwUInt32 stored = 0;
         if (length >= 4) memcpy(&stored, data, 4);
-        const LibrwNativeMip mip = {format, w, height, level, h.levels, size, data + 4};
-        if (!size || stored != size || size > length - 4 ||
+        LibrwNativeMip mip = {format, w, height, level, h.levels, size, data + 4};
+        // The game's files leave out compressed levels with a side under 4. The blocks above stand for them.
+        const bool absent = !stored && level && format != LIBRW_RGBA8 && (w < 4 || height < 4);
+        if (absent) mip.pixels = block;
+        if (!size || (!absent && (stored != size || size > length - 4)) ||
             !(d3d9 ? uploadLevel(r, mip, swapped) : writeLevel(r, mip, bytes == 1))) {
             RwRasterDestroy(r);
             return NULL;
         }
-        data += size + 4;
-        length -= size + 4;
+        block = mip.pixels;
+        data += stored + 4;
+        length -= stored + 4;
     }
     return r;
 }
