@@ -15,8 +15,6 @@ extern "C" {
 #include "../librw/resources_abi.h"
 #include "../librw/textures_abi.h"
 #include "RenderWare/src/pipe/p2/bapipe.h"
-#include "RenderWare/src/plcore/bamatrix.h"
-#include "RenderWare/src/plcore/bavector.h"
 }
 #include <cstddef>
 #include <cstdlib>
@@ -32,7 +30,6 @@ RwGlobals closed; // The globals before the engine opens and after it closes.
 RwError pending = {0, E_RW_NOERROR};
 LibrwDevice device;
 rwFnFopen openFile;
-LibrwFrameImport importFrame;
 
 char *tail(void *instance) { return static_cast<char *>(instance) + own; }
 bool in(RwEngineStatus status) { return RwEngineInstance && RWSRCGLOBAL(engineStatus) == status; }
@@ -65,9 +62,7 @@ void *systemCalloc(size_t n, size_t bytes, RwUInt32) { return calloc(n, bytes); 
 
 bool attachModules()
 {
-    return RwEngineRegisterPlugin(sizeof(rwVectorGlobals), rwID_VECTORMODULE, _rwVectorOpen, _rwVectorClose) >= 0 &&
-           RwEngineRegisterPlugin(sizeof(rwMatrixGlobals), rwID_MATRIXMODULE, _rwMatrixOpen, _rwMatrixClose) >= 0 &&
-           LibrwRegisterFrames(importFrame) && LibrwRegisterCameras() && LibrwRegisterImages() &&
+    return LibrwRegisterCameras() && LibrwRegisterImages() &&
            LibrwRegisterRasters() && LibrwRegisterTextures() &&
            RwEngineRegisterPlugin(sizeof(rwPipeGlobals), rwID_PIPEMODULE, _rwRenderPipelineOpen,
                                   _rwRenderPipelineClose) >= 0 &&
@@ -100,11 +95,10 @@ NATIVE RwError *RwErrorGet(RwError *error)
 }
 
 extern "C" RwBool LibrwUseObjectStores(void) { return FALSE; }
-NATIVE RwBool LibrwBindGameEngine(rwFnFopen open, RwBool, LibrwFrameImport import)
+NATIVE RwBool LibrwBindGameEngine(rwFnFopen open, RwBool, LibrwFrameImport)
 {
     if (!open || rw::Engine::state != rw::Engine::Dead) return FALSE;
     openFile = open;
-    importFrame = import;
     PortDescribeAnimation();
     PortDescribeHAnim();
     PortDescribeSkin();

@@ -922,11 +922,19 @@ struct rpTextureChunkInfo
     RwTextureAddressMode addressingV;
 };
 
+#ifdef GTASA_LIBRW_NATIVE
+struct rwFrameList
+{
+    RwInt32 numFrames;
+    RwFrame **frames;
+};
+#else
 struct rwFrameList
 {
     RwFrame **frames;
     RwInt32 numFrames;
 };
+#endif
 
 struct rwIm3DPool
 {

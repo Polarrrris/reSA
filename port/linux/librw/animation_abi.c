@@ -52,7 +52,6 @@ static void *animationStorage(size_t bytes)
     return RwMalloc((RwUInt32)bytes, rwMEMHINTDUR_EVENT | rwID_ANIMANIMATION);
 }
 static void animationRelease(void *p) { RwFree(p); }
-static void animationMatrixRelease(RwMatrix *p) { RwMatrixDestroy(p); }
 ABI void LibrwBindAnimation(const LibrwAnimationHost *host)
 {
     (void)host; /* Compatibility only: no host callbacks are retained. */
@@ -193,70 +192,6 @@ ABI void RtQuatSetupSlerpArgandCache(RtQuat *from, RtQuat *to, RtQuatSlerpArgand
     a = unitLog(a); b = unitLog(b);
     cache->logTo = b;
     cache->logBase = (RtQuat){{b.imag.x-a.imag.x, b.imag.y-a.imag.y, b.imag.z-a.imag.z},0};
-}
-ABI RtSlerp *RtSlerpCreate(RwInt32 mask)
-{
-    RtSlerp *s = storage(sizeof(*s), 0, 0, 0);
-    if (!s) return NULL;
-    *s = (RtSlerp){.matRefMask = mask};
-    if (!(mask & rtSLERPREFSTARTMAT)) s->startMat = RwMatrixCreate();
-    if (!(mask & rtSLERPREFENDMAT)) s->endMat = RwMatrixCreate();
-    if ((!(mask & rtSLERPREFSTARTMAT) && !s->startMat) ||
-        (!(mask & rtSLERPREFENDMAT) && !s->endMat)) { RtSlerpDestroy(s); return NULL; }
-    return s;
-}
-ABI void RtSlerpDestroy(RtSlerp *s)
-{
-    if (!s) return;
-    if (!(s->matRefMask & rtSLERPREFSTARTMAT) && s->startMat) animationMatrixRelease(s->startMat);
-    if (!(s->matRefMask & rtSLERPREFENDMAT) && s->endMat) animationMatrixRelease(s->endMat);
-    animationRelease(s);
-}
-ABI RtSlerp *RtSlerpInitialize(RtSlerp *s, RwMatrix *first, RwMatrix *last)
-{
-    if (!s || !first || !last) return NULL;
-    /* Snapshot both matrices before replacing owned storage. */
-    RwMatrix a = *first, b = *last, relative;
-    RwV3d center;
-    if (!RwMatrixInvert(&relative, &a) ||
-        !RwMatrixTransform(&relative, &b, rwCOMBINEPOSTCONCAT) ||
-        !RwMatrixQueryRotate(&relative, &s->axis, &s->angle, &center)) return NULL;
-    if (s->matRefMask & rtSLERPREFSTARTMAT) s->startMat = first; else *s->startMat = a;
-    if (s->matRefMask & rtSLERPREFENDMAT) s->endMat = last; else *s->endMat = b;
-    s->useLerp = s->angle < 2;
-    return s;
-}
-static RwV3d lerpVector(RwV3d a, RwV3d b, RwReal t, RwBool normalize)
-{
-    a.x += (b.x-a.x)*t; a.y += (b.y-a.y)*t; a.z += (b.z-a.z)*t;
-    RwReal length = sqrtf(a.x*a.x + a.y*a.y + a.z*a.z);
-    if (normalize && length > 0) { a.x /= length; a.y /= length; a.z /= length; }
-    return a;
-}
-ABI RwMatrix *RtSlerpGetMatrix(RtSlerp *s, RwMatrix *out, RwReal t)
-{
-    if (!s || !out || !s->startMat || !s->endMat) return NULL;
-    RwMatrix a = *s->startMat, b = *s->endMat, result = a;
-    if (t <= 0) { *out = a; return out; }
-    if (t >= 1) { *out = b; return out; }
-    if (s->useLerp) {
-        result.right = lerpVector(a.right,b.right,t,TRUE);
-        result.up = lerpVector(a.up,b.up,t,TRUE);
-        result.at = lerpVector(a.at,b.at,t,TRUE);
-    } else {
-        result.pos = (RwV3d){0};
-        if (!RwMatrixRotate(&result,&s->axis,s->angle*t,rwCOMBINEPOSTCONCAT)) return NULL;
-    }
-    result.pos = lerpVector(a.pos,b.pos,t,FALSE);
-    /* Interpolated bases cannot inherit identity/orthonormal classification. */
-    result.flags &= ~(rwMATRIXINTERNALIDENTITY | rwMATRIXTYPEMASK);
-    *out = result;
-    return out;
-}
-ABI RtSlerp *RtSlerpSetLerp(RtSlerp *s, RwBool enabled)
-{
-    if (s) s->useLerp = enabled;
-    return s;
 }
 
 /* Module lifetime belongs to the reader, independent of the PC toolkit. */

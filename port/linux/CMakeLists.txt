@@ -758,15 +758,15 @@ if(GTASA_LIBRW_DIR)
       set_source_files_properties(${native_sources} PROPERTIES INCLUDE_DIRECTORIES "${GTASA_RWVK_DIR}"
                                   COMPILE_DEFINITIONS RW_NULL COMPILE_OPTIONS "-std=gnu++11;-fvisibility=hidden")
       add_library(gtasa_registry OBJECT ${native_sources} librw/mesh_entry.c librw/game_records.c
-                  librw/object_abi.c librw/frame_abi.c librw/graph_abi.c librw/geometry_abi.c librw/mesh_abi.c librw/mesh_topology.c
+                  librw/object_abi.c librw/graph_abi.c librw/geometry_abi.c librw/mesh_abi.c librw/mesh_topology.c
                   librw/dictionary_abi.c librw/txd_abi.c librw/attach_abi.c
-                  librw/keyframe_abi.c librw/quaternion_abi.c librw/hierarchy_abi.c
+                  librw/keyframe_abi.c librw/hierarchy_abi.c
                   librw/animation_abi.c librw/uv_animation.c librw/uv_math.c librw/uv_material.c
                   librw/camera_abi.c librw/camera_projection.c librw/camera_links.c
                   librw/camera_view.c librw/clumps_abi.c
-                  librw/framelist_abi.c librw/fx_abi.c librw/fx_stream.c librw/images_abi.c
+                  librw/fx_abi.c librw/fx_stream.c librw/images_abi.c
                   librw/image_io.c librw/image_stream.c
-                  librw/immediate_abi.c librw/lights_abi.c librw/math_abi.c
+                  librw/immediate_abi.c librw/lights_abi.c
                   librw/plugins_abi.c librw/raster_abi.c librw/raster_pixels.c
                   librw/materials_abi.c librw/material_list.c librw/palette_abi.c librw/resample_abi.c librw/resources_abi.c librw/rx_abi.c
                   librw/sector_abi.c librw/usage_abi.c librw/device_light_abi.c
@@ -774,7 +774,7 @@ if(GTASA_LIBRW_DIR)
                   librw/world_links.c librw/world_stream.c)
       set_property(SOURCE librw/world_abi.c librw/world_links.c librw/world_stream.c librw/clumps_abi.c
                    APPEND PROPERTY COMPILE_OPTIONS "-iquote${ROOT}/src/RenderWare/world")
-      target_sources(gtasa_librw_ui PRIVATE librw/native_math.cpp librw/native_png.cpp)
+      target_sources(gtasa_librw_ui PRIVATE librw/native_png.cpp)
       if(NOT GTASA_PORT_SANITIZE) # Its runtime is in the executable.
         target_link_options(gtasa_librw_ui PRIVATE -Wl,-z,defs)
       endif()
