@@ -126,9 +126,6 @@ elif grep -F 'librw-objects:' "$log"; then
     exit 1
 fi
 if [[ $mode == 1 ]]; then
-    for mark in 'librw Im2D draw (non-indexed)' 'librw Im2D draw (indexed)' 'librw Vulkan pipeline'; do
-        grep -F "$mark" "$log"
-    done
     grep -F 'librw-ui: hud.txd' "$log"
     grep -E '^librw-world: streamed .*\(single,' "$log"
     grep -E '^librw-world: streamed .*\(mip chain,' "$log"
@@ -144,104 +141,57 @@ if [[ $mode == 1 && ${GTASA_LIBRW_GRAPHICS:-0} == 1 ]]; then
     if [[ ${GTASA_LIBRW_WORKER:-0} == 1 && -z ${GTASA_PORT_RATE+x} ]]; then
         [[ $(grep -Ec '^rwvk: worker joined batches=[1-9][0-9]* finishes=[1-9][0-9]* flushes=[1-9][0-9]*$' "$log") == 1 ]]
         grep '^rwvk: worker joined ' "$log"
-        [[ $(grep -c '^rwvk: worker host bytes=' "$log") == 1 ]]
-        grep -Fx 'rwvk: worker host bytes=0' "$log"
-    elif grep -E '^rwvk: worker (joined |host bytes=)' "$log"; then
+    elif grep -E '^rwvk: worker joined ' "$log"; then
         exit 1
     fi
-    grep -Fx 'rwvk: failed builds=0' "$log"
     python - "$log" "${GTASA_PORT_VULKAN_STAGING:-auto}" "$probe" <<'STATS'
 from pathlib import Path
 import sys
 log = Path(sys.argv[1]).read_text(errors='replace').splitlines()
-# Stream counters exclude synchronous calls after the worker joins. Only the
-# dedicated renderer-reopen probe has this known, exact off-stream workload.
-handoff = sys.argv[3] == 'handoff'
-if handoff:
-    for marker in ('probe: typed samplers and shared depth passed',
+if sys.argv[3] == 'handoff':
+    for marker in ('probe: typed samplers and targets passed',
                    'probe: synchronous sampler handoff, release and 32 reopens passed'):
         if log.count(marker) != 1:
             raise SystemExit('Missing or repeated handoff marker: ' + marker)
-    # One retained texture and two shared-depth targets, then 32 fresh textures.
-    synchronous = {'program': (0, 0), 'texture': (32, 33), 'target': (0, 2)}
-lines = [s for s in log if s.startswith('rwvk: world released ')]
-gpu = [s for s in log if s.startswith('rwvk: gpu released ')]
-streams = [s for s in log if s.startswith('rwvk: stream released ')]
-dispatch = [s for s in log if s.startswith('rwvk: dispatch released ')]
-if len(dispatch) != 1:
-    raise SystemExit('Expected exactly one dispatch release')
-print(dispatch[0])
-d = {k: int(v) for k, v in (field.split('=') for field in dispatch[0].split()[3:])}
-meshes = [s for s in log if s.startswith('rwvk: meshes released ')]
-if len(meshes) != 1:
-    raise SystemExit('Expected exactly one mesh release')
-print(meshes[0])
-m = {k: int(v) for k, v in (field.split('=') for field in meshes[0].split()[3:])}
-resources = [s for s in log if s.startswith('rwvk: resources released ')]
-if len(resources) != 1:
-    raise SystemExit('Expected exactly one resource release')
-print(resources[0])
-r = {k: int(v) for k, v in (field.split('=') for field in resources[0].split()[3:])}
-lifetime = [s for s in log if s.startswith('rwvk: lifetime ')]
-if len(lifetime) != 3:
+
+def release(name):
+    found = [s for s in log if s.startswith('rwvk: %s released ' % name)]
+    if len(found) != 1:
+        raise SystemExit('Expected exactly one %s release' % name)
+    print(found[0])
+    return {k: int(v) for k, v in (field.split('=') for field in found[0].split()[3:])}
+
+s, m, r, w, g = map(release, ('stream', 'meshes', 'resources', 'world', 'gpu'))
+lifetime = [x for x in log if x.startswith('rwvk: lifetime ')]
+if len(lifetime) != 2:
     raise SystemExit('Missing stream ownership summary')
-for line, (kind, created, deleted) in zip(lifetime, [('program', 'builds', 'shaderReleases'),
-                                                  ('texture', 'textureCreates', 'textureReleases'),
-                                                  ('target', 'targetCreates', 'targetReleases')]):
+for line, kind in zip(lifetime, ('texture', 'target')):
     print(line)
-    values = {k: int(v) for k, v in (field.split('=') for field in line.split()[3:])}
-    if handoff and (values['adopted'] - r[created], values['released'] - r[deleted]) != synchronous[kind]:
-        raise SystemExit('Unexpected synchronous lifetime delta: ' + kind)
-    if (line.split()[2] != kind or values['adopted'] < r[created] or values['released'] < r[deleted] or
-            values['adopted'] != values['released'] + values['retired'] or values['pending'] or
-            (kind in ('texture', 'target') and values['retired'])):
-        raise SystemExit('Unexpected wrapper lifetime: ' + kind)
-emulator = [d[k] for k in ('layouts', 'draws', 'indexed', 'shaders', 'bindings', 'releases', 'vertexUploads', 'indexUploads')]
-emulator.append(r['builds'])
-own = m['draws'] > 0
-# A build draws either through the old emulator or without any of it.
-if not all(m.values() if own else emulator) or any(emulator if own else m.values()) or m['geometries'] < m['releases']:
-    raise SystemExit('Missing draws, or draws through both paths')
-ops = [d[k] for k in ('textures', 'states')]
-ops += [d['screens']] + [m[k] for k in ('draws', 'prepares', 'geometries', 'releases')] if own else emulator
-ops += [r[k] for k in ('textureCreates', 'textureReleases', 'samplers', 'mips', 'targetCreates',
-                       'targetReleases', 'targetBinds', 'copies', 'views', 'clears', 'starts', 'swaps')]
-if not handoff and r['targetCreates'] != r['targetReleases']:
-    raise SystemExit('Unbalanced stream target commands')
-if r['starts'] != 1 or r['borrowedMips'] > r['mips'] or not r['mipBytes']:
-    raise SystemExit('Unexpected resource lifetime or mip transfer')
-if min(ops) <= 0 or sum(ops) + r['shaderReleases'] + r['readbacks'] != d['queued']:
-    raise SystemExit('Missing or unbalanced typed dispatch')
-if len(streams) != 1:
-    raise SystemExit('Expected exactly one stream release')
-print(streams[0])
-stream = {k: int(v) for k, v in (field.split('=') for field in streams[0].split()[3:])}
-if not all(stream[k] > 0 for k in ('resets', 'peak')) or stream['peak'] > 4 * 1024**2:
-    raise SystemExit('Incomplete or unbalanced stream transfer')
-if len(gpu) != 1:
-    raise SystemExit('Expected exactly one GPU release')
-print(gpu[0])
-g = {k: int(v) for k, v in (field.split('=') for field in gpu[0].split()[3:])}
-if not all(g[k] > 0 for k in ('buffers','images','samplers','slices','submits','waits','uploads','posts','passes','swapchains','presents')):
+    v = {k: int(n) for k, n in (field.split('=') for field in line.split()[3:])}
+    if line.split()[2] != kind or v != {'adopted': r[kind + 'Creates'], 'released': r[kind + 'Releases'], 'retired': 0,
+                                       'pending': 0} or v['adopted'] != v['released']:
+        raise SystemExit('Unexpected lifetime: ' + kind)
+ops = [s[k] for k in ('screens', 'textures', 'states', 'views', 'clears', 'copies', 'swaps')]
+ops += [m[k] for k in ('draws', 'prepares', 'geometries', 'releases')]
+ops += [r[k] for k in ('textureCreates', 'textureReleases', 'samplers', 'mips', 'targetCreates', 'targetReleases', 'targetBinds')]
+if min(ops) <= 0 or sum(ops) + s['readbacks'] != s['queued']:
+    raise SystemExit('Missing or uncounted commands')
+if not s['resets'] or not 0 < s['peak'] <= 4 * 1024**2 or not m['palettes'] or m['geometries'] != m['releases']:
+    raise SystemExit('Unexpected stream or geometry use')
+if r['borrowedMips'] > r['mips'] or not r['mipBytes']:
+    raise SystemExit('Unexpected texture transfer')
+if not all(g[k] > 0 for k in ('buffers', 'images', 'samplers', 'slices', 'submits', 'waits', 'uploads', 'posts', 'passes', 'swapchains', 'presents')):
     raise SystemExit('Missing GPU ownership coverage')
-if g['presents'] > g['submits']:
-    raise SystemExit('More presents than GPU submissions')
-if g['buffers'] != g['freedBuffers'] or g['images'] != g['freedImages']:
+if g['presents'] > g['submits'] or g['buffers'] != g['freedBuffers'] or g['images'] != g['freedImages']:
     raise SystemExit('Unbalanced GPU resources')
-if len(lines) != 1:
-    raise SystemExit('Expected exactly one world release')
-print(lines[0])
-s = dict(field.split('=') for field in lines[0].split()[3:])
-s = {k: int(v) for k, v in s.items()}
-if not all(s[k] > 0 for k in ('modules', 'programs', 'pipelines', 'indexed', 'descriptors', 'hits', 'vertices', 'bytes')):
+if not all(w[k] > 0 for k in ('modules', 'programs', 'pipelines', 'indexed', 'descriptors', 'buffers', 'bytes')):
     raise SystemExit('Missing Vulkan world coverage')
-if (m['geometries'] or d['vertexUploads'], d['indexUploads'], d['uploadBytes']) != (s['vertices'], s['indices'], s['bytes']):
-    raise SystemExit('Static stream uploads disagree with Vulkan world allocations')
-total = s['vertices'] + s['indices']
-if s['indexed'] > s['draws'] or s['staged'] > total or s['staged'] != {'0': 0, '1': total}.get(sys.argv[2], s['staged']):
+if (m['geometries'], m['uploadBytes']) != (w['buffers'], w['bytes']) or w['draws'] != m['draws']:
+    raise SystemExit('Draws or static uploads disagree with the world')
+if w['indexed'] > w['draws'] or w['staged'] != {'0': 0, '1': w['buffers']}.get(sys.argv[2], w['staged']):
     raise SystemExit('Inconsistent world statistics or wrong upload path')
 STATS
-elif grep -E 'rwvk: (gpu|world|stream|dispatch|resources) released' "$log"; then
+elif grep -E 'rwvk: (gpu|world|stream|meshes|resources) released' "$log"; then
     exit 1
 fi
 python - "$work/frame.ppm" <<'PY'

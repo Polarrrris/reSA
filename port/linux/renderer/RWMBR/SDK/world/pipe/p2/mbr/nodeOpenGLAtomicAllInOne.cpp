@@ -585,7 +585,6 @@ static RwBool openglAtomicAllInOnePipelineInit(RxPipelineNode *node)
 
     privateData->instanceCB = openglDefaultAtomicInstanceCB;
     privateData->reinstanceCB = openglDefaultAtomicReinstanceCB;
-
     privateData->lightingCB = _rxOpenGLDefaultAllInOneAtomicLightingCB;
     privateData->renderCB = _rxOpenGLDefaultAllInOneRenderCB;
 

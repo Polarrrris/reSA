@@ -5,7 +5,7 @@
 #include <thread>
 
 namespace {
-int handle, program, targetHandle, colour, output, step;
+int handle, targetHandle, colour, output, step;
 RwvkStream *s;
 const void *borrowed;
 void check(void *object, int n)
@@ -17,13 +17,7 @@ void check(void *object, int n)
 
 int main()
 {
-    RwvkResourceDispatch ops = {};
-    ops.start = [] { assert(step++ == 0); };
-    ops.build = [](const RwvkBuild *b) {
-        assert(b->program == &program && step++ == 1);
-        assert(rwvkStreamAdopt(s, RWVK_PROGRAM, b->program, [](void *p) { assert(p == &program && step++ == 15); }));
-        assert(b->flags == 77 && !std::strcmp(b->pixel, "frag") && !std::strcmp(b->vertex, "vert"));
-    };
+    RwvkDispatch ops = {};
     ops.initTexture = [](void *h) {
         check(h, 2);
         assert(rwvkStreamAdopt(s, RWVK_IMAGE, h, [](void *p) { check(p, 14); }));
@@ -54,6 +48,7 @@ int main()
     ops.readback = [](const RwvkReadback *r) { assert(step++ == 11); *static_cast<int *>(r->pixels) = 42; };
     ops.present = [] { ++step; };
     RwvkDispatch target = {};
+    step = 2;
     s = rwvkStreamOpen(512);
     assert(s && !rwvkStreamPending(s));
     RwvkStreamRef ref;
@@ -64,12 +59,8 @@ int main()
     void *object = nullptr;
     assert(rwvkStreamEnqueue(s, RWVK_INIT_TEXTURE, &object, sizeof(object), &ref) == RWVK_STREAM_INVALID);
     object = &handle;
-    char code[] = "frag", data[] = "abc";
-    void *shader = &program, *rt = &targetHandle;
-    RwvkBuild build = {shader, code, "vert", 77};
-    send(RWVK_START, &token, sizeof(token));
-    send(RWVK_BUILD, &build, sizeof(build));
-    code[1] = 0;
+    char data[] = "abc";
+    void *rt = &targetHandle;
     send(RWVK_INIT_TEXTURE, &object, sizeof(object));
     RwvkSampling sampler = {object, RWVK_WRAP, 1, 2};
     assert(rwvkStreamEnqueue(s, RWVK_SET_SAMPLER, &sampler, sizeof(sampler), &ref) == RWVK_STREAM_INVALID);
@@ -83,7 +74,7 @@ int main()
     mip.data = borrowed = "abc";
     send(RWVK_BORROW_MIP, &mip, sizeof(mip));
     assert(rwvkStreamPending(s) && !rwvkStreamDrain(s, &target) && !rwvkStreamReset(s));
-    target.resources = &ops;
+    target = ops;
     assert(rwvkStreamDrain(s, &target) && !rwvkStreamPending(s) && rwvkStreamReset(s));
     assert(!rwvkStreamDispatch(s, ref, &target));
     send(RWVK_CREATE_TARGET, &rt, sizeof(rt));
@@ -104,18 +95,16 @@ int main()
     send(RWVK_SELECT_TARGET, &back, sizeof(back));
     send(RWVK_DELETE_TARGET, &rt, sizeof(rt));
     send(RWVK_DELETE_TEXTURE, &object, sizeof(object));
-    send(RWVK_DELETE_PROGRAM, &shader, sizeof(shader));
     assert(!rwvkStreamRetire(s, nullptr));
-    assert(rwvkStreamDrain(s, &target) && output == 42 && step == 16);
-    // A failed build still needs a destructor. Targets own, rather than
-    // borrow, their colour wrappers; aliases cannot be adopted independently.
+    assert(rwvkStreamDrain(s, &target) && output == 42 && step == 15);
+    // Targets own, rather than borrow, their colour wrappers; aliases cannot
+    // be adopted independently.
     static unsigned closed;
     auto destroy = [](void *p) {
-        void *order[] = {&targetHandle, &handle, &program};
-        assert(closed < 3 && order[closed++] == p);
+        void *order[] = {&targetHandle, &handle};
+        assert(closed < 2 && order[closed++] == p);
     };
     assert(!rwvkStreamRelease(s, RWVK_IMAGE, object));
-    assert(rwvkStreamAdopt(s, RWVK_PROGRAM, shader, destroy, nullptr, false));
     assert(rwvkStreamAdopt(s, RWVK_TARGET, rt, destroy, &colour));
     assert(!rwvkStreamAdopt(s, RWVK_IMAGE, &colour, destroy));
     assert(!rwvkStreamRelease(s, RWVK_IMAGE, &colour));
@@ -138,14 +127,14 @@ int main()
     assert(!rwvkStreamSampling(s, &aniso));
     RwvkLifetimeStats life;
     assert(rwvkStreamRetire(s, &life) && rwvkStreamRetire(s, nullptr));
-    assert(closed == 3 && !rwvkStreamSampling(s, &filter) && life.failedBuilds == 1);
-    assert(rwvkStreamWrite(s, false, &token, sizeof(token), &ref) == RWVK_STREAM_INVALID);
+    assert(closed == 2 && !rwvkStreamSampling(s, &filter));
+    assert(rwvkStreamEnqueue(s, RWVK_PRESENT, &token, sizeof(token), &ref) == RWVK_STREAM_INVALID);
     for (auto &kind : life.kind)
         assert(kind.adopted == 2 && kind.released == 1 && kind.retired == 1 && !kind.pending);
     RwvkStreamStats stats = {};
     rwvkStreamClose(s, &stats);
-    assert(stats.queued == 16 && stats.mips == 2 && stats.borrowedMips == 1 && stats.mipBytes == 6);
-    assert(stats.targetBinds == 2 && stats.shaderReleases == 1 && stats.targetReleases == 1);
+    assert(stats.queued == 13 && stats.mips == 2 && stats.borrowedMips == 1 && stats.mipBytes == 6);
+    assert(stats.targetBinds == 2 && stats.targetReleases == 1);
 
     // Reformat visits live targets in creation order, including after a
     // worker handoff. Removal must precede the concrete destructor.
@@ -186,7 +175,7 @@ int main()
     assert(rwvkStreamAdopt(s, RWVK_TARGET, rt, [](void *) {
         assert(rwvkStreamRelease(s, RWVK_IMAGE, &handle));
     }, &colour));
-    assert(rwvkStreamRetire(s, &life) && closed == 4 && life.kind[RWVK_IMAGE].retired == 1);
+    assert(rwvkStreamRetire(s, &life) && closed == 3 && life.kind[RWVK_IMAGE].retired == 1);
     rwvkStreamClose(s, nullptr);
 
     // Exercise the direct FIFO without a reference array, with resets only
@@ -209,5 +198,5 @@ int main()
     }
     worker.join();
     rwvkStreamClose(s, &stats);
-    assert(step == 16 + 32768 && stats.swaps == 32768 && stats.resets == 1024);
+    assert(step == 15 + 32768 && stats.swaps == 32768 && stats.resets == 1024);
 }

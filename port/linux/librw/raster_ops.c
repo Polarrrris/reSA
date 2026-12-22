@@ -114,7 +114,7 @@ static RwBool copy(RwRaster *src, RwRaster *dst)
         !(from->privateFlags & rwRASTERPIXELLOCKED) && !(to->privateFlags & rwRASTERPIXELLOCKED) &&
         !to->cpPixels) {
         const RwInt32 rect[8] = {0, from->height - h, w, from->height, x, y + h, x + w, y};
-        RQTexture *tex = LibrwActiveDisplay()->copy(state->rt, state->tex, to->width, to->height, rect);
+        PortTexture *tex = LibrwActiveDisplay()->copy(state->rt, state->tex, to->width, to->height, rect);
         if (tex) {
             LibrwRasterSetTexture(to, tex);
             return TRUE;
@@ -138,7 +138,7 @@ static RwBool render(RwRaster *src, const RwRect *rect, RwBool scaled, RwBool fa
     if (textureType(dst) || (dst->cType == rwRASTERTYPECAMERA && src->cType == rwRASTERTYPECAMERA))
         return copy(src, dst);
     if (dst->cType != rwRASTERTYPECAMERA || !textureType(src) || !rect) return FALSE;
-    RQTexture *tex = LibrwRasterData(src->parent)->tex;
+    PortTexture *tex = LibrwRasterData(src->parent)->tex;
     if (!tex) return FALSE;
     RwReal u = padded(src->parent->width), v = padded(src->parent->height);
     LibrwRasterQuad q = {

@@ -1,12 +1,12 @@
 // Producer side of the 3D draws. One plain record holds what a draw takes besides its vertices;
 // each draw sends a snapshot, so nothing here has to be flushed, marked or restored in order.
 #pragma once
-#include "mesh_draw.h"
+#include "vkmesh.h"
 #include <rwcore.h>
 #include <stddef.h>
 #include <stdint.h>
 
-class RQTexture;
+struct PortTexture;
 
 struct PortLight {
     bool on;
@@ -53,7 +53,7 @@ void PortSetView(const float projection[16], const float view[16]);
 void PortSetWorld(const RwMatrix *);
 
 // Texture stage 1: coordinates from the rows u, v and w (the divisor), joined as RwvkMeshStage says.
-void PortSetStage(RQTexture *, uint32_t source, const float u[4], const float v[4], const float w[4], RwvkMeshStage op,
+void PortSetStage(PortTexture *, uint32_t source, const float u[4], const float v[4], const float w[4], RwvkMeshStage op,
                   float weight, float diffuseWeight, float blend);
 inline void PortResetStage() { portDraw.stage = 0; }
 // D3D9's TFACTOR times an unlit mesh. NULL: none.

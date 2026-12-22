@@ -2,79 +2,57 @@
 #include "device_abi.h"
 #include "skin_backend.h"
 #include "matfx_backend.h"
-#include "RWMBR/SDK/driver/mbr/baintogl.h"
 #include "mesh_pipe.h"
 #include "render_state.h"
-#include "stream.h"
-#include "RWMBR/SDK/rq/RQRenderTarget.h"
-#include "RWMBR/SDK/rq/RQTexture.h"
-#include "RWMBR/SDK/rq/RenderQueue.h"
+#include "vulkan/queue.h"
+#include "vulkan/texture.h"
 #include <cstring>
 
 RwBool PortBindDisplay(const LibrwDevice *device);
 
-// RGBA rows of the selected target, from the bottom one. The queue has run before and after.
-void PortReadPixels(RwInt32 x, RwInt32 y, RwInt32 width, RwInt32 height, void *pixels)
-{
-    renderQueue->Flush();
-    const RwvkReadback read = {pixels, unsigned(x), unsigned(y), unsigned(width), unsigned(height)};
-    if (!LibrwSend(RWVK_READBACK, read)) {
-        renderQueue->QueueCommand(rqReadPixels);
-        const RwInt32 area[4] = {x, y, width, height};
-        renderQueue->QueueData(area, sizeof(area));
-        renderQueue->QueueData(&pixels, sizeof(pixels));
-        renderQueue->ApplyQueued();
-    }
-    renderQueue->Flush();
-}
-
 namespace {
-RQTexture *CreateTexture(RQTextureFormat format, unsigned width, unsigned height, bool mips)
+PortTarget *CreateTarget(RwInt32 width, RwInt32 height, PortTexture **borrowed)
 {
-    RQTexture *texture = RQTexture::Create(format, width, height, mips);
-    if (texture) texture->SetWrap(WM_Repeat, WM_Repeat);
-    return texture;
-}
-
-RQRenderTarget *CreateTarget(RwInt32 width, RwInt32 height, RQTexture **borrowed)
-{
-    RQRenderTarget *target = RQRenderTarget::Create(width, height, TCT_RGB_565, TDT_LowAcc);
-    if (target) *borrowed = target->GetTexture();
+    PortTarget *target = PortCreateTarget(width, height);
+    *borrowed = &target->color;
     return target;
 }
-void DeleteTarget(RQRenderTarget *target) { RQRenderTarget::Delete(target); }
-void DeleteTexture(RQTexture *texture) { RQTexture::Delete(texture); }
 
-RQTexture *UploadPixels(RQTexture *texture, RwInt32 width, RwInt32 height, RwBool mips, RwUInt8 level,
-                        const RwRGBA *rgba)
+PortTexture *CreateTexture(PortFormat format, unsigned width, unsigned height, bool mips)
 {
-    if (!texture || texture->GetFormat() != TF_RGBA_8888 || texture->GetWidth() != unsigned(width) ||
-        texture->GetHeight() != unsigned(height))
-        texture = CreateTexture(TF_RGBA_8888, width, height, mips);
-    if (texture) texture->UploadMip(level, rgba);
+    PortTexture *texture = PortCreateTexture(format, width, height, mips);
+    PortSetWrap(texture, true, true);
     return texture;
 }
 
-RQTexture *UploadNative(RQTexture *texture, const LibrwNativeMip *mip)
+PortTexture *UploadPixels(PortTexture *texture, RwInt32 width, RwInt32 height, RwBool mips, RwUInt8 level,
+                          const RwRGBA *rgba)
 {
-    RQTextureFormat format;
+    if (!texture || texture->format != PORT_RGBA8 || texture->width != unsigned(width) || texture->height != unsigned(height))
+        texture = CreateTexture(PORT_RGBA8, width, height, mips);
+    PortUploadMip(texture, level, rgba);
+    return texture;
+}
+
+PortTexture *UploadNative(PortTexture *texture, const LibrwNativeMip *mip)
+{
+    PortFormat format;
     switch (mip->format) {
-    case LIBRW_RGBA8: format = TF_RGBA_8888; break;
-    case LIBRW_DXT1: format = TF_DXT1; break;
-    case LIBRW_DXT1A: format = TF_DXT1A; break;
-    case LIBRW_DXT3: format = TF_DXT3; break;
-    case LIBRW_DXT5: format = TF_DXT5; break;
+    case LIBRW_RGBA8: format = PORT_RGBA8; break;
+    case LIBRW_DXT1: format = PORT_DXT1; break;
+    case LIBRW_DXT1A: format = PORT_DXT1A; break;
+    case LIBRW_DXT3: format = PORT_DXT3; break;
+    case LIBRW_DXT5: format = PORT_DXT5; break;
     default: return NULL;
     }
-    if (RQTexture::GetTextureSize(mip->width, mip->height, format) != mip->bytes) return NULL;
-    if (!mip->level) {
+    if (PortTextureBytes(format, mip->width, mip->height) != mip->bytes) return NULL;
+    if (!mip->level)
         texture = CreateTexture(format, mip->width, mip->height, mip->levels > 1);
-        if (!texture) return NULL;
-    } else if (!texture || texture->GetFormat() != format || texture->GetMipSize(mip->level) != mip->bytes)
+    else if (!texture || texture->format != format || (texture->width >> mip->level ? texture->width >> mip->level : 1) != mip->width ||
+             (texture->height >> mip->level ? texture->height >> mip->level : 1) != mip->height)
         return NULL;
-    // Both queues copy the borrowed level or flush before returning.
-    texture->UploadMip(mip->level, mip->pixels);
-    if (mip->level + 1 == mip->levels) texture->SetMipMode(mip->levels == 1 ? MM_None : MM_LinearLinear);
+    PortUploadMip(texture, mip->level, mip->pixels);
+    if (mip->level + 1 == mip->levels) PortSetFilter(texture, mip->levels == 1 ? PORT_BASE_LEVEL : PORT_LINEAR_LEVELS);
     return texture;
 }
 
@@ -86,17 +64,17 @@ RwBool ReadRow(RwInt32 y, RwInt32 width, RwUInt8 *pixels)
 
 void RestoreViewport(RwInt32 width, RwInt32 height)
 {
-    RQRenderTarget::Viewport(0, 0, width, height);
+    PortSetViewport(0, 0, width, height);
     // Pixel coordinates from the bottom left, depth -1 to 1.
     const float projection[16] = {2.0f / width, 0, 0, 0, 0, 2.0f / height, 0, 0, 0, 0, -1, 0, -1, -1, 0, 1};
     static const float view[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
     PortSetView(projection, view);
 }
 
-void SelectTarget(RQRenderTarget *target, RwInt32 width, RwInt32 height)
+void SelectTarget(PortTarget *target, RwInt32 width, RwInt32 height)
 {
-    RQRenderTarget::Select(target, false);
-    if (width > 0) RQRenderTarget::Viewport(0, 0, width, height);
+    PortSelectTarget(target);
+    if (width > 0) PortSetViewport(0, 0, width, height);
 }
 
 void ApplyView(const LibrwView *view)
@@ -109,11 +87,11 @@ void ApplyView(const LibrwView *view)
         if (view->inverted) projection[i + 1] = -projection[i + 1];
     }
     // Camera textures hold their first row at the top, so the front faces turn too.
-    if (view->inverted) RQ_QueueState(rqSetWindingOrder, unsigned(WO_CW));
+    if (view->inverted) PortState(RWVK_WINDING, 1);
     PortSetView(projection, view->view);
 }
 
-void ResetWinding() { RQ_QueueState(rqSetWindingOrder, unsigned(WO_CCW)); }
+void ResetWinding() { PortState(RWVK_WINDING, 0); }
 
 void Clear(const RwRGBA *color, RwInt32 mask, const RwRect *clip)
 {
@@ -125,23 +103,21 @@ void Clear(const RwRGBA *color, RwInt32 mask, const RwRect *clip)
         rgba[1] = color->green * scale;
         rgba[2] = color->blue * scale;
         rgba[3] = color->alpha * scale;
-        flags |= CC_Color;
+        flags |= PORT_CLEAR_COLOR;
     }
-    if (mask & rwCAMERACLEARZ) flags |= CC_Depth;
+    if (mask & rwCAMERACLEARZ) flags |= PORT_CLEAR_DEPTH;
     // D3D9 clears the stencil with the depth.
-    if (mask & (rwCAMERACLEARSTENCIL | rwCAMERACLEARZ)) flags |= CC_Stencil;
+    if (mask & (rwCAMERACLEARSTENCIL | rwCAMERACLEARZ)) flags |= PORT_CLEAR_STENCIL;
     if (!flags) return;
 
     // Clears ignore the stencil test, not the depth write mask.
     RwBool depthWrite = TRUE;
     if (mask & rwCAMERACLEARZ) PortGetRenderState(rwRENDERSTATEZWRITEENABLE, &depthWrite);
     const int stencil = RwOpenGLGetStencilClear();
-    if (!depthWrite) RQ_QueueState(rqEnableDepthWrite, 1u);
-    if (clip)
-        RQRenderTarget::ClearRect(flags, rgba, 1.0f, stencil, clip->x, clip->y, clip->w, clip->h);
-    else
-        RQRenderTarget::Clear(flags, rgba, 1.0f, stencil);
-    if (!depthWrite) RQ_QueueState(rqEnableDepthWrite, 0u);
+    if (!depthWrite) PortState(RWVK_DEPTH_WRITE, TRUE);
+    const PortRect rect = clip ? PortRect{clip->x, clip->y, clip->w, clip->h} : PortRect();
+    PortClear(flags, rgba, 1.0f, stencil, clip ? &rect : NULL);
+    if (!depthWrite) PortState(RWVK_DEPTH_WRITE, FALSE);
 }
 } // namespace
 
@@ -157,15 +133,15 @@ extern "C" RwBool PortBindLibrwDevice()
     // Compatibility raster depth, independent of the actual GPU depth attachment.
     device.raster.zDepth = 16;
     device.raster.createTarget = CreateTarget;
-    device.raster.deleteTarget = DeleteTarget;
-    device.raster.deleteTexture = DeleteTexture;
+    device.raster.deleteTarget = PortDeleteTarget;
+    device.raster.deleteTexture = PortDeleteTexture;
     device.raster.upload = UploadPixels;
     device.raster.readRow = ReadRow;
     device.raster.restoreViewport = RestoreViewport;
     device.raster.uploadNative = UploadNative;
     device.atomic = PortAtomicNode();
     device.sector = PortSectorNode();
-    device.camera.selected = RQRenderTarget::GetSelectedTarget;
+    device.camera.selected = PortSelectedTarget;
     device.camera.select = SelectTarget;
     device.camera.view = ApplyView;
     device.camera.resetWinding = ResetWinding;
@@ -174,10 +150,8 @@ extern "C" RwBool PortBindLibrwDevice()
            LibrwBindMatFXBackend(LibrwMatFXConfigureNode);
 }
 
-#ifdef GTASA_RWVK_STATES
 extern "C" void PortLibrwTextureAniso(RwRaster *raster, int level)
 {
-    RQTexture *texture = raster && RQHasCap(RQC_Aniso) ? LibrwRasterData(raster)->tex : NULL;
-    if (texture) texture->SetAniso(level >= 4 ? AM_High : level >= 2 ? AM_Normal : AM_Disabled);
+    PortTexture *texture = raster ? LibrwRasterData(raster)->tex : NULL;
+    if (texture) PortSetAniso(texture, level >= 4 ? PORT_ANISO_4 : level >= 2 ? PORT_ANISO_2 : PORT_ANISO_OFF);
 }
-#endif

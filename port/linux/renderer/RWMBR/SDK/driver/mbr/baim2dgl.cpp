@@ -2,10 +2,6 @@
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
-#ifdef GTASA_WITH_RWVK
-#include "borrowed.h"
-#include "../../../../../platform/platform.h"
-#endif
 
 #include "drvmodel.h"
 #include "../common/barwtyp.h"
@@ -96,9 +92,9 @@ inline void SetupScreenSpaceProjection()
     emu_glScaled(1.0, 1.0, 2.0 * inside);
     emu_glTranslated(0.0, 0.0, -0.5);
 
-    if (DriverCurrentCamera())
+    if (dgGGlobals.curCamera)
     {
-        RwRaster *frameBuffer = RwCameraGetRaster(DriverCurrentCamera());
+        RwRaster *frameBuffer = RwCameraGetRaster(dgGGlobals.curCamera);
         RwRaster *rasterParent = frameBuffer;
 
         while (rasterParent != rasterParent->parent)
@@ -137,32 +133,13 @@ inline void CleanUpScreenSpaceProjection()
     emu_glPopMatrix();
 }
 
-#ifdef GTASA_WITH_RWVK
-static bool QueueBorrowedIm2D(RwPrimitiveType primType, RwIm2DVertex *vertices, RwInt32 numVertices,
-                              RwImVertexIndex *indices, RwInt32 numIndices)
-{
-    static_assert(sizeof(RwIm2DVertex) == 28 && offsetof(RwIm2DVertex, emissiveColor) == 16 &&
-                  offsetof(RwIm2DVertex, u) == 20 && sizeof(RwImVertexIndex) == 2, "PC Im2D ABI");
-    static_assert(rwPRIMTYPELINELIST == 1 && rwPRIMTYPETRIFAN == 5, "Im2D topology order");
-    static const bool borrowed = LibrwVulkanRequested() && !strcmp(PortRenderSelected(), "vulkan");
-    if (!borrowed || primType < rwPRIMTYPELINELIST || primType > rwPRIMTYPETRIFAN)
-        return false;
-    if (numVertices <= 0 || numIndices < 0 || !vertices || (numIndices && !indices))
-        return true;
-    SetupScreenSpaceProjection();
-    emu_QueueIm2D(primType, vertices, numVertices, indices, numIndices);
-    CleanUpScreenSpaceProjection();
-    return true;
-}
-#endif
-
 static RwBool OpenGLIm2DRenderPrimitive(RwPrimitiveType primType, RwIm2DVertex *vertices, RwInt32 numVertices)
 {
-#ifdef GTASA_WITH_RWVK
-    if (QueueBorrowedIm2D(primType, vertices, numVertices, NULL, 0))
-        return TRUE;
-#endif
+    RwInt32 index = 0;
+    RwOpenGLVertex *vert = vertices;
+
     SetupScreenSpaceProjection();
+
     vertices = ToGLVertices(vertices, numVertices);
     emu_ArraysReset();
     emu_ArraysVertex(vertices, numVertices * sizeof(RwIm2DVertex), numVertices, sizeof(RwIm2DVertex));
@@ -179,11 +156,8 @@ static RwBool OpenGLIm2DRenderPrimitive(RwPrimitiveType primType, RwIm2DVertex *
 static RwBool OpenGLIm2DRenderIndexedPrimitive(RwPrimitiveType primType, RwIm2DVertex *vertices, RwInt32 numVertices,
                                                RwImVertexIndex *indices, RwInt32 numIndices)
 {
-#ifdef GTASA_WITH_RWVK
-    if (QueueBorrowedIm2D(primType, vertices, numVertices, indices, numIndices))
-        return TRUE;
-#endif
     SetupScreenSpaceProjection();
+
     vertices = ToGLVertices(vertices, numVertices);
     emu_ArraysReset();
     emu_ArraysIndices(indices, GL_UNSIGNED_SHORT, numIndices);
@@ -222,7 +196,6 @@ void _rwOpenGLIm2DOpen(RwDevice *device)
     device->fpIm2DRenderLine = OpenGLIm2DRenderLine;
     device->fpIm2DRenderTriangle = OpenGLIm2DRenderTriangle;
     _rwOpenGLIm2DSetSubmitFuncs();
-
 }
 
 void _rwOpenGLIm2DClose()

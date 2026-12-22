@@ -4,7 +4,9 @@
 #include "RWMBR/SDK/rq/RQShader.h"
 #include "RWMBR/SDK/rq/vulkan/RQVKGLSL.h"
 #include "RWMBR/SDK/gl2toes2/ImplShaderDefaults.h"
-#include "translate.h"
+#include <glslang/Public/ResourceLimits.h>
+#include <glslang/Public/ShaderLang.h>
+#include <glslang/SPIRV/GlslangToSpv.h>
 #include "vkpass.h"
 #include "vkmaterial.h"
 #include "vkmesh.h"
@@ -25,6 +27,28 @@ static float rnd(float lo = 0, float hi = 1)
 {
     seed = seed * 1664525 + 1013904223;
     return lo + (hi - lo) * (seed >> 8) / 16777216.f;
+}
+
+static VkShaderModule compile(VkDevice device, const std::string &source, bool vertex)
+{
+    static const bool ready = glslang::InitializeProcess();
+    const auto stage = vertex ? EShLangVertex : EShLangFragment;
+    const char *text = source.c_str();
+    glslang::TShader shader(stage);
+    shader.setStrings(&text, 1);
+    shader.setEnvInput(glslang::EShSourceGlsl, stage, glslang::EShClientVulkan, 100);
+    shader.setEnvClient(glslang::EShClientVulkan, glslang::EShTargetVulkan_1_3);
+    shader.setEnvTarget(glslang::EShTargetSpv, glslang::EShTargetSpv_1_6);
+    const auto rules = EShMessages(EShMsgSpvRules | EShMsgVulkanRules);
+    glslang::TProgram program;
+    const bool parsed = ready && shader.parse(GetDefaultResources(), 450, false, rules);
+    program.addShader(&shader);
+    if (!parsed || !program.link(rules)) { fprintf(stderr, "%s\n", shader.getInfoLog()); abort(); }
+    std::vector<unsigned> words;
+    glslang::GlslangToSpv(*program.getIntermediate(stage), words);
+    VkShaderModule module;
+    ok(rwvkModule(device, words.data(), words.size() * 4, &module));
+    return module;
 }
 
 // The emulator's bits (RQShader.h) as the mesh shader's.
@@ -232,7 +256,6 @@ int main()
     for (unsigned lights = 0; lights < 8; ++lights)
         for (unsigned stage : {0u, 0x8000000u, 0x10000000u, 0x20000000u, 0x30000000u})
             for (unsigned skin : {0u, 0x80u, 0x100u}) variants.push_back(0x200432 | lights << 13 | stage | skin);
-    RwvkShaderCache io = {};
     unsigned failed = 0, tests = 0;
     unsigned long long covered = 0, edges = 0;
     std::vector<VkPipeline> used;
@@ -244,7 +267,8 @@ int main()
         VKGLSL glsl;
         vk::TranslateGLSL(ps, vs, glsl);
         RwvkProgram programs[2] = {};
-        assert(rwvkBuildProgram(world, glsl.vertex.c_str(), glsl.pixel.c_str(), v * 2 + 1, v * 2 + 2, &io, &programs[0]));
+        programs[0].vertex = compile(device, glsl.vertex, true);
+        programs[0].fragment = compile(device, glsl.pixel, false);
         assert(rwvkWorldMesh(world, flags, &programs[1]));
         const uint32_t masks[2] = {glsl.attributeMask, flags & RWVK_MESH_SKIN ? RWVK_MESH_SKIN_INPUTS : RWVK_MESH_INPUTS};
         VkPipeline pipelines[2];
@@ -268,6 +292,8 @@ int main()
             ok(rwvkCreatePipeline(device, VK_NULL_HANDLE, &state, &pipelines[side]));
             used.push_back(pipelines[side]);
         }
+        vkDestroyShaderModule(device, programs[0].vertex, nullptr);
+        vkDestroyShaderModule(device, programs[0].fragment, nullptr);
         for (int round = 0; round < 3; ++round, ++tests) {
             Block block;
             randomize(block, flags);

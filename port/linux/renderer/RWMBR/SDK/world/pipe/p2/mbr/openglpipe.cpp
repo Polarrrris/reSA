@@ -399,7 +399,6 @@ RwBool _rxOpenGLAllInOnePipelineInit(RxPipelineNode *node)
         _rwOpenGLTexCoordArrayEnabled =
             (RwBool *)RwMalloc(sizeof(RwBool) * rwMAXTEXTURECOORDS, rwID_WORLDPIPEMODULE | rwMEMHINTDUR_GLOBAL);
 
-        if (!_rwOpenGLTexCoordArrayEnabled) return FALSE;
         // one texture unit (the loop's bound is unconfirmed: the DWARF only has texUnit going from 0 to 1)
         for (texUnit = 0; texUnit < 1; texUnit++)
         {

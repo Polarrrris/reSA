@@ -17,11 +17,6 @@
 #endif
 
 #include "RQVK.h"
-#ifdef GTASA_WITH_RWVK
-#include "borrowed.h"
-#include "stream.h"
-#include "vktranslate.h"
-#endif
 #include "../../../../../platform/platform.h"
 #include "../../../../OSWrapper/OS_BASE/OS/OSSystem.h"
 #include "../../../../OSWrapper/OS_BASE/OS/OSThread.h"
@@ -34,10 +29,6 @@ unsigned long long RQ_Nanoseconds();
 
 namespace vk {
 
-#ifdef GTASA_WITH_RWVK
-RwvkGpu *borrowedGpu;
-RwvkStream *clientStream;
-#endif
 VkInstance instance;
 VkPhysicalDevice physicalDevice;
 VkDevice device;
@@ -276,20 +267,6 @@ void BeginCommandBuffer(Frame &frame)
 void BeginFrame()
 {
     Frame &frame = frames[frameIndex];
-#ifdef GTASA_WITH_RWVK
-    if (borrowedGpu)
-    {
-        PortWaitNote("the GPU: a borrowed frame fence");
-        Check(rwvkGpuBegin(borrowedGpu, frameIndex), "rwvkGpuBegin");
-        PortWaitNote(NULL);
-        frame.submitted = false;
-        recording = true;
-        rendering = false;
-        ++vkFrameSerial;
-        InvalidateState();
-        return;
-    }
-#endif
     if (frame.submitted)
     {
         PortWaitNote("the GPU: a frame's fence (vkWaitForFences)");
@@ -313,12 +290,7 @@ VkSampler MakeSampler(VkFilter filter)
     info.addressModeU = info.addressModeV = info.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     info.maxLod = 0.0f;
     VkSampler sampler;
-#ifdef GTASA_WITH_RWVK
-    if (borrowedGpu)
-        Check(rwvkGpuSampler(borrowedGpu, (1ull << 32) | uint32_t(filter), &info, &sampler), "rwvkGpuSampler");
-    else
-#endif
-        Check(vkCreateSampler(device, &info, NULL, &sampler), "vkCreateSampler");
+    Check(vkCreateSampler(device, &info, NULL, &sampler), "vkCreateSampler");
     return sampler;
 }
 
@@ -387,12 +359,6 @@ void MakeBackBuffer()
                     VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
                         VK_IMAGE_USAGE_TRANSFER_DST_BIT,
                     VK_IMAGE_ASPECT_COLOR_BIT, NULL, samples);
-#ifdef GTASA_WITH_RWVK
-    if (borrowedGpu && !Check(rwvkGpuSetTarget(borrowedGpu, backColor.image, backDepth.image, VK_NULL_HANDLE,
-                                              samples > VK_SAMPLE_COUNT_1_BIT ? backMultisampled.image : VK_NULL_HANDLE),
-                              "rwvkGpuSetTarget (back)"))
-        return;
-#endif
     Cmd();
     EndRendering();
     Transition(backColor, VK_IMAGE_LAYOUT_GENERAL);
@@ -471,91 +437,6 @@ void FindSampleCounts()
         counts &= formatProperties.sampleCounts;
     PortRendererSetSampleCounts((unsigned)counts & 0x7f);
 }
-
-#ifdef GTASA_WITH_RWVK
-static void ReleaseBorrowedGpu()
-{
-    if (LibrwGraphicsRequested() && pipelineCache)
-    {
-        vkDestroyPipelineCache(device, pipelineCache, NULL);
-        pipelineCache = VK_NULL_HANDLE;
-    }
-    if (!borrowedGpu)
-        return;
-    // A renderer close can be followed by synchronous rendering. Only final
-    // device teardown owns the surviving program, texture and target wrappers.
-    if (clientStream) {
-        RwvkLifetimeStats life = {};
-        LibrwRequireResource(rwvkStreamRetire(clientStream, &life), "retire stream resources");
-        if (getenv("GTASA_PORT_TRACE")) {
-            const char *names[] = {"program", "texture", "target"};
-            for (unsigned i = 0; i < RWVK_OWNER_COUNT; ++i) {
-                const auto &v = life.kind[i];
-                fprintf(stderr, "rwvk: lifetime %s adopted=%llu released=%llu retired=%llu pending=%llu\n",
-                        names[i], (unsigned long long)v.adopted, (unsigned long long)v.released,
-                        (unsigned long long)v.retired, (unsigned long long)v.pending);
-            }
-            fprintf(stderr, "rwvk: failed builds=%llu\n", (unsigned long long)life.failedBuilds);
-        }
-    }
-    RwvkStreamStats stream = {};
-    rwvkStreamClose(clientStream, &stream);
-    clientStream = nullptr;
-    if (getenv("GTASA_PORT_TRACE"))
-        fprintf(stderr, "rwvk: stream released vertices=%llu indices=%llu bytes=%llu consumed=%llu resets=%llu peak=%u packed=%llu\n",
-                (unsigned long long)stream.vertices, (unsigned long long)stream.indices, (unsigned long long)stream.bytes,
-                (unsigned long long)stream.consumed, (unsigned long long)stream.resets, stream.peak,
-                (unsigned long long)stream.packed);
-    if (getenv("GTASA_PORT_TRACE"))
-        fprintf(stderr, "rwvk: dispatch released queued=%llu layouts=%llu draws=%llu indexed=%llu textures=%llu shaders=%llu boneSets=%llu "
-                        "states=%llu bindings=%llu releases=%llu vertexUploads=%llu indexUploads=%llu uploadBytes=%llu "
-                        "screens=%llu screenBytes=%llu\n",
-                (unsigned long long)stream.queued, (unsigned long long)stream.layouts,
-                (unsigned long long)stream.draws, (unsigned long long)stream.indexed, (unsigned long long)stream.textures,
-                (unsigned long long)stream.shaders, (unsigned long long)stream.boneSets,
-                (unsigned long long)stream.states, (unsigned long long)stream.bindings, (unsigned long long)stream.releases,
-                (unsigned long long)stream.vertexUploads, (unsigned long long)stream.indexUploads,
-                (unsigned long long)stream.uploadBytes, (unsigned long long)stream.screens,
-                (unsigned long long)stream.screenBytes);
-    if (getenv("GTASA_PORT_TRACE"))
-        fprintf(stderr, "rwvk: meshes released draws=%llu bytes=%llu rows=%llu palettes=%llu prepares=%llu geometries=%llu "
-                        "releases=%llu\n",
-                (unsigned long long)stream.meshes, (unsigned long long)stream.meshBytes,
-                (unsigned long long)stream.meshRows, (unsigned long long)stream.palettes,
-                (unsigned long long)stream.prepares, (unsigned long long)stream.geometries,
-                (unsigned long long)stream.geometryReleases);
-    if (getenv("GTASA_PORT_TRACE"))
-        fprintf(stderr, "rwvk: resources released builds=%llu shaderReleases=%llu textureCreates=%llu textureReleases=%llu "
-                        "samplers=%llu mips=%llu borrowedMips=%llu mipBytes=%llu targetCreates=%llu targetReleases=%llu "
-                        "targetBinds=%llu copies=%llu views=%llu clears=%llu starts=%llu swaps=%llu readbacks=%llu\n",
-                (unsigned long long)stream.builds, (unsigned long long)stream.shaderReleases,
-                (unsigned long long)stream.textureCreates, (unsigned long long)stream.textureReleases,
-                (unsigned long long)stream.samplers, (unsigned long long)stream.mips,
-                (unsigned long long)stream.borrowedMips, (unsigned long long)stream.mipBytes,
-                (unsigned long long)stream.targetCreates, (unsigned long long)stream.targetReleases,
-                (unsigned long long)stream.targetBinds, (unsigned long long)stream.copies,
-                (unsigned long long)stream.views, (unsigned long long)stream.clears, (unsigned long long)stream.starts,
-                (unsigned long long)stream.swaps, (unsigned long long)stream.readbacks);
-    RwvkGpuStats s = {};
-    rwvkGpuClose(borrowedGpu, &s);
-    borrowedGpu = nullptr;
-    swapchain = VK_NULL_HANDLE;
-    swapImages.clear();
-    swapViews.clear();
-    presentSemaphores.clear();
-    pipelineLayout = VK_NULL_HANDLE;
-    setLayout = VK_NULL_HANDLE;
-    if (getenv("GTASA_PORT_TRACE"))
-        fprintf(stderr, "rwvk: gpu released buffers=%llu freedBuffers=%llu images=%llu freedImages=%llu "
-                        "samplers=%llu slices=%llu submits=%llu waits=%llu uploads=%llu posts=%llu passes=%llu "
-                        "swapchains=%llu presents=%llu\n",
-                (unsigned long long)s.buffers, (unsigned long long)s.freedBuffers, (unsigned long long)s.images,
-                (unsigned long long)s.freedImages, (unsigned long long)s.samplers, (unsigned long long)s.slices,
-                (unsigned long long)s.submits, (unsigned long long)s.waits, (unsigned long long)s.uploads,
-                (unsigned long long)s.posts, (unsigned long long)s.passes, (unsigned long long)s.swapchains,
-                (unsigned long long)s.presents);
-}
-#endif
 
 void DestroySwapchainViews()
 {
@@ -649,38 +530,12 @@ bool MakeSwapchain()
 #endif
     if (windowExtension)
         info.pNext = PortWindowVulkanSwapchainNext();
-#ifdef GTASA_WITH_RWVK
-    if (borrowedGpu)
-    {
-        RwvkDisplay display = {};
-        VkResult result = rwvkGpuDisplay(borrowedGpu, &info, &display);
-        if (result != VK_SUCCESS)
-        {
-            swapchain = VK_NULL_HANDLE;
-            swapImages.clear();
-            swapViews.clear();
-            presentSemaphores.clear();
-            swapStale = true;
-            if (result != VK_ERROR_OUT_OF_DATE_KHR)
-                Check(result, "rwvkGpuDisplay");
-            return false;
-        }
-        swapchain = display.chain;
-        count = display.count;
-        // The fork selects the acquired image, view and signal semaphore together.
-    }
-    else
-    {
-#endif
-        VkSwapchainKHR newSwapchain;
-        if (!Check(vkCreateSwapchainKHR(device, &info, NULL, &newSwapchain), "vkCreateSwapchainKHR"))
-            return false;
-        if (swapchain)
-            vkDestroySwapchainKHR(device, swapchain, NULL);
-        swapchain = newSwapchain;
-#ifdef GTASA_WITH_RWVK
-    }
-#endif
+    VkSwapchainKHR newSwapchain;
+    if (!Check(vkCreateSwapchainKHR(device, &info, NULL, &newSwapchain), "vkCreateSwapchainKHR"))
+        return false;
+    if (swapchain)
+        vkDestroySwapchainKHR(device, swapchain, NULL);
+    swapchain = newSwapchain;
     swapExtent = extent;
     // a new swapchain's presents are waited for again, after waits that didn't come back on the last one
     presentWaitTimeouts = 0;
@@ -708,36 +563,29 @@ bool MakeSwapchain()
             getDomains(device, swapchain, &domains, &counter);
     }
 #endif
-#ifdef GTASA_WITH_RWVK
-    if (!borrowedGpu)
+    DestroySwapchainViews();
+    vkGetSwapchainImagesKHR(device, swapchain, &count, NULL);
+    swapImages.resize(count);
+    vkGetSwapchainImagesKHR(device, swapchain, &count, Data(swapImages));
+    for (uint32_t i = 0; i < count; i++)
     {
-#endif
-        DestroySwapchainViews();
-        vkGetSwapchainImagesKHR(device, swapchain, &count, NULL);
-        swapImages.resize(count);
-        vkGetSwapchainImagesKHR(device, swapchain, &count, Data(swapImages));
-        for (uint32_t i = 0; i < count; i++)
-        {
-            VkImageViewCreateInfo view = {VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
-            view.image = swapImages[i];
-            view.viewType = VK_IMAGE_VIEW_TYPE_2D;
-            view.format = swapFormat;
-            view.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-            view.subresourceRange.levelCount = 1;
-            view.subresourceRange.layerCount = 1;
-            VkImageView imageView;
-            if (!Check(vkCreateImageView(device, &view, NULL, &imageView), "swapchain view"))
-                return false;
-            swapViews.push_back(imageView);
-            VkSemaphoreCreateInfo semaphoreInfo = {VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
-            VkSemaphore semaphore;
-            if (!Check(vkCreateSemaphore(device, &semaphoreInfo, NULL, &semaphore), "vkCreateSemaphore"))
-                return false;
-            presentSemaphores.push_back(semaphore);
-        }
-#ifdef GTASA_WITH_RWVK
+        VkImageViewCreateInfo view = {VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+        view.image = swapImages[i];
+        view.viewType = VK_IMAGE_VIEW_TYPE_2D;
+        view.format = swapFormat;
+        view.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        view.subresourceRange.levelCount = 1;
+        view.subresourceRange.layerCount = 1;
+        VkImageView imageView;
+        if (!Check(vkCreateImageView(device, &view, NULL, &imageView), "swapchain view"))
+            return false;
+        swapViews.push_back(imageView);
+        VkSemaphoreCreateInfo semaphoreInfo = {VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+        VkSemaphore semaphore;
+        if (!Check(vkCreateSemaphore(device, &semaphoreInfo, NULL, &semaphore), "vkCreateSemaphore"))
+            return false;
+        presentSemaphores.push_back(semaphore);
     }
-#endif
     swapStale = false;
     if (trace)
         fprintf(stderr, "renderer: Vulkan swapchain %ux%u, %u images, present mode %d\n", extent.width, extent.height,
@@ -760,16 +608,6 @@ bool MakePresentPipeline(const char *pixelSource, const char *name, VkPipeline &
             snprintf(openFailure, sizeof(openFailure), "the swap's shaders don't compile to SPIR-V");
         return false;
     }
-#ifdef GTASA_WITH_RWVK
-    if (borrowedGpu)
-    {
-        VkResult result = rwvkGpuPostPipeline(borrowedGpu, pipelineCache, pipelineLayout, swapFormat,
-                                              vertex, pixel, &pipeline);
-        vkDestroyShaderModule(device, vertex, NULL);
-        vkDestroyShaderModule(device, pixel, NULL);
-        return Check(result, name);
-    }
-#endif
     VkPipelineShaderStageCreateInfo stages[2] = {{VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO},
                                                  {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO}};
     stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
@@ -883,18 +721,6 @@ void ReadBack(VKImage &image, int x, int y, unsigned width, unsigned height, voi
 {
     if (!width || !height)
         return;
-#ifdef GTASA_WITH_RWVK
-    if (borrowedGpu)
-    {
-        EndRendering();
-        Cmd();
-        Check(rwvkReadPixels(borrowedGpu, image.image, image.layout, image.format, {image.width, image.height},
-                             {{x, y}, {width, height}}, pixels), "rwvkReadPixels");
-        frames[frameIndex].uploading = false;
-        InvalidateState();
-        return;
-    }
-#endif
     VKBuffer buffer;
     const bool wide = image.format == VK_FORMAT_R16G16B16A16_UNORM;
     const unsigned bytes = wide ? 8 : 4;
@@ -1050,49 +876,16 @@ void Present()
     Frame &frame = frames[frameIndex];
     uint32_t imageIndex = 0;
     PortWaitNote("the swapchain's next image (vkAcquireNextImageKHR)");
-    VkResult acquired;
-#ifdef GTASA_WITH_RWVK
-    if (borrowedGpu)
-        acquired = rwvkGpuAcquire(borrowedGpu, &imageIndex);
-    else
-#endif
-        acquired = swapchain ? vkAcquireNextImageKHR(device, swapchain, UINT64_MAX, frame.acquire,
-                                                      VK_NULL_HANDLE, &imageIndex)
-                             : VK_ERROR_OUT_OF_DATE_KHR;
+    VkResult acquired = swapchain ? vkAcquireNextImageKHR(device, swapchain, UINT64_MAX, frame.acquire,
+                                                          VK_NULL_HANDLE, &imageIndex)
+                                  : VK_ERROR_OUT_OF_DATE_KHR;
     PortWaitNote(NULL);
     bool present = acquired == VK_SUCCESS || acquired == VK_SUBOPTIMAL_KHR;
     if (acquired == VK_SUBOPTIMAL_KHR || acquired == VK_ERROR_OUT_OF_DATE_KHR)
         swapStale = true;
-#ifdef GTASA_WITH_RWVK
-    else if (borrowedGpu && !present)
-        Check(acquired, "rwvkGpuAcquire");
-#endif
 
     VkCommandBuffer cmd = Cmd();
     VKBuffer shotBuffer;
-#ifdef GTASA_WITH_RWVK
-    if (borrowedGpu)
-    {
-        if (!present)
-            Check(rwvkFinishFrame(borrowedGpu, nullptr, nullptr), "rwvkFinishFrame (no image)");
-        else
-        {
-            if (windowShot[0])
-                CreateBuffer(shotBuffer, (VkDeviceSize)swapExtent.width * swapExtent.height * 4,
-                             VK_BUFFER_USAGE_TRANSFER_DST_BIT, MEMORY_READBACK);
-            const RwvkPresent pass = {VK_NULL_HANDLE, VK_NULL_HANDLE, {},
-                                      {backColor.width, backColor.height}, backColor.view,
-                                      smoothPass ? smoothImage.view : gammaImage.view, nearestSampler, linearSampler, fxaa,
-                                      smoothPass ? smoothPass : fxaa ? presentFxaaPipeline : presentPipeline,
-                                      pipelineLayout, cmdPushDescriptorSet, shotBuffer.buffer};
-            Check(rwvkFinishFrame(borrowedGpu, PortLibrwWorld(), &pass), "rwvkFinishFrame");
-            InvalidateState();
-            backColor.sampled = true;
-        }
-        frame.uploading = false;
-    }
-    else
-#endif
     if (present)
     {
         // the back buffer's drawing and copies, before the swap's pass samples it
@@ -1198,28 +991,21 @@ void Present()
         vkCmdPipelineBarrier(cmd, presentSrcStage, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, NULL, 0, NULL, 1,
                              &toPresent);
     }
-#ifdef GTASA_WITH_RWVK
-    if (!borrowedGpu)
+    Check(vkEndCommandBuffer(cmd), "vkEndCommandBuffer");
+    VkPipelineStageFlags waitStage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    VkCommandBuffer cmds[2];
+    VkSubmitInfo submit = {VK_STRUCTURE_TYPE_SUBMIT_INFO};
+    submit.commandBufferCount = CommandBuffers(frame, cmds);
+    submit.pCommandBuffers = cmds;
+    if (present)
     {
-#endif
-        Check(vkEndCommandBuffer(cmd), "vkEndCommandBuffer");
-        VkPipelineStageFlags waitStage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-        VkCommandBuffer cmds[2];
-        VkSubmitInfo submit = {VK_STRUCTURE_TYPE_SUBMIT_INFO};
-        submit.commandBufferCount = CommandBuffers(frame, cmds);
-        submit.pCommandBuffers = cmds;
-        if (present)
-        {
-            submit.waitSemaphoreCount = 1;
-            submit.pWaitSemaphores = &frame.acquire;
-            submit.pWaitDstStageMask = &waitStage;
-            submit.signalSemaphoreCount = 1;
-            submit.pSignalSemaphores = &presentSemaphores[imageIndex];
-        }
-        Check(vkQueueSubmit(queue, 1, &submit, frame.fence), "vkQueueSubmit");
-#ifdef GTASA_WITH_RWVK
+        submit.waitSemaphoreCount = 1;
+        submit.pWaitSemaphores = &frame.acquire;
+        submit.pWaitDstStageMask = &waitStage;
+        submit.signalSemaphoreCount = 1;
+        submit.pSignalSemaphores = &presentSemaphores[imageIndex];
     }
-#endif
+    Check(vkQueueSubmit(queue, 1, &submit, frame.fence), "vkQueueSubmit");
     frame.submitted = true;
     recording = false;
     bool seen = false;  // a paced swap's frame was on screen (Frame Pacing, below)
@@ -1230,16 +1016,11 @@ void Present()
     if (present)
     {
         VkPresentInfoKHR info = {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
-#ifdef GTASA_WITH_RWVK
-        if (!borrowedGpu)
-#endif
-        {
-            info.waitSemaphoreCount = 1;
-            info.pWaitSemaphores = &presentSemaphores[imageIndex];
-            info.swapchainCount = 1;
-            info.pSwapchains = &swapchain;
-            info.pImageIndices = &imageIndex;
-        }
+        info.waitSemaphoreCount = 1;
+        info.pWaitSemaphores = &presentSemaphores[imageIndex];
+        info.swapchainCount = 1;
+        info.pSwapchains = &swapchain;
+        info.pImageIndices = &imageIndex;
         uint64_t id = ++presentId;
         VkPresentIdKHR ids = {VK_STRUCTURE_TYPE_PRESENT_ID_KHR};
         ids.swapchainCount = 1;
@@ -1255,9 +1036,6 @@ void Present()
         // refreshes (25 or 45 at 60 Hz) can't be even on the display; it's paced as before, with the timer keeping
         // the limit, as is a swap with no refresh known or a variable one the driver reports (VRR)
         int limit = PortRendererSwapLimit();
-        const bool lag = PortRendererSwapLag() > 0;
-        uint64_t waitId = id;
-        uint64_t workEnd = 0;
 #if defined(VK_EXT_present_timing)
         VkPresentTimingInfoEXT timing = {VK_STRUCTURE_TYPE_PRESENT_TIMING_INFO_EXT};
         VkPresentTimingsInfoEXT timings = {VK_STRUCTURE_TYPE_PRESENT_TIMINGS_INFO_EXT};
@@ -1268,15 +1046,10 @@ void Present()
             if (getSwapchainTiming(device, swapchain, &properties, &counter) == VK_SUCCESS &&
                 properties.refreshInterval != UINT64_MAX)
                 refresh = properties.refreshDuration;
-#ifdef GTASA_WITH_RWVK
-            if (!borrowedGpu)
-#endif
-            {
-                double ratio = refresh ? 1e9 / limit / (double)refresh : 0;
-                slots = (unsigned)floor(ratio + 0.5);
-                if (slots < 2 || fabs(ratio - slots) >= 0.02 * ratio)
-                    slots = 0;
-            }
+            double ratio = refresh ? 1e9 / limit / (double)refresh : 0;
+            slots = (unsigned)floor(ratio + 0.5);
+            if (slots < 2 || fabs(ratio - slots) >= 0.02 * ratio)
+                slots = 0;
         }
         if (slots > 0)
         {
@@ -1288,36 +1061,18 @@ void Present()
             timings.swapchainCount = 1;
             timings.pTimingInfos = &timing;
             ids.pNext = &timings;
-        }
-        if (timedStart)
-            workEnd = RQ_Nanoseconds();
-#endif
-        PortWaitNote("the present (vkQueuePresentKHR)");
-        VkResult presented;
-#ifdef GTASA_WITH_RWVK
-        if (borrowedGpu)
-        {
-            RwvkPacing pacing = {id, swapchainLastId, refresh, presentTimingDomain, 0, limit, presentWait, lag};
-#ifdef VK_EXT_present_timing
-            pacing.stage = presentTimingStage;
-#endif
-            RwvkPresentPlan plan = {};
-            presented = rwvkGpuPresentPaced(borrowedGpu, imageIndex, &pacing, &plan);
-            waitId = plan.waitId;
-            timedTarget = plan.target;
-            slots = plan.slots;
+            if (timedStart)
+            {
+                timedWork[timedWorkIndex++ % 16] = RQ_Nanoseconds() - timedStart;
+                timedStart = 0;
+            }
         }
         else
+            timedStart = 0;
 #endif
-        {
-            presented = vkQueuePresentKHR(queue, &info);
-            if (lag && !slots && swapchainLastId)
-                waitId = swapchainLastId;
-        }
+        PortWaitNote("the present (vkQueuePresentKHR)");
+        VkResult presented = vkQueuePresentKHR(queue, &info);
         PortWaitNote(NULL);
-        if (slots && timedStart)
-            timedWork[timedWorkIndex++ % 16] = workEnd - timedStart;
-        timedStart = 0;
         if (presented == VK_SUBOPTIMAL_KHR || presented == VK_ERROR_OUT_OF_DATE_KHR)
             swapStale = true;
         else
@@ -1332,6 +1087,9 @@ void Present()
         // At lag 1 (PortRendererSwapLag: the glue's, for a machine whose frames miss their refresh at lag 0) it waits
         // for this swapchain's present before this one instead, which stays queued while the next frame is drawn; a
         // timed present (above) keeps lag 0, its next frame's start being counted from this one's showing
+        uint64_t waitId = id;
+        if (PortRendererSwapLag() > 0 && slots == 0 && swapchainLastId != 0)
+            waitId = swapchainLastId;
         if (PortRendererSwapPaced() && presentWait && (presented == VK_SUCCESS || presented == VK_SUBOPTIMAL_KHR))
         {
             PortWaitNote("the frame on screen (vkWaitForPresentKHR)");
@@ -1448,20 +1206,6 @@ void Barrier(VkPipelineStageFlags srcStages, VkAccessFlags srcAccess, VkPipeline
 
 void Transition(VKImage &image, VkImageLayout layout, VkCommandBuffer cmd)
 {
-#ifdef GTASA_WITH_RWVK
-    if (borrowedGpu)
-    {
-        if (!cmd)
-        {
-            cmd = Cmd();
-            image.recorded = vkFrameSerial;
-        }
-        rwvkTransition(cmd, image.image, image.aspect, image.layout, layout);
-        image.layout = layout;
-        image.drawnTo = image.sampled = false;
-        return;
-    }
-#endif
     VkPipelineStageFlags srcStages, dstStages;
     VkAccessFlags srcWrites, srcReads, dstWrites, dstReads;
     LayoutScope(image.layout, srcStages, srcWrites, srcReads);
@@ -1491,13 +1235,6 @@ VkCommandBuffer UploadCmd()
 {
     Cmd();
     Frame &frame = frames[frameIndex];
-#ifdef GTASA_WITH_RWVK
-    if (borrowedGpu)
-    {
-        Check(rwvkGpuUploadBegin(borrowedGpu), "rwvkGpuUploadBegin");
-        return frame.upload;
-    }
-#endif
     if (!frame.uploading)
     {
         Check(vkResetCommandBuffer(frame.upload, 0), "vkResetCommandBuffer (uploads)");
@@ -1512,20 +1249,6 @@ VkCommandBuffer UploadCmd()
 
 bool UploadImage(VKImage &image, VkBuffer buffer, const VkBufferImageCopy &copy)
 {
-#ifdef GTASA_WITH_RWVK
-    if (borrowedGpu)
-    {
-        const bool used = image.recorded == vkFrameSerial;
-        if (Check(rwvkGpuWriteMip(borrowedGpu, image.image, buffer, &copy, used, &image.layout, &rendering),
-                  "rwvkGpuWriteMip"))
-        {
-            image.drawnTo = image.sampled = false;
-            if (image.layout != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
-                image.recorded = vkFrameSerial;
-        }
-        return true;
-    }
-#endif
     if (image.recorded == vkFrameSerial)
         return false;
     VkCommandBuffer cmd = UploadCmd();
@@ -1548,23 +1271,6 @@ void BeginRendering()
     if (rendering)
         return;
     VKImage *color = TargetColor(currentTarget);
-#ifdef GTASA_WITH_RWVK
-    if (borrowedGpu)
-    {
-        bool resolve = false;
-        if (!Check(rwvkGpuBeginTarget(borrowedGpu, color->image, color->sampled, &resolve), "rwvkGpuBeginTarget"))
-            return;
-        if (resolve)
-        {
-            color = &backMultisampled;
-            backUnresolved = true;
-        }
-        color->sampled = false;
-        color->recorded = vkFrameSerial;
-        rendering = color->drawnTo = true;
-        return;
-    }
-#endif
     VKImage *depth = TargetDepth(currentTarget);
     if (!currentTarget && backSamples > VK_SAMPLE_COUNT_1_BIT)
     {
@@ -1610,15 +1316,6 @@ void BeginRendering()
 VKSlice Allocate(VkDeviceSize size, VkDeviceSize alignment)
 {
     Cmd();
-#ifdef GTASA_WITH_RWVK
-    if (borrowedGpu)
-    {
-        RwvkSlice slice = {};
-        if (!Check(rwvkGpuSlice(borrowedGpu, size, alignment, &slice), "rwvkGpuSlice"))
-            abort();
-        return VKSlice{slice.buffer, slice.offset, slice.mapped};
-    }
-#endif
     Frame &frame = frames[frameIndex];
     while (true)
     {
@@ -1664,15 +1361,6 @@ void SubmitAndWait()
         return;
     Frame &frame = frames[frameIndex];
     EndRendering();
-#ifdef GTASA_WITH_RWVK
-    if (borrowedGpu)
-    {
-        Check(rwvkGpuSubmit(borrowedGpu, VK_NULL_HANDLE, true), "rwvkGpuSubmit (split)");
-        frame.uploading = false;
-        InvalidateState();
-        return;
-    }
-#endif
     Check(vkEndCommandBuffer(frame.cmd), "vkEndCommandBuffer");
     VkCommandBuffer cmds[2];
     VkSubmitInfo submit = {VK_STRUCTURE_TYPE_SUBMIT_INFO};
@@ -1687,19 +1375,6 @@ void SubmitAndWait()
 
 bool CreateBuffer(VKBuffer &buffer, VkDeviceSize size, VkBufferUsageFlags usage, MemoryUse use)
 {
-#ifdef GTASA_WITH_RWVK
-    if (borrowedGpu)
-    {
-        RwvkSlice slice = {};
-        VkResult r = rwvkGpuBuffer(borrowedGpu, size, usage, use == MEMORY_READBACK, &slice);
-        if (r != VK_SUCCESS)
-            return false;
-        buffer.buffer = slice.buffer;
-        buffer.mapped = slice.mapped;
-        buffer.size = size;
-        return true;
-    }
-#endif
     VkBufferCreateInfo info = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
     info.size = size;
     info.usage = usage;
@@ -1722,20 +1397,6 @@ bool CreateBuffer(VKBuffer &buffer, VkDeviceSize size, VkBufferUsageFlags usage,
 
 bool CreateStaticBuffer(VKBuffer &buffer, const void *data, VkDeviceSize size, VkBufferUsageFlags usage)
 {
-#ifdef GTASA_WITH_RWVK
-    if (borrowedGpu)
-    {
-        VkResult r = rwvkGpuStatic(borrowedGpu, PortLibrwWorld(), data, size, usage,
-                                    sharedBuffers ? VK_NULL_HANDLE : UploadCmd(), &buffer.buffer);
-        if (r != VK_SUCCESS)
-        {
-            fprintf(stderr, "rwvk: rejected static buffer (%d)\n", (int)r);
-            return false;
-        }
-        buffer.size = size;
-        return true;
-    }
-#endif
     if (sharedBuffers)
     {
         if (!CreateBuffer(buffer, size, usage, MEMORY_SHARED))
@@ -1754,14 +1415,6 @@ bool CreateStaticBuffer(VKBuffer &buffer, const void *data, VkDeviceSize size, V
 
 void DestroyBuffer(VKBuffer &buffer)
 {
-#ifdef GTASA_WITH_RWVK
-    if (borrowedGpu)
-    {
-        rwvkGpuReleaseBuffer(borrowedGpu, buffer.buffer, false);
-        buffer = VKBuffer();
-        return;
-    }
-#endif
     VkBuffer handle = buffer.buffer;
     VKAllocation memory = buffer.memory;
     if (handle)
@@ -1774,14 +1427,6 @@ void DestroyBuffer(VKBuffer &buffer)
 
 void FreeBufferNow(VKBuffer &buffer)
 {
-#ifdef GTASA_WITH_RWVK
-    if (borrowedGpu)
-    {
-        rwvkGpuReleaseBuffer(borrowedGpu, buffer.buffer, true);
-        buffer = VKBuffer();
-        return;
-    }
-#endif
     if (buffer.buffer)
         vkDestroyBuffer(device, buffer.buffer, NULL);
     FreeMemory(buffer.memory);
@@ -1804,51 +1449,35 @@ bool CreateImage(VKImage &image, unsigned width, unsigned height, unsigned mips,
     info.tiling = VK_IMAGE_TILING_OPTIMAL;
     info.usage = usage;
     info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-#ifdef GTASA_WITH_RWVK
-    if (borrowedGpu)
+    Check(vkCreateImage(device, &info, NULL, &image.image), "vkCreateImage");
+    VkMemoryRequirements requirements;
+    vkGetImageMemoryRequirements(device, image.image, &requirements);
+    if (!AllocateMemory(requirements, MEMORY_DEVICE, false, image.memory))
     {
-        RwvkImage result = {};
-        if (!Check(rwvkGpuImage(borrowedGpu, &info, aspect, swizzle, &result), "rwvkGpuImage"))
-            return false;
-        image.image = result.image;
-        image.view = result.sampled;
-        image.attachmentView = result.attachment;
+        fprintf(stderr, "renderer: Vulkan: no memory for a %ux%u image\n", width, height);
+        abort();
     }
-    else
+    Check(vkBindImageMemory(device, image.image, image.memory.memory, image.memory.offset), "vkBindImageMemory");
+    VkImageViewCreateInfo view = {VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+    view.image = image.image;
+    view.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    view.format = format;
+    if (swizzle)
+        view.components = *swizzle;
+    view.subresourceRange.aspectMask = aspect;  // a depth and stencil attachment's view has both
+    view.subresourceRange.levelCount = mips;
+    view.subresourceRange.layerCount = 1;
+    Check(vkCreateImageView(device, &view, NULL, &image.view), "vkCreateImageView");
+    // an attachment's view must have the identity swizzle (VUID-VkRenderingInfo-colorAttachmentCount-09479): a render
+    // target sampled through a swizzle (the 565 target's alpha of 1) is drawn to through a second view without it
+    image.attachmentView = VK_NULL_HANDLE;
+    if (swizzle && (usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) &&
+        (swizzle->r != VK_COMPONENT_SWIZZLE_IDENTITY || swizzle->g != VK_COMPONENT_SWIZZLE_IDENTITY ||
+         swizzle->b != VK_COMPONENT_SWIZZLE_IDENTITY || swizzle->a != VK_COMPONENT_SWIZZLE_IDENTITY))
     {
-#endif
-        Check(vkCreateImage(device, &info, NULL, &image.image), "vkCreateImage");
-        VkMemoryRequirements requirements;
-        vkGetImageMemoryRequirements(device, image.image, &requirements);
-        if (!AllocateMemory(requirements, MEMORY_DEVICE, false, image.memory))
-        {
-            fprintf(stderr, "renderer: Vulkan: no memory for a %ux%u image\n", width, height);
-            abort();
-        }
-        Check(vkBindImageMemory(device, image.image, image.memory.memory, image.memory.offset), "vkBindImageMemory");
-        VkImageViewCreateInfo view = {VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
-        view.image = image.image;
-        view.viewType = VK_IMAGE_VIEW_TYPE_2D;
-        view.format = format;
-        if (swizzle)
-            view.components = *swizzle;
-        view.subresourceRange.aspectMask = aspect;  // a depth and stencil attachment's view has both
-        view.subresourceRange.levelCount = mips;
-        view.subresourceRange.layerCount = 1;
-        Check(vkCreateImageView(device, &view, NULL, &image.view), "vkCreateImageView");
-        // an attachment's view must have the identity swizzle (VUID-VkRenderingInfo-colorAttachmentCount-09479): a render
-        // target sampled through a swizzle (the 565 target's alpha of 1) is drawn to through a second view without it
-        image.attachmentView = VK_NULL_HANDLE;
-        if (swizzle && (usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) &&
-            (swizzle->r != VK_COMPONENT_SWIZZLE_IDENTITY || swizzle->g != VK_COMPONENT_SWIZZLE_IDENTITY ||
-             swizzle->b != VK_COMPONENT_SWIZZLE_IDENTITY || swizzle->a != VK_COMPONENT_SWIZZLE_IDENTITY))
-        {
-            view.components = VkComponentMapping();
-            Check(vkCreateImageView(device, &view, NULL, &image.attachmentView), "vkCreateImageView");
-        }
-#ifdef GTASA_WITH_RWVK
+        view.components = VkComponentMapping();
+        Check(vkCreateImageView(device, &view, NULL, &image.attachmentView), "vkCreateImageView");
     }
-#endif
     image.format = format;
     image.aspect = aspect;
     image.layout = VK_IMAGE_LAYOUT_UNDEFINED;
@@ -1863,14 +1492,6 @@ bool CreateImage(VKImage &image, unsigned width, unsigned height, unsigned mips,
 
 void DestroyImage(VKImage &image)
 {
-#ifdef GTASA_WITH_RWVK
-    if (borrowedGpu)
-    {
-        rwvkGpuReleaseImage(borrowedGpu, image.image);
-        image = VKImage();
-        return;
-    }
-#endif
     VkImage handle = image.image;
     VkImageView view = image.view;
     VkImageView attachmentView = image.attachmentView;
@@ -1925,15 +1546,6 @@ const uint32_t *SPIRVStream()
 }
 
 // the table's module of the key, or NULL when the table hasn't it
-static VkResult MakeShaderModule(const VkShaderModuleCreateInfo &info, VkShaderModule *out)
-{
-#ifdef GTASA_WITH_RWVK
-    if (LibrwGraphicsRequested())
-        return rwvkModule(device, info.pCode, info.codeSize, out);
-#endif
-    return vkCreateShaderModule(device, &info, NULL, out);
-}
-
 VkShaderModule TableModule(uint64_t key)
 {
     unsigned low = 0, high = spirvTableSize;
@@ -1952,7 +1564,7 @@ VkShaderModule TableModule(uint64_t key)
     info.codeSize = spirvTable[low].words * 4;
     info.pCode = SPIRVStream() + spirvTable[low].offset;
     VkShaderModule module = VK_NULL_HANDLE;
-    Check(MakeShaderModule(info, &module), "vkCreateShaderModule");
+    Check(vkCreateShaderModule(device, &info, NULL, &module), "vkCreateShaderModule");
     stats.tableLoads++;
     return module;
 }
@@ -2052,7 +1664,7 @@ VkShaderModule CompiledModule(const std::string &source, bool vertex, const char
         info.codeSize = cached.size() * 4;
         info.pCode = Data(cached);
         VkShaderModule module = VK_NULL_HANDLE;
-        if (MakeShaderModule(info, &module) == VK_SUCCESS)
+        if (vkCreateShaderModule(device, &info, NULL, &module) == VK_SUCCESS)
         {
             stats.spirvLoads++;
             return module;
@@ -2078,49 +1690,13 @@ VkShaderModule CompiledModule(const std::string &source, bool vertex, const char
         VkShaderModuleCreateInfo info = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
         info.codeSize = shaderc.result_get_length(result);
         info.pCode = (const uint32_t *)shaderc.result_get_bytes(result);
-        Check(MakeShaderModule(info, &module), "vkCreateShaderModule");
+        Check(vkCreateShaderModule(device, &info, NULL, &module), "vkCreateShaderModule");
         CacheStoreSPIRV(key, info.pCode, info.codeSize);
     }
     shaderc.result_release(result);
     stats.compiles++;
     stats.compileNs += RQ_Nanoseconds() - start;
     return module;
-}
-#endif
-
-#ifdef GTASA_WITH_RWVK
-// The platform owns the cache directory and diagnostics, not the compiler.
-struct StageFiles
-{
-    std::vector<uint32_t> words;
-    RwvkShaderCache io = {};
-    StageFiles()
-    {
-        io.user = this;
-        io.load = [](void *ctx, uint64_t key, const uint32_t **code, size_t *bytes) {
-            auto &data = static_cast<StageFiles *>(ctx)->words;
-            data.clear();
-            if (!CacheLoadSPIRV(key, data)) return false;
-            *code = data.data();
-            *bytes = data.size() * sizeof(uint32_t);
-            return true;
-        };
-        io.store = [](void *, uint64_t key, const uint32_t *code, size_t bytes) {
-            CacheStoreSPIRV(key, code, bytes);
-        };
-    }
-    ~StageFiles()
-    {
-        stats.spirvLoads += io.hits;
-        stats.compiles += io.compiles;
-        stats.compileNs += io.compileNs;
-    }
-};
-
-bool BuildLibrwProgram(const char *vs, const char *fs, uint64_t vertexKey, uint64_t pixelKey, RwvkProgram *out)
-{
-    StageFiles files;
-    return rwvkBuildProgram(PortLibrwWorld(), vs, fs, vertexKey, pixelKey, &files.io, out);
 }
 #endif
 
@@ -2131,16 +1707,6 @@ bool BuildLibrwProgram(const char *vs, const char *fs, uint64_t vertexKey, uint6
 VkShaderModule CompileGLSL(const std::string &source, bool vertex, const char *name, unsigned flags)
 {
     uint64_t key = SPIRVKey(source, vertex);
-#ifdef GTASA_WITH_RWVK
-    if (borrowedGpu)
-    {
-        StageFiles files;
-        if (VkShaderModule module = rwvkBuildStage(device, source.c_str(), vertex, key, &files.io))
-            return module;
-        fprintf(stderr, "rwvk: rejected %s flags=0x%x\n", name, flags);
-        return VK_NULL_HANDLE;
-    }
-#endif
     if (VkShaderModule module = TableModule(key))
         return module;
 #if defined(GTASA_VULKAN_SHADERC_RUNTIME)
@@ -2172,15 +1738,6 @@ void ResolveBack()
         return;
     backUnresolved = false;
     EndRendering();
-#ifdef GTASA_WITH_RWVK
-    if (borrowedGpu)
-    {
-        rwvkResolve(Cmd(), backMultisampled.image, backColor.image, {backColor.width, backColor.height});
-        backColor.recorded = backMultisampled.recorded = vkFrameSerial;
-        backColor.sampled = false;
-        return;
-    }
-#endif
     // the multisampled colour's drawing, and the reads of the last resolve (the swap's pass, copies), before it's
     // resolved again
     Barrier(VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
@@ -2258,10 +1815,6 @@ bool Fail(const char *format, ...)
     if (device)
     {
         vkDeviceWaitIdle(device);
-#ifdef GTASA_WITH_RWVK
-        PortLibrwWorldClose();
-        ReleaseBorrowedGpu();
-#endif
         DestroySwapchainViews();
         if (swapchain)
             vkDestroySwapchainKHR(device, swapchain, NULL);
@@ -2603,73 +2156,46 @@ bool Open()
         }
     }
 
-#ifdef GTASA_WITH_RWVK
-    if (LibrwGraphicsRequested())
+    // one set for every pipeline, pushed for each draw: the shader's uniforms, and three textures (rq/es2's units)
+    VkDescriptorSetLayoutBinding bindings[4] = {};
+    for (int i = 0; i < 4; i++)
     {
-        RwvkSlot slots[FRAMES] = {};
-        if (!Check(rwvkGpuOpen(instance, physicalDevice, device, queue, queueFamily, FRAMES, slots, &borrowedGpu),
-                   "rwvkGpuOpen"))
-            return Fail("%s", openFailure);
-        clientStream = rwvkStreamOpen(4u << 20);
-        if (!clientStream)
-            return Fail("rwvkStreamOpen failed");
-        if (!Check(rwvkGpuLayout(borrowedGpu, &setLayout, &pipelineLayout), "rwvkGpuLayout"))
-            return Fail("%s", openFailure);
-        for (unsigned i = 0; i < FRAMES; ++i)
-        {
-            frames[i].cmd = slots[i].draw;
-            frames[i].upload = slots[i].upload;
-            frames[i].fence = slots[i].fence;
-            frames[i].acquire = slots[i].acquire;
-            frames[i].uploading = frames[i].submitted = false;
-        }
+        bindings[i].binding = i;
+        bindings[i].descriptorCount = 1;
+        bindings[i].descriptorType = i ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER : VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+        bindings[i].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
     }
-    else
-    {
-#endif
-        // one set for every pipeline, pushed for each draw: the shader's uniforms, and three textures (rq/es2's units)
-        VkDescriptorSetLayoutBinding bindings[4] = {};
-        for (int i = 0; i < 4; i++)
-        {
-            bindings[i].binding = i;
-            bindings[i].descriptorCount = 1;
-            bindings[i].descriptorType = i ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER : VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-            bindings[i].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
-        }
-        VkDescriptorSetLayoutCreateInfo setInfo = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-        setInfo.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR;
-        setInfo.bindingCount = 4;
-        setInfo.pBindings = bindings;
-        Check(vkCreateDescriptorSetLayout(device, &setInfo, NULL, &setLayout), "vkCreateDescriptorSetLayout");
-        VkPipelineLayoutCreateInfo layoutInfo = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
-        layoutInfo.setLayoutCount = 1;
-        layoutInfo.pSetLayouts = &setLayout;
-        Check(vkCreatePipelineLayout(device, &layoutInfo, NULL, &pipelineLayout), "vkCreatePipelineLayout");
+    VkDescriptorSetLayoutCreateInfo setInfo = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+    setInfo.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR;
+    setInfo.bindingCount = 4;
+    setInfo.pBindings = bindings;
+    Check(vkCreateDescriptorSetLayout(device, &setInfo, NULL, &setLayout), "vkCreateDescriptorSetLayout");
+    VkPipelineLayoutCreateInfo layoutInfo = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+    layoutInfo.setLayoutCount = 1;
+    layoutInfo.pSetLayouts = &setLayout;
+    Check(vkCreatePipelineLayout(device, &layoutInfo, NULL, &pipelineLayout), "vkCreatePipelineLayout");
 
-        VkCommandPoolCreateInfo poolInfo = {VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
-        poolInfo.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
-        poolInfo.queueFamilyIndex = queueFamily;
-        Check(vkCreateCommandPool(device, &poolInfo, NULL, &commandPool), "vkCreateCommandPool");
-        for (unsigned i = 0; i < FRAMES; i++)
-        {
-            VkCommandBufferAllocateInfo allocate = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
-            allocate.commandPool = commandPool;
-            allocate.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-            allocate.commandBufferCount = 1;
-            Check(vkAllocateCommandBuffers(device, &allocate, &frames[i].cmd), "vkAllocateCommandBuffers");
-            Check(vkAllocateCommandBuffers(device, &allocate, &frames[i].upload), "vkAllocateCommandBuffers");
-            frames[i].uploading = false;
-            VkFenceCreateInfo fenceInfo = {VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
-            Check(vkCreateFence(device, &fenceInfo, NULL, &frames[i].fence), "vkCreateFence");
-            VkSemaphoreCreateInfo semaphoreInfo = {VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
-            Check(vkCreateSemaphore(device, &semaphoreInfo, NULL, &frames[i].acquire), "vkCreateSemaphore");
-            frames[i].chunk = 0;
-            frames[i].used = 0;
-            frames[i].submitted = false;
-        }
-#ifdef GTASA_WITH_RWVK
+    VkCommandPoolCreateInfo poolInfo = {VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
+    poolInfo.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
+    poolInfo.queueFamilyIndex = queueFamily;
+    Check(vkCreateCommandPool(device, &poolInfo, NULL, &commandPool), "vkCreateCommandPool");
+    for (unsigned i = 0; i < FRAMES; i++)
+    {
+        VkCommandBufferAllocateInfo allocate = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+        allocate.commandPool = commandPool;
+        allocate.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+        allocate.commandBufferCount = 1;
+        Check(vkAllocateCommandBuffers(device, &allocate, &frames[i].cmd), "vkAllocateCommandBuffers");
+        Check(vkAllocateCommandBuffers(device, &allocate, &frames[i].upload), "vkAllocateCommandBuffers");
+        frames[i].uploading = false;
+        VkFenceCreateInfo fenceInfo = {VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+        Check(vkCreateFence(device, &fenceInfo, NULL, &frames[i].fence), "vkCreateFence");
+        VkSemaphoreCreateInfo semaphoreInfo = {VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+        Check(vkCreateSemaphore(device, &semaphoreInfo, NULL, &frames[i].acquire), "vkCreateSemaphore");
+        frames[i].chunk = 0;
+        frames[i].used = 0;
+        frames[i].submitted = false;
     }
-#endif
     nearestSampler = MakeSampler(VK_FILTER_NEAREST);
     linearSampler = MakeSampler(VK_FILTER_LINEAR);
     if (openFailure[0])
@@ -2698,24 +2224,15 @@ bool Open()
 
 // ---- the glue's backend functions (renderer_glue.h) ----
 
-// Called after the render queue has joined, not on a RenderWare close/reopen.
-// On X11 the driver can still use the XCB connection while releasing a swapchain.
+// Before SDL destroys the window, once the render queue's thread has ended: on X11 a driver may still use the window's
+// XCB connection while it releases the swapchain
 void PortVulkanReleaseWindow()
 {
     if (!vk::surface)
         return;
-#ifdef GTASA_WITH_RWVK
-    const bool releaseDevice = vk::borrowedGpu != nullptr;
-#endif
     if (vk::device)
     {
-        vk::WarmStop();
         vkDeviceWaitIdle(vk::device);
-#ifdef GTASA_WITH_RWVK
-        // Not rqShutdown: the game's renderer can reopen on the same device.
-        PortLibrwWorldClose();
-        vk::ReleaseBorrowedGpu();
-#endif
         vk::DestroySwapchainViews();
         if (vk::swapchain)
             vkDestroySwapchainKHR(vk::device, vk::swapchain, NULL);
@@ -2724,19 +2241,6 @@ void PortVulkanReleaseWindow()
     }
     vkDestroySurfaceKHR(vk::instance, vk::surface, NULL);
     vk::surface = VK_NULL_HANDLE;
-#ifdef GTASA_WITH_RWVK
-    if (releaseDevice)
-    {
-        vkDestroyDevice(vk::device, NULL);
-        vkDestroyInstance(vk::instance, NULL);
-        vk::device = VK_NULL_HANDLE;
-        vk::instance = VK_NULL_HANDLE;
-        vk::physicalDevice = VK_NULL_HANDLE;
-        vk::queue = VK_NULL_HANDLE;
-        if (getenv("GTASA_PORT_TRACE"))
-            fprintf(stderr, "rwvk: device and instance released\n");
-    }
-#endif
 }
 
 bool PortRendererCreateContext()
@@ -2754,7 +2258,7 @@ void PortRendererBlitFromBackBuffer(int, int, int, int, int, int, int, int) {}
 
 // ---- the device's commands (rq/es2/RQES2Misc.cpp's) ----
 
-static void InitCaps()
+void RQ_Command_rqInit(char *&qData)
 {
     // a desktop GPU's caps, as RQES2Misc.cpp's: 24-bit depth and stencil, RGBA8 targets, DXT as BC1-3 where the
     // device samples them (else RWMBR's DXTTextureSwizzler decompresses them, through rqTextureMip's RGBA)
@@ -2768,21 +2272,6 @@ static void InitCaps()
     RQMaxBones = 128;
 }
 
-#ifdef GTASA_WITH_RWVK
-extern "C" int PortLibrwAnisoLimit()
-{
-    if (!vk::clientStream || !vk::features.samplerAnisotropy)
-        return 1;
-    const float limit = vk::properties.limits.maxSamplerAnisotropy;
-    return limit >= 4 ? 4 : limit >= 2 ? 2 : 1;
-}
-#endif
-
-void RQ_Command_rqInit(char *&qData)
-{
-    InitCaps();
-}
-
 void RQ_Command_rqShutdown(char *&qData)
 {
     vkDeviceWaitIdle(vk::device);
@@ -2794,13 +2283,6 @@ const char *RQGetVendor() { return "Vulkan"; }
 const char *RQGetRenderer() { return vk::properties.deviceName; }
 
 // GL's glReadPixels on the selected target: its first row is the bottom one
-static void ReadPixelsTo(unsigned x, unsigned y, unsigned width, unsigned height, void *dst)
-{
-    if (!vk::currentTarget)
-        vk::ResolveBack();
-    vk::ReadBack(*vk::TargetColor(vk::currentTarget), x, y, width, height, dst);
-}
-
 void RQ_Command_rqReadPixels(char *&qData)
 {
     unsigned int x = RQ_PopFromQueue<unsigned int>(qData);
@@ -2808,33 +2290,21 @@ void RQ_Command_rqReadPixels(char *&qData)
     unsigned int width = RQ_PopFromQueue<unsigned int>(qData);
     unsigned int height = RQ_PopFromQueue<unsigned int>(qData);
     void *dst = RQ_PopFromQueue<void *>(qData);
-    ReadPixelsTo(x, y, width, height, dst);
+    if (!vk::currentTarget)
+        vk::ResolveBack();
+    vk::ReadBack(*vk::TargetColor(vk::currentTarget), x, y, width, height, dst);
 }
 
 // defined in rq/RenderQueue.cpp: $GTASA_PORT_RATE's time in the swap
 extern unsigned long long rqRateSwap;
 
-static void PresentFrame()
+void RQ_Command_rqSwapBuffers(char *&qData)
 {
     unsigned long long start = RQ_Nanoseconds();
     vk::Present();
     rqRateSwap += RQ_Nanoseconds() - start;
 }
 
-void RQ_Command_rqSwapBuffers(char *&qData)
-{
-    PresentFrame();
-}
-
 void OS_ScreenSwapBuffers() { vk::Present(); }
 
 void RQ_Command_rqDebugMarker(char *&qData) {}
-
-#ifdef GTASA_WITH_RWVK
-void LibrwStart() { InitCaps(); }
-void LibrwPresent() { PresentFrame(); }
-void LibrwReadback(const RwvkReadback *read)
-{
-    ReadPixelsTo(read->x, read->y, read->width, read->height, read->pixels);
-}
-#endif

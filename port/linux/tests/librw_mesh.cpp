@@ -7,9 +7,9 @@
 #include "mesh_entry.h"
 #include "skin_pose.h"
 #include "glue/custompipes.h"
-#include "RWMBR/SDK/driver/mbr/baintogl.h"
-#include "RWMBR/SDK/rq/RQTexture.h"
-#include "RWMBR/SDK/rq/RenderQueue.h"
+#include "raster_state.h"
+#include "vulkan/queue.h"
+#include "vulkan/texture.h"
 #include <rphanim.h>
 #include <rpskin.h>
 extern "C" {
@@ -24,62 +24,64 @@ extern "C" {
 #include <vector>
 
 // ---- the stream: what the render thread would get
-struct Draw { RwvkMesh mesh; RwvkMeshBlock block; std::vector<unsigned char> vertices; RQTexture *textures[2]; bool blend; };
+struct Draw { RwvkMesh mesh; RwvkMeshBlock block; std::vector<unsigned char> vertices; PortTexture *textures[2]; bool blend; };
 static std::vector<Draw> draws;
 static std::string states;
 static bool blending, full;
-static RQTexture *bound[2];
-struct Stored { std::vector<unsigned char> vertices; std::vector<uint16_t> indices; };
+static PortTexture *bound[2];
+struct Stored { std::vector<unsigned char> vertices; };
 static int stored;
-bool LibrwQueueMesh(const RwvkMesh *m)
+void *vk::NewGeometry() { return new Stored(); }
+void vk::ReleaseGeometry(void *h) { delete static_cast<Stored *>(h); }
+RwvkStreamResult PortTrySend(RwvkOp op, const void *record, uint32_t)
 {
-    assert(rwvkMeshFlagsValid(m->flags));
-    Draw d = {*m, *m->block, {}, {bound[0], bound[1]}, blending};
-    const auto *data = m->geometry ? static_cast<Stored *>(m->geometry)->vertices.data()
-                                   : static_cast<const unsigned char *>(m->vertices);
-    d.vertices.assign(data, data + m->vertexCount * m->layout.stride);
-    draws.push_back(d);
-    return true;
+    switch (op) {
+    case RWVK_MESH: {
+        const RwvkMesh &m = *static_cast<const RwvkMesh *>(record);
+        assert(rwvkMeshFlagsValid(m.flags));
+        Draw d = {m, *m.block, {}, {bound[0], bound[1]}, blending};
+        const auto *data = m.geometry ? static_cast<Stored *>(m.geometry)->vertices.data()
+                                      : static_cast<const unsigned char *>(m.vertices);
+        d.vertices.assign(data, data + m.vertexCount * m.layout.stride);
+        draws.push_back(d);
+        break;
+    }
+    case RWVK_GEOMETRY: {
+        if (full) return RWVK_STREAM_INVALID;
+        const RwvkGeometry &g = *static_cast<const RwvkGeometry *>(record);
+        const auto *b = static_cast<const unsigned char *>(g.vertices);
+        static_cast<Stored *>(g.handle)->vertices.assign(b, b + g.vertexBytes);
+        ++stored;
+        break;
+    }
+    case RWVK_RELEASE_GEOMETRY:
+        --stored;
+        vk::ReleaseGeometry(*static_cast<void *const *>(record));
+        break;
+    case RWVK_STATE: {
+        const RwvkStateChange &c = *static_cast<const RwvkStateChange *>(record);
+        char text[32];
+        if (c.key == RWVK_BLEND) blending = c.a;
+        snprintf(text, sizeof(text), "%u:%u,%u ", unsigned(c.key), c.a, c.b);
+        states += text;
+        break;
+    }
+    default: abort();
+    }
+    return RWVK_STREAM_OK;
 }
-void LibrwQueuePrepareMesh(uint32_t) {}
-void *LibrwQueueGeometry(const void *v, uint32_t bytes, const uint16_t *i, uint32_t n)
-{
-    if (full) return NULL;
-    ++stored;
-    const auto *b = static_cast<const unsigned char *>(v);
-    return new Stored{{b, b + bytes}, {i, i + n}};
-}
-void LibrwQueueReleaseGeometry(void *h) { if (h) --stored; delete static_cast<Stored *>(h); }
-bool LibrwQueueState(RQCommand c, unsigned a, unsigned b, unsigned)
-{
-    char text[32];
-    if (c == rqEnableBlend) blending = a;
-    snprintf(text, sizeof(text), "%u:%u,%u ", unsigned(c), a, b);
-    states += text;
-    return true;
-}
-RenderQueue *renderQueue;
-void OS_MutexObtain(OSMutex) { abort(); }
-void OS_MutexRelease(OSMutex) { abort(); }
-void PortRenderQueueWake() { abort(); }
-bool RenderQueue::Process() { abort(); }
-void RenderQueue::Flush() { abort(); }
+void PortSend(RwvkOp op, const void *record, uint32_t bytes) { assert(PortTrySend(op, record, bytes) == RWVK_STREAM_OK); }
 
 // ---- textures: the raster's fake address is its record's
-struct Texture : RQTexture {
-    Texture() : RQTexture(TF_RGBA_8888, 4, 4, true) {}
-    void UploadMip(unsigned, const void *) {}
-    void Select(unsigned slot) { bound[slot] = this; }
-    bool repeats() const { return xWrap == WM_Repeat; }
-};
-void RQTexture::SetAniso(RQAnisoMode) {}
-void RQTexture::SetWrap(RQWrapMode x, RQWrapMode y) { xWrap = x; yWrap = y; }
-void RQTexture::SetMipMode(RQMipMode mode) { mipMode = mode; }
-struct Map { RwRaster raster; LibrwRasterState state; RwTexture texture; Texture device; };
+void PortSelectTexture(PortTexture *t, uint32_t slot) { bound[slot] = t; }
+void PortSetWrap(PortTexture *t, bool u, bool v) { t->repeatU = u; t->repeatV = v; }
+void PortSetFilter(PortTexture *t, PortFilter filter) { t->filter = filter; }
+struct Map { RwRaster raster; LibrwRasterState state; RwTexture texture; PortTexture device; };
 extern "C" LibrwRasterState *LibrwRasterData(const RwRaster *r) { return &reinterpret_cast<Map *>(const_cast<RwRaster *>(r))->state; }
 static void open(Map &m, bool alpha)
 {
     m.raster.cFormat = rwRASTERFORMATMIPMAP >> 8;
+    m.device.mips = true;
     m.state.tex = &m.device;
     m.state.alpha = alpha;
     m.texture.raster = &m.raster;
@@ -363,7 +365,7 @@ static void renderStates()
     PortSetState(rwRENDERSTATEVERTEXALPHAENABLE, TRUE);
     PortSetState(rwRENDERSTATEVERTEXALPHAENABLE, TRUE);
     char once[32];
-    snprintf(once, sizeof(once), "%u:1,0 ", unsigned(rqEnableBlend));
+    snprintf(once, sizeof(once), "%u:1,0 ", unsigned(RWVK_BLEND));
     assert(states == once && portDraw.alphaTest);
     PortSetState(rwRENDERSTATEALPHATESTFUNCTIONREF, 100);
     assert(near(portDraw.block.alphaRef, 100.5f / 255));
@@ -445,7 +447,7 @@ static void effects()
     assert(render(FULL) == 1 && draws[0].mesh.flags & RWVK_MESH_ENV_NORMAL && draws[0].textures[1] == &second.device);
     assert(draws[0].textures[0] == &base.device && draws[0].block.env.combine[3] == RWVK_STAGE_ENV);
     assert(near(draws[0].block.env.combine[0], 127 / 255.f) && draws[0].block.env.u[3] == .5f && draws[0].block.env.v[1] == -.5f);
-    assert(second.device.repeats());
+    assert(second.device.repeatU && second.device.repeatV);
     env.texture = &alphaMap.texture;
     assert(render(FULL) == 1 && draws[0].block.env.combine[3] == RWVK_STAGE_ENV_ALPHA && draws[0].block.env.combine[0] == .5f);
     // Blended: a second pass over the first, in black fog and without depth writes.

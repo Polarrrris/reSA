@@ -3,8 +3,7 @@
 #include "mesh_pipe.h"
 #include "matfx_backend.h"
 #include "render_state.h"
-#include "RWMBR/SDK/driver/mbr/baintogl.h"
-#include "RWMBR/SDK/rq/RQTexture.h"
+#include "raster_state.h"
 extern "C" {
 #include "RenderWare/plugin/matfx/effectPipes.h"
 }
@@ -27,10 +26,10 @@ bool HasRaster(const RwTexture *texture) { return texture && RwTextureGetRaster(
 RwUInt32 Shininess(const MatFXEnvMapData &env) { return RwUInt8(RwFastRealToUInt32(env.coef * 255.0f)); }
 const RwMatrix *Moving(const RwMatrix *m) { return m && !rwMatrixTestFlags(m, rwMATRIXINTERNALIDENTITY) ? m : NULL; }
 
-RQTexture *DeviceTexture(const RwTexture *texture)
+PortTexture *DeviceTexture(const RwTexture *texture)
 {
     RwRaster *raster = texture ? RwTextureGetRaster(texture) : NULL;
-    return raster ? RASTEREXTFROMRASTER(raster)->tex : NULL;
+    return raster ? LibrwRasterData(raster)->tex : NULL;
 }
 
 void DrawPlain(const Pass &pass, RwTexture *texture)
@@ -76,7 +75,7 @@ public:
 bool SetEnvironment(const MatFXEnvMapData &env, RwvkMeshStage op, float weight)
 {
     static const RwMatrix half = {{0.5f, 0, 0}, 0, {0, -0.5f, 0}, 0, {0, 0, 1}, 0, {0.5f, 0.5f, 0}, 0};
-    RQTexture *texture = DeviceTexture(env.texture);
+    PortTexture *texture = DeviceTexture(env.texture);
     if (!texture) return false;
     RwMatrix placed;
     const RwMatrix *m = &half;
@@ -98,7 +97,7 @@ bool SetEnvironment(const MatFXEnvMapData &env, RwvkMeshStage op, float weight)
 // A texture at the second coordinates, through a UV animation's matrix.
 bool SetSecond(const RwTexture *texture, const RwMatrix *m, RwvkMeshStage op, float diffuseWeight)
 {
-    RQTexture *second = DeviceTexture(texture);
+    PortTexture *second = DeviceTexture(texture);
     if (!second) return false;
     m = Moving(m);
     const float u[4] = {m ? m->right.x : 1, m ? m->up.x : 0, m ? m->pos.x : 0, 0};

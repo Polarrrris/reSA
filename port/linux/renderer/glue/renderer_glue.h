@@ -11,6 +11,10 @@ bool PortRendererOpen();
 void PortRendererClose();
 // the game's back buffer: its video mode's size, scaled to the window at the swap
 void PortRendererSetBackBufferSize(int width, int height);
+unsigned PortRendererBackBufferWidth();
+unsigned PortRendererBackBufferHeight();
+// renderer_settings.cpp: what the environment sets, read once as the renderer opens
+void PortRendererReadSettings();
 // the backend's (rwmbr_gl.cpp for GL ES 2, rq/vulkan/RQVKDevice.cpp for Vulkan): its context on the window, and
 // making it current on the calling thread or none (GL's; Vulkan's device has no current thread)
 bool PortRendererCreateContext();

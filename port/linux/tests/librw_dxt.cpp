@@ -1,4 +1,5 @@
-#include "dxt_adapter.h"
+#include "RWMBR/SDK/rq/RQTexture.h"
+#include "dxt.h"
 #include <cassert>
 #include <cstdio>
 #include <cstdlib>
@@ -8,6 +9,11 @@
 
 void *ConvertDXTToRaw8888(const void *, RQTextureFormat, unsigned, unsigned);
 void *ConvertDXTToRaw16(const void *, RQTextureFormat, unsigned, unsigned);
+
+static LibrwNativeFormat DxtFormat(RQTextureFormat f)
+{
+    return f == TF_DXT1 ? LIBRW_DXT1 : f == TF_DXT1A ? LIBRW_DXT1A : f == TF_DXT3 ? LIBRW_DXT3 : LIBRW_DXT5;
+}
 
 int main()
 {

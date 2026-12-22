@@ -16,32 +16,9 @@ void ATCConvertFromDXT1(int w, int h, void *data);
 void *ATCConvertFromDXT1A(int w, int h, void *data);
 void ATCConvertFromDXT3(int w, int h, void *data);
 void ATCConvertFromDXT5(int w, int h, void *data);
-#ifdef GTASA_LIBRW_DXT
-#include "dxt_adapter.h"
-
-static void UploadDecodedDXT(unsigned level, RQTextureFormat format, unsigned w, unsigned h,
-                             const void *src, unsigned size)
-{
-    if (uint64_t(w) * h > SIZE_MAX / 2) return;
-    const size_t bytes = size_t(w) * h * 2;
-    void *pixels = malloc(bytes);
-    if (LibrwDecodeDXT(DxtFormat(format), w, h, src, size, pixels, bytes, 2)) {
-        const GLenum channels = format == TF_DXT1 ? GL_RGB : GL_RGBA;
-        const GLenum type = format == TF_DXT1 ? GL_UNSIGNED_SHORT_5_6_5 :
-                            format == TF_DXT1A ? GL_UNSIGNED_SHORT_5_5_5_1 : GL_UNSIGNED_SHORT_4_4_4_4;
-        // Packed rows can be only two bytes wide. Restore the caller's unpack state.
-        GLint alignment;
-        glGetIntegerv(GL_UNPACK_ALIGNMENT, &alignment);
-        glPixelStorei(GL_UNPACK_ALIGNMENT, 2);
-        glTexImage2D(GL_TEXTURE_2D, level, channels, w, h, 0, channels, type, pixels);
-        glPixelStorei(GL_UNPACK_ALIGNMENT, alignment);
-    }
-    free(pixels);
-}
-#else
+// defined in gl2toes2
 void wrapped_glCompressedTexImage2D(GLenum target, GLint level, GLenum internalformat, GLsizei width, GLsizei height,
                                     GLsizei imageSize, const void *data);
-#endif
 
 struct ES2Resource
 {
@@ -548,19 +525,8 @@ void RQ_Command_rqTextureMip(char *&qData)
     ES2TexFormatInfo info = formatTable[tex->GetFormat()];
     if (info.isCompressed)
     {
-#ifdef GTASA_LIBRW_DXT
-        // ATC conversion truncates partial blocks above 4x4. Use one fallback
-        // format for the entire non-power-of-two chain, including smaller mips.
-        if (tex->GetFormat() >= TF_DXT1 && tex->GetFormat() <= TF_DXT5) {
-            const unsigned w = tex->GetWidth(), h = tex->GetHeight();
-            const bool npot = (w & (w - 1)) || (h & (h - 1));
-            if (RQHasCap(RQC_ATC) ? npot : !RQHasCap(RQC_DXT)) {
-                UploadDecodedDXT(level, tex->GetFormat(), physX, physY, imgData, size);
-                return;
-            }
-        }
-#endif
-        // ATC converts in place except for DXT1A, which doubles the block size.
+        // DXT data is converted in place to ATC on GPUs with ATC (DXT1A to a new block with explicit alpha, twice
+        // the size); with neither, wrapped_glCompressedTexImage2D converts it to a format the GPU has
         if (RQHasCap(RQC_ATC))
         {
             switch (tex->GetFormat())
@@ -586,11 +552,9 @@ void RQ_Command_rqTextureMip(char *&qData)
                 break;
             }
         }
-#ifndef GTASA_LIBRW_DXT
         if (!RQHasCap(RQC_DXT) && !RQHasCap(RQC_ATC) && tex->GetFormat() >= TF_DXT1 && tex->GetFormat() <= TF_DXT5)
             wrapped_glCompressedTexImage2D(GL_TEXTURE_2D, level, info.type, physX, physY, size, imgData);
         else
-#endif
         {
             // the size of PVRTC 4bpp RGBA's mips is recomputed (8x8 at least) rather than taken from the queue
             if (info.type == GL_COMPRESSED_RGBA_PVRTC_4BPPV1_IMG)

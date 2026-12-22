@@ -1,9 +1,6 @@
 #include "stubbedgl.h"
 #include "emuinternal.h"
 #include "../rq/RenderQueue.h"
-#ifdef GTASA_WITH_RWVK
-#include "stream.h"
-#endif
 
 // Queues a command and its arguments (one line in the original; its name is unknown). The DWARF types the first
 // four sends const unsigned int and the last const void *
@@ -37,12 +34,6 @@ void emu_glReadPixels(GLint x, GLint y, GLsizei width, GLsizei height, GLenum fo
         emu_FlushAltRenderTarget();
 
     renderQueue->Flush();
-#ifdef GTASA_WITH_RWVK
-    const RwvkReadback read = {pixels, unsigned(x), unsigned(y), unsigned(width), unsigned(height)};
-    if (!LibrwSend(RWVK_READBACK, read))
-#endif
-    {
-        RQ_QUEUE5(rqReadPixels, x, y, width, height, pixels)
-    }
+    RQ_QUEUE5(rqReadPixels, x, y, width, height, pixels)
     renderQueue->Flush();
 }

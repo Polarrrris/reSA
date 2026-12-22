@@ -6,7 +6,7 @@
 static struct {
     RwCamera *camera;
     RwRaster *buffer;
-    RQRenderTarget *previous;
+    PortTarget *previous;
     RwBool inverted;
 } active;
 
@@ -108,7 +108,7 @@ RwBool LibrwCameraClearView(RwCamera *camera, const RwRGBA *color, RwInt32 mask)
     RwRect clip = {buffer->nOffsetX, buffer->nOffsetY, buffer->width, buffer->height};
     RwBool sub = root->width != clip.w || root->height != clip.h ||
                  root->nOffsetX != clip.x || root->nOffsetY != clip.y;
-    RQRenderTarget *previous = gpu->selected();
+    PortTarget *previous = gpu->selected();
     if (state->rt && previous != state->rt) gpu->select(state->rt, 0, 0);
     gpu->clear(color, mask, sub ? &clip : NULL);
     gpu->select(previous, 0, 0);

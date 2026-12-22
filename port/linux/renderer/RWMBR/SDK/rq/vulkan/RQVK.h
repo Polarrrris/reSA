@@ -217,9 +217,7 @@ bool DepthWriteEnabled();
 uint32_t StencilWriteMask();
 void TargetChanged();
 // before a draw: the pipeline for the shader, the vertex layout and the topology, bound, and the dynamic state
-// (with uniforms, the shader's own block isn't used)
-bool PrepareDraw(VKShader *shader, VkPrimitiveTopology topology, const uint32_t *strides, const VkFormat *formats,
-                 const VkDescriptorBufferInfo *block = NULL);
+bool PrepareDraw(VKShader *shader, VkPrimitiveTopology topology, const uint32_t *strides, const VkFormat *formats);
 // the list's pipelines of a shader just built, made by the warm-up's thread (RQVKState.cpp, #4427 pipeA); its made
 // ones taken into the map (the render queue's thread's, at a draw's missing pipeline and each frame); the thread
 // stopped (rqShutdown)

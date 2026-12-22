@@ -62,7 +62,7 @@ static float curClearColor[4] = {0.0f, 0.0f, 0.0f, 1.0f};
 static float curClearDepth = 1.0f;
 static int curClearStencil = 0;
 
-static unsigned ClearFlags(GLbitfield mask)
+void emu_glClear(GLbitfield mask)
 {
     unsigned int rqFlags = 0;
     if (mask & GL_COLOR_BUFFER_BIT)
@@ -71,15 +71,9 @@ static unsigned ClearFlags(GLbitfield mask)
         rqFlags |= CC_Depth;
     if (mask & GL_STENCIL_BUFFER_BIT)
         rqFlags |= CC_Stencil;
-    return rqFlags;
+    if (rqFlags)
+        RQRenderTarget::Clear(rqFlags, curClearColor, curClearDepth, curClearStencil);
 }
-
-void emu_glClear(GLbitfield mask)
-{
-    if (unsigned flags = ClearFlags(mask))
-        RQRenderTarget::Clear(flags, curClearColor, curClearDepth, curClearStencil);
-}
-
 
 void emu_glClearColor(GLclampf red, GLclampf green, GLclampf blue, GLclampf alpha)
 {
@@ -211,10 +205,29 @@ void emu_ResolveShadowTarget(float alpha)
     // the shadow resolve shader takes its alpha in the RedGrade uniform
     emu_CustomShaderUniform(shadowResolveShader, SCV_RedGrade, 4, alphaColor);
 
-    RQ_QueueState(rqEnableDepthRead, 0u);
+    renderQueue->QueueCommand(rqEnableDepthRead);
+    {
+        const int send = 0;
+        renderQueue->QueueData(&send, sizeof(send));
+    }
+    renderQueue->ApplyQueued();
     emu_InternalEnableBlend();
-    RQ_QueueState(rqBlendFunc, unsigned(RBF_SrcAlpha), unsigned(RBF_InvSrcAlpha));
-    RQ_QueueState(rqSetCull, unsigned(RCM_None));
+    renderQueue->QueueCommand(rqBlendFunc);
+    {
+        const int send = RBF_SrcAlpha;
+        renderQueue->QueueData(&send, sizeof(send));
+    }
+    {
+        const int send = RBF_InvSrcAlpha;
+        renderQueue->QueueData(&send, sizeof(send));
+    }
+    renderQueue->ApplyQueued();
+    renderQueue->QueueCommand(rqSetCull);
+    {
+        const unsigned int send = RCM_None;
+        renderQueue->QueueData(&send, sizeof(send));
+    }
+    renderQueue->ApplyQueued();
 
     RQTexture *selected = RQTexture::GetSelected(0);
     shadowTarget->GetTexture()->Select(0);
@@ -227,7 +240,12 @@ void emu_ResolveShadowTarget(float alpha)
 
     if (wasDepthEnabled)
     {
-        RQ_QueueState(rqEnableDepthRead, 1u);
+        renderQueue->QueueCommand(rqEnableDepthRead);
+        {
+            const int send = 1;
+            renderQueue->QueueData(&send, sizeof(send));
+        }
+        renderQueue->ApplyQueued();
     }
 
     ResetBlend();
@@ -265,9 +283,19 @@ void emu_FlushAltRenderTarget()
         emu_CustomShaderUniform(contrastShader, SCV_ContrastAdd, 3, contrastAdd.arr);
     }
 
-    RQ_QueueState(rqEnableDepthRead, 0u);
+    renderQueue->QueueCommand(rqEnableDepthRead);
+    {
+        const int send = 0;
+        renderQueue->QueueData(&send, sizeof(send));
+    }
+    renderQueue->ApplyQueued();
     emu_InternalDisableBlend();
-    RQ_QueueState(rqSetCull, unsigned(RCM_None));
+    renderQueue->QueueCommand(rqSetCull);
+    {
+        const unsigned int send = RCM_None;
+        renderQueue->QueueData(&send, sizeof(send));
+    }
+    renderQueue->ApplyQueued();
 
     RQTexture *selected = RQTexture::GetSelected(0);
     backTarget->GetTexture()->Select(0);
@@ -280,7 +308,12 @@ void emu_FlushAltRenderTarget()
 
     if (wasDepthEnabled)
     {
-        RQ_QueueState(rqEnableDepthRead, 1u);
+        renderQueue->QueueCommand(rqEnableDepthRead);
+        {
+            const int send = 1;
+            renderQueue->QueueData(&send, sizeof(send));
+        }
+        renderQueue->ApplyQueued();
     }
 
     if (wasBlendEnabled)

@@ -13,7 +13,7 @@ enum { keepBasePixels = 0x40 };
  * their offsets nor the allocation size depend on the renderer's struct. */
 typedef struct RasterRecord {
     LibrwRasterState data;
-    RQTexture *borrowed;
+    PortTexture *borrowed;
     RwUInt8 *keptPixels;
     RwLLLink link, viewLink;
     unsigned views;
@@ -131,10 +131,10 @@ RwBool LibrwRasterKeepBase(RwRaster *raster, const void *pixels, size_t bytes)
     return TRUE;
 }
 
-void LibrwRasterSetTexture(RwRaster *raster, RQTexture *texture)
+void LibrwRasterSetTexture(RwRaster *raster, PortTexture *texture)
 {
     RasterRecord *record = (RasterRecord *)raster - 1;
-    RQTexture *old = record->data.tex;
+    PortTexture *old = record->data.tex;
     record->data.tex = texture;
     if (old && old != texture && old != record->borrowed) rasters.gpu.deleteTexture(old);
 }
@@ -451,7 +451,7 @@ static RwBool upload(RwRaster *raster)
     if (!rgba) return fail(E_RW_NOMEM);
     LibrwRasterReadRGBA(raster, rgba, w, h, (size_t)w * sizeof(*rgba));
     for (;;) {
-        RQTexture *texture = rasters.gpu.upload(LibrwRasterData(raster)->tex, raster->originalWidth,
+        PortTexture *texture = rasters.gpu.upload(LibrwRasterData(raster)->tex, raster->originalWidth,
                                                 raster->originalHeight, mips, level, rgba);
         if (!texture) { RwFree(rgba); return FALSE; }
         LibrwRasterSetTexture(raster, texture);

@@ -1,7 +1,6 @@
 // Partial: declarations are added as decompiled units need them.
 #pragma once
 
-
 #include "../../../../os/mbr/ostypes.h"
 #include "../../../../src/plcore/bacolor.h"
 #include "../../../balight.h"

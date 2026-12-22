@@ -22,6 +22,7 @@
 #include "../skin.h"
 #include "skinmbr.h"
 
+// PC: _rpSkinPrepareAtomicMatrix and _rpSkinGenericMatrixBlend are declared in skinmbr.h
 
 typedef struct skinData skinData;
 
@@ -35,7 +36,7 @@ extern "C" int UseGpuSkinning = 1;
 
 // PC: skin.h declares it, C (PC's rpskin.c builds it). GTASA_RENDER_SET: one renderer of several in one exe (the clang-built Windows one, tools/modernrender.py, #4688),
 // where PC's D3D9 set defines it too and the game sets it: that one copy, the D3D9 set's, for both
-#ifndef GTASA_RENDER_SET
+#if !defined(GTASA_RENDER_SET)
 SkinGlobals _rpSkinGlobals;
 #endif
 
@@ -253,7 +254,6 @@ RwStream *_rpSkinGeometryNativeRead(RwStream *stream, RpGeometry *geometry)
     return stream;
 }
 
-
 RxPipeline *_rpSkinOpenGLPipelineCreate(const RpSkinType type, RxOpenGLAllInOneRenderCallBack renderCB)
 {
     RxPipeline *pipe;
@@ -302,7 +302,6 @@ RxPipeline *_rpSkinOpenGLPipelineCreate(const RpSkinType type, RxOpenGLAllInOneR
 
     return pipe;
 }
-
 
 RwMatrix *_rpSkinOpenGLPrepareAtomicMatrix(RpAtomic *atomic, RpSkin *skin, RpHAnimHierarchy *hierarchy)
 {
@@ -606,6 +605,7 @@ static RwBool openglSkinAllInOneAtomicInstanceCB(void *object, RxOpenGLMeshInsta
         skin = RpSkinGeometryGetSkin((RpGeometry *)geometry);
         matrixArray =
             _rpSkinOpenGLPrepareAtomicMatrix((RpAtomic *)atomic, (RpSkin *)skin, (RpHAnimHierarchy *)hierarchy);
+
         SetBones(hierarchy, matrixArray);
     }
 

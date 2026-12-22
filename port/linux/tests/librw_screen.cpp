@@ -1,7 +1,7 @@
 // Exercise both device callbacks and the raster rectangle with a recording stream.
 // The emulator's matrix stack is only the oracle for the transform.
 #include "screen.h"
-#include "screen_draw.h"
+#include "vulkan/queue.h"
 #include "RWMBR/SDK/gl2toes2/emuinternal.h"
 #include "RWMBR/SDK/rq/RQMatrix.h"
 #include <cassert>
@@ -25,14 +25,15 @@ unsigned PortScreenMaterial(float fog[4], float *alphaRef)
     *alphaRef = .25f;
     return material;
 }
-bool LibrwQueueScreen(const RwvkScreen *draw)
+RwvkStreamResult PortTrySend(RwvkOp op, const void *record, uint32_t bytes)
 {
-    last = *draw;
-    assert(draw->vertexCount == 4);
-    memcpy(copied, draw->vertices, sizeof(copied));
-    if (full) return false;
+    assert(op == RWVK_SCREEN && bytes == sizeof(last));
+    memcpy(&last, record, bytes);
+    assert(last.vertexCount == 4);
+    memcpy(copied, last.vertices, sizeof(copied));
+    if (full) return RWVK_STREAM_INVALID;
     ++draws;
-    return true;
+    return RWVK_STREAM_OK;
 }
 
 static RQMatrix Oracle(const RwRaster *target)

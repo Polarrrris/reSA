@@ -3,7 +3,7 @@
 #include "glue/custompipes.h"
 #include "mesh_pipe.h"
 #include "render_state.h"
-#include "RWMBR/SDK/driver/mbr/baintogl.h"
+#include "raster_state.h"
 
 static RwBool Instance(void *object, PortMesh *mesh, const RwBool, const RwBool again)
 {
@@ -42,7 +42,7 @@ void PortPipeSetEnvMap(RwTexture *texture, RwBool fromTexCoords1, const RwReal *
                        RwReal coefficient, RwReal diffuseWeight, RwReal blend)
 {
     RwRaster *raster = texture ? RwTextureGetRaster(texture) : NULL;
-    RQTexture *map = raster ? RASTEREXTFROMRASTER(raster)->tex : NULL;
+    PortTexture *map = raster ? LibrwRasterData(raster)->tex : NULL;
     if (!map) return PortResetStage();
     PortSetStage(map, fromTexCoords1 ? RWVK_MESH_ENV_TEXCOORD : RWVK_MESH_ENV_NORMAL, u, v, w, RWVK_STAGE_ENV,
                  coefficient, diffuseWeight, blend);

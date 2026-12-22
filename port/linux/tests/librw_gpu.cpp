@@ -9,40 +9,6 @@
 
 static void ok(VkResult result) { assert(result == VK_SUCCESS); }
 
-static void checkCompiler(VkPhysicalDevice physical, VkDevice device)
-{
-    const char *vs = "#version 450\nvoid main(){gl_Position=vec4(0,0,0,1);}";
-    const char *fs = "#version 450\nlayout(location=0) out vec4 c;void main(){c=vec4(1);}";
-    struct Files { std::vector<uint32_t> vertex, pixel; unsigned writes = 0; } files;
-    RwvkShaderCache io = {};
-    io.user = &files;
-    io.load = [](void *ctx, uint64_t key, const uint32_t **words, size_t *bytes) {
-        auto &f = *static_cast<Files *>(ctx);
-        auto &src = key == (1 ^ 0x7277766b31332d31ULL) ? f.vertex : f.pixel;
-        *words = src.data();
-        *bytes = src.size() * sizeof(uint32_t);
-        return !src.empty();
-    };
-    io.store = [](void *ctx, uint64_t key, const uint32_t *words, size_t bytes) {
-        auto &f = *static_cast<Files *>(ctx);
-        auto &dst = key == (1 ^ 0x7277766b31332d31ULL) ? f.vertex : f.pixel;
-        dst.assign(words, words + bytes / sizeof(uint32_t));
-        ++f.writes;
-    };
-    assert(!rwvkBuildStage(device, "", true, 1, &io));
-    for (unsigned i = 0; i < 3; ++i) {
-        auto *world = rwvkWorldOpen(physical, device);
-        RwvkProgram a = {}, b = {};
-        if (i == 2) files.pixel.resize(1); // A truncated cache entry must be rebuilt.
-        assert(rwvkBuildProgram(world, vs, fs, 1, 2, &io, &a));
-        assert(rwvkBuildProgram(world, vs, fs, 1, 2, &io, &b));
-        assert(a.id && a.id == b.id && a.vertex == b.vertex && a.fragment == b.fragment);
-        assert(io.hits == (i == 0 ? 0u : i == 1 ? 2u : 3u));
-        assert(io.compiles == (i == 2 ? 3u : 2u) && files.writes == io.compiles);
-        rwvkWorldClose(world, nullptr);
-    }
-}
-
 static void checkTransfers(RwvkGpu *g, VkCommandBuffer cmd, VkImageCreateInfo info)
 {
     RwvkImage snapshot = {}, texture = {};
@@ -379,7 +345,6 @@ int main()
     di.ppEnabledExtensionNames = &extension;
     VkDevice device;
     ok(vkCreateDevice(physical, &di, nullptr, &device));
-    checkCompiler(physical, device);
     VkQueue queue;
     vkGetDeviceQueue(device, family, 0, &queue);
     RwvkGpu *g = nullptr;

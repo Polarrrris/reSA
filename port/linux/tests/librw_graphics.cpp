@@ -17,7 +17,7 @@ const auto ib = handle<VkBuffer>(6);
 const auto winner = handle<VkPipeline>(7);
 const auto loser = handle<VkPipeline>(8);
 const auto rejected = handle<VkPipeline>(9);
-unsigned compiled[2], destroyed, retired, binds, indexBinds, draws, indexed, pushes, queries;
+unsigned compiled[2], destroyed, retired, binds, indexBinds, draws, indexed, pushes;
 
 const auto dst = handle<VkBuffer>(31);
 const auto memory = handle<VkDeviceMemory>(32);
@@ -83,14 +83,6 @@ VkShaderModule compile(void *, bool vertex)
     if (!vertex && n == 1)
         return VK_NULL_HANDLE;
     return handle<VkShaderModule>(vertex ? 10 : 11);
-}
-
-bool constant(const float *value, VkBuffer *out, VkDeviceSize *offset)
-{
-    assert(value[0] == .5f && value[3] == 1.f);
-    *out = vb;
-    *offset = 96;
-    return true;
 }
 
 VKAPI_ATTR void VKAPI_CALL push(VkCommandBuffer c, VkPipelineBindPoint point, VkPipelineLayout l, uint32_t set,
@@ -164,13 +156,6 @@ VKAPI_ATTR void VKAPI_CALL vkDestroyShaderModule(VkDevice d, VkShaderModule m, c
 {
     assert(d == device && !a && retired == 3 && destroyed < 2 && m == handle<VkShaderModule>(10 + destroyed));
     ++destroyed;
-}
-
-VKAPI_ATTR void VKAPI_CALL vkGetPhysicalDeviceFormatProperties(VkPhysicalDevice g, VkFormat f, VkFormatProperties *p)
-{
-    assert(g == gpu && f == VK_FORMAT_R8G8B8_UNORM);
-    *p = {};
-    ++queries;
 }
 
 VKAPI_ATTR void VKAPI_CALL vkCmdBindVertexBuffers(VkCommandBuffer c, uint32_t first, uint32_t n,
@@ -253,16 +238,8 @@ int main()
     assert(rwvkWorldPipeline(w, key, 3, winner) == winner && !retired);
     assert(rwvkWorldPipeline(w, key, 3, loser) == winner && retired == 1);
 
-    RwvkAttribute attrs[4] = {{0, 2, 0, 4, false, vb, 16}, {2, 3, 12, 12, true, vb, 16}};
-    VkBuffer buffers[4];
-    VkDeviceSize offsets[4];
-    uint32_t strides[4];
-    VkFormat formats[4];
-    const float color[] = {.5f, 0, 0, 1};
-    RwvkInput input = {4, 11, 3, attrs, color, constant, buffers, offsets, strides, formats};
-    assert(rwvkWorldInput(w, &input) && rwvkWorldInput(w, &input));
-    assert(queries == 1 && formats[0] == VK_FORMAT_R32G32_SFLOAT && formats[1] == VK_FORMAT_R8G8B8A8_UNORM);
-    assert(strides[0] == 8 && strides[1] == 12 && !buffers[2] && !strides[3]);
+    const VkBuffer buffers[4] = {vb, vb, VK_NULL_HANDLE, vb};
+    const VkDeviceSize offsets[4] = {20, 28, 0, 96};
     const RwvkStreams streams = {4, buffers, offsets};
     assert(!rwvkWorldDraw(w, cmd, &streams, ib, 1, 0, 4, false));
     assert(!rwvkWorldDraw(w, cmd, &streams, ib, 0, 0, 6, true));
@@ -272,8 +249,6 @@ int main()
     assert(rwvkWorldDraw(w, cmd, &streams, ib, 16, 5, 6, false));
     assert(rwvkWorldDraw(w, cmd, &streams, ib, 16, 0, 8, true));
     assert(binds == 6 && indexBinds == 2 && draws == 2 && indexed == 3);
-    attrs[0].base = UINT64_MAX;
-    assert(!rwvkWorldInput(w, &input));
 
     VkDescriptorBufferInfo uniform = {vb, 64, 32};
     VkDescriptorImageInfo images[3] = {};

@@ -34,10 +34,10 @@ static RwBool systemRequest(RwInt32 op, void *out, void *in, RwInt32 n)
 }
 static void *noFile(const char *name, const char *mode) { return NULL; }
 static RwBool gammaSet(RwReal gamma) { return TRUE; }
-static RQRenderTarget *target(RwInt32 w, RwInt32 h, RQTexture **tex) { abort(); }
-static void dropTarget(RQRenderTarget *rt) { abort(); }
-static void dropTexture(RQTexture *t) { abort(); }
-static RQTexture *upload(RQTexture *t, RwInt32 w, RwInt32 h, RwBool m, RwUInt8 l, const RwRGBA *p) { abort(); }
+static PortTarget *target(RwInt32 w, RwInt32 h, PortTexture **tex) { abort(); }
+static void dropTarget(PortTarget *rt) { abort(); }
+static void dropTexture(PortTexture *t) { abort(); }
+static PortTexture *upload(PortTexture *t, RwInt32 w, RwInt32 h, RwBool m, RwUInt8 l, const RwRGBA *p) { abort(); }
 static RwBool row(RwInt32 y, RwInt32 w, RwUInt8 *p) { abort(); }
 static void viewport(RwInt32 w, RwInt32 h) { abort(); }
 static void *construct(void *object, RwInt32 offset, RwInt32 size)

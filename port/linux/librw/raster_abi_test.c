@@ -16,27 +16,27 @@ static RwRaster *bound;
 static RwRGBA lastPixel;
 static RwInt32 lastLevel, lastWidth, lastHeight;
 
-static RQRenderTarget *createTarget(RwInt32 w, RwInt32 h, RQTexture **color)
+static PortTarget *createTarget(RwInt32 w, RwInt32 h, PortTexture **color)
 {
     assert(w == 8 && h == 4);
     if (badTarget == 1) return NULL;
     ++targets;
-    if (!badTarget) *color = (RQTexture *)&colorToken;
-    return (RQRenderTarget *)&targetToken;
+    if (!badTarget) *color = (PortTexture *)&colorToken;
+    return (PortTarget *)&targetToken;
 }
-static void deleteTarget(RQRenderTarget *target)
+static void deleteTarget(PortTarget *target)
 {
-    assert(target == (RQRenderTarget *)&targetToken && targets == 1);
+    assert(target == (PortTarget *)&targetToken && targets == 1);
     --targets;
 }
-static void deleteTexture(RQTexture *texture)
+static void deleteTexture(PortTexture *texture)
 {
-    int slot = texture == (RQTexture *)&standaloneToken[0] ? 0 : 1;
-    assert(texture == (RQTexture *)&standaloneToken[slot] && standaloneToken[slot] && textures > 0);
+    int slot = texture == (PortTexture *)&standaloneToken[0] ? 0 : 1;
+    assert(texture == (PortTexture *)&standaloneToken[slot] && standaloneToken[slot] && textures > 0);
     standaloneToken[slot] = 0;
     --textures;
 }
-static RQTexture *upload(RQTexture *old, RwInt32 w, RwInt32 h, RwBool mips, RwUInt8 level, const RwRGBA *pixels)
+static PortTexture *upload(PortTexture *old, RwInt32 w, RwInt32 h, RwBool mips, RwUInt8 level, const RwRGBA *pixels)
 {
     if (badUpload) return NULL;
     ++uploadCount;
@@ -45,16 +45,16 @@ static RQTexture *upload(RQTexture *old, RwInt32 w, RwInt32 h, RwBool mips, RwUI
     lastHeight = h;
     lastPixel = pixels[0];
     /* A borrowed render-target color is replaced, never freed here. */
-    if (old && old != (RQTexture *)&colorToken) {
-        int slot = old == (RQTexture *)&standaloneToken[0] ? 0 : 1;
-        assert(old == (RQTexture *)&standaloneToken[slot] && standaloneToken[slot]);
+    if (old && old != (PortTexture *)&colorToken) {
+        int slot = old == (PortTexture *)&standaloneToken[0] ? 0 : 1;
+        assert(old == (PortTexture *)&standaloneToken[slot] && standaloneToken[slot]);
         return old;
     }
     int slot = standaloneToken[0] ? 1 : 0;
     assert(!standaloneToken[slot]);
     standaloneToken[slot] = 1;
     ++textures;
-    return (RQTexture *)&standaloneToken[slot];
+    return (PortTexture *)&standaloneToken[slot];
 }
 static RwBool readRow(RwInt32 y, RwInt32 width, RwUInt8 *pixels)
 {
@@ -65,7 +65,7 @@ static RwBool readRow(RwInt32 y, RwInt32 width, RwUInt8 *pixels)
 static void restore(RwInt32 w, RwInt32 h) { assert(w == 4 && h == 2); ++restoreCount; }
 static int failLevel = -1, nativeCalls, failCall;
 static LibrwNativeFormat lastFormat;
-static RQTexture *uploadNative(RQTexture *old, const LibrwNativeMip *mip)
+static PortTexture *uploadNative(PortTexture *old, const LibrwNativeMip *mip)
 {
     assert(mip->pixels && mip->bytes >= 4 && mip->level < mip->levels);
     assert((old != NULL) == (mip->level != 0));
@@ -436,14 +436,14 @@ static void clearDisplay(const RwRect *rect, const RwRGBA *color)
     } else assert(!rect->x && !rect->y && rect->w == 4 && rect->h == 2);
     ++clears;
 }
-static RQTexture *copyDisplay(RQRenderTarget *target, RQTexture *old, RwInt32 w, RwInt32 h, const RwInt32 rect[8])
+static PortTexture *copyDisplay(PortTarget *target, PortTexture *old, RwInt32 w, RwInt32 h, const RwInt32 rect[8])
 {
-    assert(w == 8 && h == 4 && target == (RQRenderTarget *)&targetToken && old);
+    assert(w == 8 && h == 4 && target == (PortTarget *)&targetToken && old);
     memcpy(blit, rect, sizeof(blit));
     ++copies;
-    return declineCopy ? NULL : (RQTexture *)&colorToken;
+    return declineCopy ? NULL : (PortTexture *)&colorToken;
 }
-static void drawQuad(RQTexture *texture, const LibrwRasterQuad *q)
+static void drawQuad(PortTexture *texture, const LibrwRasterQuad *q)
 {
     assert(texture);
     quad = *q;
@@ -572,7 +572,7 @@ void rasterTests(void)
             assert(RwTextureSetRaster(&t, bound) && t.raster == bound && RwTextureSetRaster(&t, NULL));
             memset(RwRasterLock(bound, 0, rwRASTERLOCKWRITE), 0, 128);
             assert(RwRasterUnlock(bound) && textures == 1 && targets == 1);
-            if (cycle) LibrwRasterSetTexture(bound, (RQTexture *)&colorToken);
+            if (cycle) LibrwRasterSetTexture(bound, (PortTexture *)&colorToken);
             assert(textures == !cycle && RwRasterPushContext(bound));
             /* Leave the target, view and both levels of a managed texture live. */
             RwRaster *base = RwRasterCreate(4, 4, 0, rwRASTERTYPETEXTURE | rwRASTERFORMATMIPMAP);

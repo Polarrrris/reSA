@@ -3,10 +3,9 @@
 #include "render_state.h"
 #include "draw_state.h"
 #include "screen.h"
-#include "RWMBR/SDK/driver/mbr/baintogl.h"
-#include "RWMBR/SDK/rq/RQEnums.h"
-#include "RWMBR/SDK/rq/RQTexture.h"
-#include "RWMBR/SDK/rq/RenderQueue.h"
+#include "raster_state.h"
+#include "vulkan/queue.h"
+#include "vulkan/texture.h"
 
 bool AllowDistanceFog(); // the game's
 
@@ -34,31 +33,30 @@ struct States {
 } now;
 bool blending;
 
-const int NONE = -1; // The render queue has no such value.
-
-int SourceFactor(RwBlendFunction f)
+// RenderWare's blend factors as the stream's, in the order zero, one, color, 1 - color, alpha, 1 - alpha of the
+// source, then alpha, 1 - alpha, color, 1 - color of the destination. NONE: the device doesn't take it there.
+const int NONE = -1;
+int SourceFactor(RwUInt32 f)
 {
-    static const int table[] = {NONE, RBF_Zero, RBF_One, NONE, NONE, RBF_SrcAlpha, RBF_InvSrcAlpha, RBF_DstAlpha,
-                                RBF_InvDstAlpha, RBF_DstColor, RBF_InvDstColor, RBF_SrcAlpha};
+    static const int table[] = {NONE, 0, 1, NONE, NONE, 4, 5, 6, 7, 8, 9, 4};
     return f < rwBLENDZERO || f > rwBLENDSRCALPHASAT ? NONE : table[f];
 }
-
-int DestinationFactor(RwBlendFunction f)
+int DestinationFactor(RwUInt32 f)
 {
-    static const int table[] = {NONE, RBF_Zero, RBF_One, RBF_SrcColor, RBF_InvSrcColor, RBF_SrcAlpha, RBF_InvSrcAlpha,
-                                RBF_DstAlpha, RBF_InvDstAlpha};
+    static const int table[] = {NONE, 0, 1, 2, 3, 4, 5, 6, 7};
     return f < rwBLENDZERO || f > rwBLENDINVDESTALPHA ? NONE : table[f];
 }
-
-unsigned CullFace(RwCullMode mode)
-{
-    return mode == rwCULLMODECULLNONE ? RCM_None : mode == rwCULLMODECULLFRONT ? RCM_Front : RCM_Back;
-}
-
 void SendBlendFunction()
 {
-    RQ_QueueState(rqBlendFunc, unsigned(SourceFactor(now.source)), unsigned(DestinationFactor(now.destination)));
+    PortState(RWVK_BLEND_FUNC, SourceFactor(now.source), DestinationFactor(now.destination));
 }
+
+// The faces dropped: none, front or back.
+RwUInt32 CulledFaces(RwCullMode mode)
+{
+    return mode == rwCULLMODECULLNONE ? 0 : mode == rwCULLMODECULLFRONT ? 1 : 2;
+}
+enum { DEPTH_LESS_EQUAL = 3, DEPTH_ALWAYS = 7 };
 
 // D3D9 blends for vertex alpha or a texture with alpha, and tests the alpha while it blends.
 bool WantsBlending() { return now.vertexAlpha || now.textureAlpha; }
@@ -98,29 +96,29 @@ void SetRaster(RwRaster *raster)
     if (raster == now.raster) return;
     now.raster = raster;
     portDraw.textured = raster != NULL;
-    now.textureAlpha = raster && RASTEREXTFROMRASTER(raster)->alpha;
+    now.textureAlpha = raster && LibrwRasterData(raster)->alpha;
     UpdateAlpha();
-    RQTexture *texture = raster ? RASTEREXTFROMRASTER(raster)->tex : NULL;
+    PortTexture *texture = raster ? LibrwRasterData(raster)->tex : NULL;
     if (texture) {
-        const RQWrapMode wrap = now.address == rwTEXTUREADDRESSCLAMP ? WM_Clamp : WM_Repeat;
-        texture->Select(0);
-        texture->SetWrap(wrap, wrap);
+        const bool repeat = now.address != rwTEXTUREADDRESSCLAMP;
+        PortSelectTexture(texture, 0);
+        PortSetWrap(texture, repeat, repeat);
     }
 }
 
 RwBool SetFilter(RwTextureFilterMode filter)
 {
     if (!now.raster) return TRUE;
-    _rwGlRasterExt *ext = RASTEREXTFROMRASTER(now.raster);
-    if (!ext->tex || !ext->tex->HasMips() || ext->filterMode == filter) return TRUE;
+    LibrwRasterState *ext = LibrwRasterData(now.raster);
+    if (!ext->tex || !ext->tex->mips || ext->filterMode == filter) return TRUE;
     if (!(RwRasterGetFormat(now.raster) & rwRASTERFORMATMIPMAP)) {
         if (filter == rwFILTERMIPNEAREST || filter == rwFILTERMIPLINEAR) filter = rwFILTERNEAREST;
         else if (filter == rwFILTERLINEARMIPNEAREST || filter == rwFILTERLINEARMIPLINEAR) filter = rwFILTERLINEAR;
     }
     if (filter < rwFILTERNEAREST || filter > rwFILTERLINEARMIPLINEAR) return FALSE;
-    static const RQMipMode mips[] = {MM_None, MM_None, MM_None, MM_NearestLinear, MM_NearestLinear, MM_LinearLinear,
-                                     MM_LinearLinear};
-    ext->tex->SetMipMode(mips[filter]);
+    static const PortFilter filters[] = {PORT_BASE_LEVEL, PORT_BASE_LEVEL, PORT_BASE_LEVEL, PORT_NEAREST_LEVEL,
+                                         PORT_NEAREST_LEVEL, PORT_LINEAR_LEVELS, PORT_LINEAR_LEVELS};
+    PortSetFilter(ext->tex, filters[filter]);
     ext->filterMode = filter;
     now.filter = filter;
     return TRUE;
@@ -132,9 +130,8 @@ RwBool SetStencilOperation(RwStencilOperation &slot, RwStencilOperation op)
     if (slot == op) return TRUE;
     slot = op;
     // Both orders are D3D9's, RenderWare's from one.
-    RQ_QueueState(rqStencilOp, unsigned(now.stencilFail - rwSTENCILOPERATIONKEEP + RSO_Keep),
-                  unsigned(now.stencilZFail - rwSTENCILOPERATIONKEEP + RSO_Keep),
-                  unsigned(now.stencilPass - rwSTENCILOPERATIONKEEP + RSO_Keep));
+    PortState(RWVK_STENCIL_OP, now.stencilFail - rwSTENCILOPERATIONKEEP, now.stencilZFail - rwSTENCILOPERATIONKEEP,
+              now.stencilPass - rwSTENCILOPERATIONKEEP);
     return TRUE;
 }
 
@@ -144,8 +141,7 @@ void SetStencilFunction(RwStencilFunction function, RwInt32 reference, RwUInt32 
     now.stencilFunction = function;
     now.stencilReference = reference;
     now.stencilMask = mask;
-    RQ_QueueState(rqStencilFunc, unsigned(function - rwSTENCILFUNCTIONNEVER + RDF_Never), unsigned(reference),
-                  unsigned(mask));
+    PortState(RWVK_STENCIL_FUNC, function - rwSTENCILFUNCTIONNEVER, reference, mask);
 }
 
 // Stores a switch; true if it changed.
@@ -160,7 +156,7 @@ bool Switch(RwBool &slot, RwUInt32 value)
 bool PortSetBlending(bool on)
 {
     const bool old = blending;
-    if (on != old) RQ_QueueState(rqEnableBlend, on ? 1u : 0u);
+    if (on != old) PortState(RWVK_BLEND, on);
     blending = on;
     return old;
 }
@@ -168,7 +164,7 @@ bool PortSetBlending(bool on)
 bool PortTextureHasAlpha(const RwTexture *texture)
 {
     const RwRaster *raster = texture ? RwTextureGetRaster(texture) : NULL;
-    return raster && RASTEREXTFROMRASTER(const_cast<RwRaster *>(raster))->alpha;
+    return raster && LibrwRasterData(raster)->alpha;
 }
 
 void PortBindTexture(RwTexture *texture)
@@ -191,30 +187,30 @@ RwBool PortSetRenderState(RwRenderState state, void *param)
         UpdateAlpha();
         break;
     case rwRENDERSTATESRCBLEND:
-        if (SourceFactor(RwBlendFunction(value)) == NONE) return FALSE;
+        if (SourceFactor(value) == NONE) return FALSE;
         if (now.source != RwBlendFunction(value)) {
             now.source = RwBlendFunction(value);
             SendBlendFunction();
         }
         break;
     case rwRENDERSTATEDESTBLEND:
-        if (DestinationFactor(RwBlendFunction(value)) == NONE) return FALSE;
+        if (DestinationFactor(value) == NONE) return FALSE;
         if (now.destination != RwBlendFunction(value)) {
             now.destination = RwBlendFunction(value);
             SendBlendFunction();
         }
         break;
     case rwRENDERSTATEZWRITEENABLE:
-        if (Switch(now.depthWrite, value)) RQ_QueueState(rqEnableDepthWrite, value);
+        if (Switch(now.depthWrite, value)) PortState(RWVK_DEPTH_WRITE, value);
         break;
     case rwRENDERSTATEZTESTENABLE:
         // The test stays on: without it there would be no depth writes either.
-        if (Switch(now.depthTest, value)) RQ_QueueState(rqDepthFunc, unsigned(value ? RDF_LEqual : RDF_Always));
+        if (Switch(now.depthTest, value)) PortState(RWVK_DEPTH_FUNC, value ? DEPTH_LESS_EQUAL : DEPTH_ALWAYS);
         break;
     case rwRENDERSTATECULLMODE:
         if (now.cull != RwCullMode(value)) {
             now.cull = RwCullMode(value);
-            RQ_QueueState(rqSetCull, CullFace(now.cull));
+            PortState(RWVK_CULL, CulledFaces(now.cull));
         }
         break;
     case rwRENDERSTATEFOGENABLE:
@@ -243,7 +239,7 @@ RwBool PortSetRenderState(RwRenderState state, void *param)
         portDraw.block.alphaRef = AlphaThreshold();
         break;
     case rwRENDERSTATESTENCILENABLE:
-        if (Switch(now.stencil, value)) RQ_QueueState(rqEnableStencil, value ? 1u : 0u);
+        if (Switch(now.stencil, value)) PortState(RWVK_STENCIL, value != 0);
         break;
     case rwRENDERSTATESTENCILFAIL: return SetStencilOperation(now.stencilFail, RwStencilOperation(value));
     case rwRENDERSTATESTENCILZFAIL: return SetStencilOperation(now.stencilZFail, RwStencilOperation(value));
@@ -261,7 +257,7 @@ RwBool PortSetRenderState(RwRenderState state, void *param)
     case rwRENDERSTATESTENCILFUNCTIONWRITEMASK:
         if (now.stencilWriteMask != value) {
             now.stencilWriteMask = value;
-            RQ_QueueState(rqStencilWriteMask, unsigned(value));
+            PortState(RWVK_STENCIL_WRITE_MASK, value);
         }
         break;
     default: return FALSE;
@@ -331,13 +327,13 @@ void PortOpenRenderState()
     for (PortLight &light : portDraw.lights) light = PortLight();
     PortSetWorld(NULL);
 
-    RQ_QueueState(rqEnableDepthRead, 1u);
-    RQ_QueueState(rqEnableDepthWrite, 1u);
-    RQ_QueueState(rqDepthFunc, unsigned(RDF_LEqual));
+    PortState(RWVK_DEPTH_TEST, TRUE);
+    PortState(RWVK_DEPTH_WRITE, TRUE);
+    PortState(RWVK_DEPTH_FUNC, DEPTH_LESS_EQUAL);
     SendBlendFunction();
-    RQ_QueueState(rqEnableBlend, 0u);
+    PortState(RWVK_BLEND, FALSE);
     blending = false;
-    RQ_QueueState(rqSetCull, CullFace(now.cull));
+    PortState(RWVK_CULL, CulledFaces(now.cull));
 }
 
 void PortCloseRenderState()
@@ -349,9 +345,9 @@ void PortCloseRenderState()
 
 void PortRestoreRasterState(bool blend)
 {
-    RQ_QueueState(rqEnableDepthWrite, unsigned(now.depthWrite));
+    PortState(RWVK_DEPTH_WRITE, now.depthWrite);
     if (!blend) return;
-    RQ_QueueState(rqEnableBlend, blending ? 1u : 0u);
+    PortState(RWVK_BLEND, blending);
     SendBlendFunction();
 }
 
@@ -379,5 +375,5 @@ void RwOpenGLSetColorWriteMask(RwUInt32 mask)
     mask &= 0xf;
     if (now.colorWriteMask == mask) return;
     now.colorWriteMask = mask;
-    RQ_QueueState(rqColorWriteMask, unsigned(mask));
+    PortState(RWVK_COLOR_MASK, mask);
 }

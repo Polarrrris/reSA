@@ -9,10 +9,10 @@
 #include <string.h>
 
 static int live, reject, calls, resets, clears;
-static RQRenderTarget *selected, *texture;
+static PortTarget *selected, *texture;
 static RwCamera *current;
-static RQRenderTarget *target(void) { return selected; }
-static void selectTarget(RQRenderTarget *rt, RwInt32 w, RwInt32 h)
+static PortTarget *target(void) { return selected; }
+static void selectTarget(PortTarget *rt, RwInt32 w, RwInt32 h)
 {
     if (w || h) assert(w == 8 && h == 4 && rt == texture);
     selected = rt;

@@ -101,7 +101,7 @@ RwBool LibrwUploadLevel(RwRaster *raster, const LibrwNativeMip *mip)
     if (!device || !device->raster.uploadNative || !state || !mip->pixels || !mip->bytes ||
         mip->level >= mip->levels || !!state->tex != !!mip->level ||
         levelSize(mip->format, mip->width, mip->height) != mip->bytes) return FALSE;
-    RQTexture *handle = device->raster.uploadNative(state->tex, mip);
+    PortTexture *handle = device->raster.uploadNative(state->tex, mip);
     if (!handle) return FALSE;
     LibrwRasterSetTexture(raster, handle);
     return TRUE;

@@ -1,5 +1,7 @@
 #include "draw_state.h"
-#include "RWMBR/SDK/rq/RQTexture.h"
+#include "vulkan/queue.h"
+#include "vulkan/texture.h"
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -66,7 +68,9 @@ static void Draw(RwvkMesh &mesh)
     mesh.bones = palette[0];
     mesh.boneRows = paletteRows;
     mesh.paletteSerial = paletteSerial;
-    LibrwQueueMesh(&mesh);
+    if (PortTrySend(RWVK_MESH, &mesh, sizeof(mesh)) != RWVK_STREAM_OK)
+        fprintf(stderr, "rwvk: rejected mesh draw %05x (%u vertices, %u indices)\n", mesh.flags, mesh.vertexCount,
+                mesh.indexCount);
 }
 
 void PortDrawVertices(uint32_t primitive, const void *vertices, uint32_t vertexCount, const uint16_t *indices,
@@ -92,11 +96,13 @@ PortGeometry *PortCreateGeometry(void *vertices, uint32_t vertexCount, const uin
     g->indexCount = indices ? indexCount : 0;
     g->layout = layout;
     if (!dynamic && vertexCount && vertices) {
-        g->gpu = LibrwQueueGeometry(vertices, vertexCount * layout.stride, indices, g->indexCount);
-        if (g->gpu) {
+        const RwvkGeometry stored = {vk::NewGeometry(), vertices, indices, vertexCount * layout.stride, g->indexCount * 2};
+        if (PortTrySend(RWVK_GEOMETRY, &stored, sizeof(stored)) == RWVK_STREAM_OK) {
+            g->gpu = stored.handle;
             free(vertices);
             g->vertices = NULL;
-        }
+        } else
+            vk::ReleaseGeometry(stored.handle); // Too large for the stream: it stays on this side.
     }
     return g;
 }
@@ -104,7 +110,7 @@ PortGeometry *PortCreateGeometry(void *vertices, uint32_t vertexCount, const uin
 void PortDeleteGeometry(PortGeometry *g)
 {
     if (!g) return;
-    LibrwQueueReleaseGeometry(g->gpu);
+    if (g->gpu) PortSend(RWVK_RELEASE_GEOMETRY, g->gpu);
     free(g->vertices);
     delete g;
 }
@@ -153,11 +159,11 @@ void PortSetWorld(const RwMatrix *m)
     }
 }
 
-void PortSetStage(RQTexture *texture, uint32_t source, const float u[4], const float v[4], const float w[4],
+void PortSetStage(PortTexture *texture, uint32_t source, const float u[4], const float v[4], const float w[4],
                   RwvkMeshStage op, float weight, float diffuseWeight, float blend)
 {
-    texture->Select(1);
-    texture->SetWrap(WM_Repeat, WM_Repeat);
+    PortSelectTexture(texture, 1);
+    PortSetWrap(texture, true, true);
     memcpy(portDraw.block.env.u, u, sizeof(portDraw.block.env.u));
     memcpy(portDraw.block.env.v, v, sizeof(portDraw.block.env.v));
     memcpy(portDraw.block.env.w, w, sizeof(portDraw.block.env.w));
@@ -202,5 +208,5 @@ void PortPrepareMeshes()
     };
     const char *setting = getenv("GTASA_PORT_SHADER_PREBUILD");
     if (setting && !atoi(setting)) return;
-    for (uint32_t flags : usual) LibrwQueuePrepareMesh(flags);
+    for (uint32_t flags : usual) PortSend(RWVK_PREPARE_MESH, flags);
 }

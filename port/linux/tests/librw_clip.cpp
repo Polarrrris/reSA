@@ -1,12 +1,10 @@
 // Diagnostic link only. Exercise the real reader, queues, target selection and GPU readback.
 #include "raster_state.h"
-#include "RWMBR/SDK/rq/RQEnums.h"
-#include "RWMBR/SDK/rq/RQRenderTarget.h"
+#include "vulkan/texture.h"
 #include <cstdio>
 #include <cstdlib>
 
 extern "C" RwCamera *__real_RwCameraClear(RwCamera *, RwRGBA *, RwInt32);
-void PortReadPixels(int, int, int, int, void *);
 
 namespace {
 void require(bool ok, int line)
@@ -43,7 +41,7 @@ int verify(const char *name, const RwRect *rect)
 
 void checkClear()
 {
-    RQRenderTarget *saved = RQRenderTarget::GetSelectedTarget();
+    PortTarget *saved = PortSelectedTarget();
     RwCamera *camera = RwCameraCreate();
     RwRaster *rt = RwRasterCreate(W, H, 0, rwRASTERTYPECAMERATEXTURE);
     CHECK(camera && rt && LibrwRasterData(rt)->rt);
@@ -55,8 +53,8 @@ void checkClear()
     CHECK(__real_RwCameraClear(camera, &blue, rwCAMERACLEARIMAGE));
     camera->frameBuffer = sub;
     CHECK(__real_RwCameraClear(camera, &red, rwCAMERACLEARIMAGE | rwCAMERACLEARZ));
-    CHECK(RQRenderTarget::GetSelectedTarget() == saved);
-    RQRenderTarget::Select(LibrwRasterData(rt)->rt, false);
+    CHECK(PortSelectedTarget() == saved);
+    PortSelectTarget(LibrwRasterData(rt)->rt);
     int errors = verify("camera", &view);
     camera->frameBuffer = rt;
     // A leaked scissor would leave blue pixels outside the view.
@@ -73,14 +71,18 @@ void checkClear()
     CHECK(RwRasterDestroy(screen));
     // A target can be smaller than the logical raster. A missed intersection
     // must not be interpreted as the protocol's full-target sentinel.
-    float rgba[] = {1, 0, 0, 1};
+    const float rgba[] = {1, 0, 0, 1};
+    auto clear = [&](int x, int y, int w, int h) {
+        const PortRect rect = {x, y, w, h};
+        PortClear(PORT_CLEAR_COLOR, rgba, 1, 0, &rect);
+    };
     CHECK(__real_RwCameraClear(camera, &blue, rwCAMERACLEARIMAGE));
-    RQRenderTarget::ClearRect(CC_Color, rgba, 1, 0, W, 0, 1, H);
-    RQRenderTarget::ClearRect(CC_Color, rgba, 1, 0, 0, 0, 0, H);
+    clear(W, 0, 1, H);
+    clear(0, 0, 0, H);
     errors += verify("empty", nullptr);
-    RQRenderTarget::ClearRect(CC_Color, rgba, 1, 0, corner.x, corner.y, W, H);
+    clear(corner.x, corner.y, W, H);
     errors += verify("edge", &corner);
-    RQRenderTarget::Select(saved, false);
+    PortSelectTarget(saved);
     camera->frameBuffer = nullptr;
     CHECK(RwRasterDestroy(sub) && RwRasterDestroy(rt) && RwCameraDestroy(camera));
     CHECK(!errors);

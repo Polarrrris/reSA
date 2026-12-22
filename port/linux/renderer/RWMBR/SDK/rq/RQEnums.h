@@ -56,13 +56,6 @@ enum RQDrawMode
     RDM_Quads,
     RDM_Lines,
     RDM_LineStrip,
-    // Only the borrowed Vulkan path queues these. The payload is the raw
-    // PC screen vertex snapshot, not a generic GL array. Keep RW order.
-    RDM_Im2DLines,
-    RDM_Im2DLineStrip,
-    RDM_Im2DTris,
-    RDM_Im2DTriStrip,
-    RDM_Im2DTriFan,
 };
 
 enum RQCapability

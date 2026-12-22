@@ -1,10 +1,8 @@
 // Rendering commands only. The reader chooses the copy path and owns texture replacement.
 #include "render_state.h"
 #include "screen.h"
-#include "RWMBR/SDK/driver/mbr/baintogl.h"
-#include "RWMBR/SDK/rq/RQEnums.h"
-#include "RWMBR/SDK/rq/RQRenderTarget.h"
-#include "RWMBR/SDK/rq/RenderQueue.h"
+#include "vulkan/queue.h"
+#include "vulkan/texture.h"
 #include "glue/renderer_glue.h"
 #include <cstdlib>
 
@@ -27,47 +25,41 @@ static void Clear(const RwRect *clip, const RwRGBA *color)
         rgba[2] = color->blue * scale;
         rgba[3] = color->alpha * scale;
     }
-    if (!color) RQ_QueueState(rqEnableDepthWrite, 1u);
-    RQRenderTarget::ClearRect(color ? CC_Color : CC_Depth, rgba, 1.0f, 0,
-                              clip->x, clip->y, clip->w, clip->h);
+    if (!color) PortState(RWVK_DEPTH_WRITE, TRUE);
+    const PortRect rect = {clip->x, clip->y, clip->w, clip->h};
+    PortClear(color ? PORT_CLEAR_COLOR : PORT_CLEAR_DEPTH, rgba, 1.0f, 0, &rect);
     if (!color) PortRestoreRasterState(false);
 }
 
-static RQTexture *Copy(RQRenderTarget *target, RQTexture *texture, RwInt32 w, RwInt32 h, const RwInt32 rect[8])
+static PortTexture *Copy(PortTarget *target, PortTexture *texture, RwInt32 w, RwInt32 h, const RwInt32 rect[8])
 {
-    if (!PortRendererCanBlit()) return NULL;
-    if (target) {
-        texture = target->GetTexture();
-        if (!texture) return NULL;
-    } else if (!texture || texture->GetFormat() != TF_RGBA_8888 || texture->GetWidth() != (unsigned)w ||
-               texture->GetHeight() != (unsigned)h) {
+    if (target)
+        texture = &target->color;
+    else if (!texture || texture->format != PORT_RGBA8 || texture->width != (unsigned)w || texture->height != (unsigned)h) {
         if ((unsigned)w > UINT32_MAX / 4 / (unsigned)h) return NULL;
         void *pixels = calloc((size_t)w * h, 4);
         if (!pixels) return NULL;
-        texture = RQTexture::Create(TF_RGBA_8888, w, h, false);
-        if (texture) {
-            texture->SetWrap(WM_Repeat, WM_Repeat);
-            texture->UploadMip(0, pixels);
-        }
+        texture = PortCreateTexture(PORT_RGBA8, w, h, false);
+        PortSetWrap(texture, true, true);
+        PortUploadMip(texture, 0, pixels);
         free(pixels);
-        if (!texture) return NULL;
     }
-    RQTexture::CopyFromBackBuffer(texture, rect);
+    PortCopyBackBuffer(texture, rect);
     return texture;
 }
 
-static void Quad(RQTexture *texture, const LibrwRasterQuad *q)
+static void Quad(PortTexture *texture, const LibrwRasterQuad *q)
 {
     // The state tracker keeps the depth test on and disables it with the compare function.
-    RQTexture *old = RQTexture::GetSelected(0);
-    texture->Select(0);
-    RQ_QueueState(rqEnableDepthWrite, 0u);
-    RQ_QueueState(rqEnableDepthRead, 0u);
-    RQ_QueueState(rqEnableBlend, q->opaque ? 0u : 1u);
-    if (!q->opaque) RQ_QueueState(rqBlendFunc, unsigned(RBF_SrcAlpha), unsigned(RBF_InvSrcAlpha));
+    PortTexture *old = PortSelectedTexture(0);
+    PortSelectTexture(texture, 0);
+    PortState(RWVK_DEPTH_WRITE, FALSE);
+    PortState(RWVK_DEPTH_TEST, FALSE);
+    PortState(RWVK_BLEND, !q->opaque);
+    if (!q->opaque) PortState(RWVK_BLEND_FUNC, 4, 5); // Source alpha, one minus it.
     PortScreenQuad(q);
-    if (old && old != texture) old->Select(0);
-    RQ_QueueState(rqEnableDepthRead, 1u);
+    if (old && old != texture) PortSelectTexture(old, 0);
+    PortState(RWVK_DEPTH_TEST, TRUE);
     PortRestoreRasterState(true);
 }
 

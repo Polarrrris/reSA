@@ -365,13 +365,43 @@ static RwBool OpenGLRasterRenderAsTexturedQuad(RwRaster *srcRaster, RwRect *dstR
 
     rasExt->tex->Select(0);
 
-    RQ_QueueState(rqEnableDepthWrite, 0u);
+    renderQueue->QueueCommand(rqEnableDepthWrite);
+    {
+        const unsigned int send = 0;
+        renderQueue->QueueData(&send, sizeof(send));
+    }
+    renderQueue->ApplyQueued();
 
     emu_glDisable(GL_DEPTH_TEST);
 
-    RQ_QueueState(rqEnableBlend, ignoreAlpha ? 0u : 1u);
-    if (!ignoreAlpha)
-        RQ_QueueState(rqBlendFunc, unsigned(RBF_SrcAlpha), unsigned(RBF_InvSrcAlpha));
+    renderQueue->QueueCommand(rqEnableBlend);
+    if (ignoreAlpha)
+    {
+        {
+            const unsigned int send = 0;
+            renderQueue->QueueData(&send, sizeof(send));
+        }
+        renderQueue->ApplyQueued();
+    }
+    else
+    {
+        {
+            const unsigned int send = 1;
+            renderQueue->QueueData(&send, sizeof(send));
+        }
+        renderQueue->ApplyQueued();
+
+        renderQueue->QueueCommand(rqBlendFunc);
+        {
+            const unsigned int send = RBF_SrcAlpha;
+            renderQueue->QueueData(&send, sizeof(send));
+        }
+        {
+            const unsigned int send = RBF_InvSrcAlpha;
+            renderQueue->QueueData(&send, sizeof(send));
+        }
+        renderQueue->ApplyQueued();
+    }
 
     emu_glBegin(GL_QUADS);
     emu_glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
@@ -526,7 +556,12 @@ RwBool _rwOpenGLRasterClearRect(void *inOut, void *rectangle, RwInt32 value)
         }
         else
         {
-            RQ_QueueState(rqEnableDepthWrite, 1u);
+            renderQueue->QueueCommand(rqEnableDepthWrite);
+            {
+                const unsigned int send = 1;
+                renderQueue->QueueData(&send, sizeof(send));
+            }
+            renderQueue->ApplyQueued();
 
             emu_glClear(GL_DEPTH_BUFFER_BIT);
         }

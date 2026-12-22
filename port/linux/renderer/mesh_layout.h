@@ -9,12 +9,8 @@ struct RxOpenGLResEntryHeader
 {
     RwUInt16 serialNumber;
     RwUInt16 numMeshes;
-#ifdef GTASA_LIBRW_MESH_ENTRY
     // The two 16-bit fields alone leave the following mesh pointers misaligned on LP64.
 } __attribute__((aligned(__alignof__(RwResEntry))));
-#else
-};
-#endif
 
 typedef struct RxOpenGLMeshInstanceData RxOpenGLMeshInstanceData;
 
@@ -34,19 +30,14 @@ struct RxOpenGLMeshInstanceData
     RwUInt16 *indexData;
     RpMaterial *material;
     RwBool vertexAlpha;
-#ifdef __cplusplus
-    void DrawStored();
-#endif
 };
 
-#ifdef GTASA_LIBRW_MESH_ENTRY
 #ifdef __cplusplus
 static_assert((sizeof(RwResEntry) + sizeof(RxOpenGLResEntryHeader)) % __alignof__(RxOpenGLMeshInstanceData) == 0,
               "Mesh array must be aligned after the in-memory resource header");
 #else
 _Static_assert((sizeof(RwResEntry) + sizeof(RxOpenGLResEntryHeader)) % __alignof__(RxOpenGLMeshInstanceData) == 0,
               "Mesh array must be aligned after the in-memory resource header");
-#endif
 #endif
 
 typedef RwBool (*RxOpenGLAllInOneInstanceCallBack)(void *, RxOpenGLMeshInstanceData *, const RwBool, const RwBool);

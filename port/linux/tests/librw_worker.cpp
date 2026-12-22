@@ -1,33 +1,20 @@
 #include "vkworker.h"
 #include <atomic>
 #include <cassert>
+#include <chrono>
 #include <cstdio>
-#include <cstring>
 #include <thread>
 
 namespace {
-unsigned received, saved;
-const void *view;
+unsigned received, idles;
 std::atomic<bool> entered{false}, resume{false};
-void consume(const void *source, uint32_t bytes, bool index)
+void consume(uint32_t flags)
 {
-    unsigned n;
-    assert(!index && bytes == sizeof(n));
-    std::memcpy(&n, source, bytes);
-    assert(n == received++);
-    view = source;
+    assert(flags == received % 8);
     // Publish a second record while the first dispatch is still in flight.
-    if (!n) {
+    if (!received++) {
         entered.store(true);
         while (!resume.load()) std::this_thread::yield();
-    }
-}
-void preserve()
-{
-    if (view) {
-        std::memcpy(&saved, view, sizeof(saved));
-        assert(saved + 1 == received);
-        view = nullptr;
     }
 }
 }
@@ -36,16 +23,20 @@ int main()
 {
     RwvkStream *stream = rwvkStreamOpen(256);
     RwvkDispatch dispatch = {};
-    dispatch.client = consume;
-    assert(!rwvkStreamWorkerOpen(stream, &dispatch, nullptr));
-    auto *w = rwvkStreamWorkerOpen(stream, &dispatch, preserve);
+    dispatch.prepareMesh = consume;
+    assert(!rwvkStreamWorkerOpen(stream, nullptr) && !rwvkStreamWorkerOpen(nullptr, &dispatch));
+    auto *w = rwvkStreamWorkerOpen(stream, &dispatch);
     assert(w);
     RwvkStreamRef ref;
+    auto put = [&](unsigned value) {
+        value %= 8;
+        return rwvkStreamEnqueue(stream, RWVK_PREPARE_MESH, &value, sizeof(value), &ref);
+    };
     auto publish = [&](unsigned value) {
-        auto result = rwvkStreamWrite(stream, false, &value, sizeof(value), &ref);
+        auto result = put(value);
         if (result == RWVK_STREAM_FULL) {
             assert(rwvkWorkerBarrier(w, RWVK_FLUSH));
-            result = rwvkStreamWrite(stream, false, &value, sizeof(value), &ref);
+            result = put(value);
         }
         assert(result == RWVK_STREAM_OK);
         rwvkWorkerNotify(w);
@@ -54,14 +45,18 @@ int main()
     std::thread consumer([&] { assert(rwvkWorkerRun(w)); });
     while (!entered.load()) std::this_thread::yield();
     publish(1);
-    resume.store(true);
-    assert(rwvkWorkerBarrier(w, RWVK_FINISH) && received == 2 && view);
-    assert(rwvkWorkerBarrier(w, RWVK_FLUSH) && !view && saved == 1);
+    // A long wait keeps calling back on this thread, outside the lock.
+    static std::thread::id waiter = std::this_thread::get_id();
+    assert(rwvkWorkerBarrier(w, RWVK_FINISH, [] {
+        assert(std::this_thread::get_id() == waiter);
+        if (++idles == 2) resume.store(true);
+    }));
+    assert(received == 2 && idles >= 2);
     for (unsigned i = 2; i < 50000; ++i) {
         publish(i);
         if (i % 13 == 0) {
             assert(rwvkWorkerBarrier(w, RWVK_FINISH));
-            assert(received == i + 1 && view);
+            assert(received == i + 1);
         }
     }
     assert(rwvkWorkerBarrier(w, RWVK_STOP));
@@ -75,28 +70,24 @@ int main()
     // Reopen on the same reset stream. Stop must drain the last publication
     // even without a separate notification, without carrying old barriers.
     for (unsigned cycle = 0; cycle < 64; ++cycle) {
-        w = rwvkStreamWorkerOpen(stream, &dispatch, preserve);
+        w = rwvkStreamWorkerOpen(stream, &dispatch);
         assert(w);
         std::thread next([&] { assert(rwvkWorkerRun(w)); });
-        unsigned value = 50000 + cycle;
-        assert(rwvkStreamWrite(stream, false, &value, sizeof(value), &ref) == RWVK_STREAM_OK);
+        assert(put(50000 + cycle) == RWVK_STREAM_OK);
         assert(rwvkWorkerBarrier(w, RWVK_STOP));
         next.join();
         rwvkWorkerClose(w, &stats);
         assert(stats.batches == 1 && !stats.finishes && !stats.flushes);
-        assert(received == value + 1 && !rwvkStreamPending(stream));
-        preserve();
-        assert(saved == value && rwvkStreamReset(stream));
+        assert(received == 50001 + cycle && !rwvkStreamPending(stream) && rwvkStreamReset(stream));
     }
     // A failed dispatch must unblock a producer arriving before or after failure.
-    dispatch.client = nullptr;
-    w = rwvkStreamWorkerOpen(stream, &dispatch, preserve);
-    assert(w);
+    dispatch.prepareMesh = nullptr;
+    w = rwvkStreamWorkerOpen(stream, &dispatch);
     std::thread reject([&] { assert(!rwvkWorkerRun(w)); });
     publish(0);
     assert(!rwvkWorkerBarrier(w, RWVK_FINISH));
     reject.join();
     rwvkWorkerClose(w, nullptr);
     rwvkStreamClose(stream, nullptr);
-    std::puts("Worker FIFO, wake, borrowed views, reset, stop, 64 reopens and failure passed");
+    std::puts("Worker FIFO, wake, idle calls, reset, stop, 64 reopens and failure passed");
 }

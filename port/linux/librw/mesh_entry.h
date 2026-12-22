@@ -1,7 +1,4 @@
 #pragma once
-#ifndef GTASA_LIBRW_MESH_ENTRY
-#error "Reader mesh entries require the aligned resource header"
-#endif
 #include "../renderer/mesh_layout.h"
 
 #ifdef __cplusplus

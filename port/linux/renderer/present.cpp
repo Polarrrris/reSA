@@ -1,31 +1,23 @@
 #include "glue/renderer_glue.h"
-#include "RWMBR/SDK/rq/RQRenderTarget.h"
-#include "RWMBR/SDK/rq/RenderQueue.h"
-#include "stream.h"
+#include "vulkan/queue.h"
+#include "vulkan/texture.h"
 
 extern "C" int skipFrame;
 extern "C" int PortSmoothGradients();
 
-static void QueueSwap(RwInt32 flags)
-{
-    // A paced flip increments the number of pending presents. Never arm a skipped flip.
-    PortRendererSetSwapFlags(flags);
-    PortRendererSetSmoothGradients(PortSmoothGradients() != 0);
-    if (LibrwSend(RWVK_PRESENT, 0u)) return;
-    renderQueue->QueueCommand(rqSwapBuffers);
-    renderQueue->ApplyQueued();
-}
-
 RwBool PortShowRaster(void *, void *, RwInt32 flags)
 {
-    // Finish the previous submission before changing its shared swap settings.
-    renderQueue->Finish();
+    // The render thread reads the swap's settings: it must be done with the last one.
+    PortFinish();
     if (skipFrame)
         --skipFrame;
-    else
-        QueueSwap(flags);
-
+    else {
+        // A paced swap is one more for the main thread to wait for. Never set the flags without a swap.
+        PortRendererSetSwapFlags(flags);
+        PortRendererSetSmoothGradients(PortSmoothGradients() != 0);
+        PortSend(RWVK_PRESENT, 0u);
+    }
     // Even on a skipped frame.
-    RQRenderTarget::Select(NULL, true);
+    PortSelectTarget(NULL, true);
     return TRUE;
 }

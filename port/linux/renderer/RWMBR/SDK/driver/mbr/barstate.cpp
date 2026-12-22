@@ -31,7 +31,7 @@ void emu_SetCameraBasedNormals(unsigned char on);
 void emu_TextureSetDetailTexture(void *texture, unsigned int tiling);
 void emu_DistanceFogSetEnabled(unsigned char on);
 void emu_DistanceFogSetup(float a, float b, float c, float d, float e);
-// The legacy driver has an empty vertex selector. The reader uses one fixed layout.
+// defined in baim2dgl.cpp
 void _rwOpenGLIm2DSetVertexFuncs(RwBool zTestOn, RwBool zWriteOn, RwBool alphaVertexOn);
 // the game's
 int GetMobileEffectSetting();
@@ -45,7 +45,6 @@ typedef struct
     RwTextureFilterMode *texFilterMode;
     RwTextureAddressMode *texAddressModeU;
     RwTextureAddressMode *texAddressModeV;
-
     RwBool lastTextureHadAlpha;
     RwBool depthTestOn;
     RwBool depthWriteOn;
@@ -96,7 +95,10 @@ static RQCullMode cModes[4] = {(RQCullMode)-1, RCM_None, RCM_Back, RCM_Front};
 // D3DCMPFUNC) is RQDepthFunc's order from 1, its RwStencilOperation (D3DSTENCILOP) RQStencilOp's from 1
 static void QueueStencil(RQCommand cmd, unsigned int a, unsigned int b, unsigned int c)
 {
-    RQ_QueueState(cmd, a, b, c);
+    const unsigned int data[3] = {a, b, c};
+    renderQueue->QueueCommand(cmd);
+    renderQueue->QueueData(data, sizeof(data));
+    renderQueue->ApplyQueued();
 }
 
 bool rwIsDepthWriteOn()
@@ -259,7 +261,6 @@ void _rwOpenGLRenderStateClose()
         RwDriverFree(RenderState.texAddressModeV);
         RenderState.texAddressModeV = NULL;
     }
-
 }
 
 void _rwOpenGLInvalidateRStateCachedTexture()
@@ -282,15 +283,10 @@ RwUInt8 _rwOpenGLGetActiveTextureUnit()
 // PC: D3D9's alpha test is on while blending is (vertex alpha or a texture with alpha) and its function isn't
 // rwALPHATESTFUNCTIONALWAYS (d3d9rendst.c's _RwD3D9StateCache.alphaTestEnable), at its reference: Android's was on for
 // any texture with alpha, at a threshold fixed in its shader
-static bool WantsAlphaTest()
-{
-    return (RenderState.alphaBlendingOn || RenderState.lastTextureHadAlpha) &&
-           RenderState.alphaTestFunction != rwALPHATESTFUNCTIONALWAYS;
-}
-
 static void HandleAlphaTest()
 {
-    if (WantsAlphaTest())
+    if ((RenderState.alphaBlendingOn || RenderState.lastTextureHadAlpha) &&
+        RenderState.alphaTestFunction != rwALPHATESTFUNCTIONALWAYS)
     {
         emu_glEnable(GL_ALPHA_TEST);
     }
@@ -300,7 +296,7 @@ static void HandleAlphaTest()
     }
 }
 
-static RwReal AlphaThreshold()
+static void HandleAlphaTestRef()
 {
     // a pixel's alpha is a multiple of 1/255: GREATER passes from ref + 1, GREATEREQUAL from ref (the shader's test is
     // alpha >= AlphaTestRef); the others aren't used by PC's game
@@ -309,12 +305,7 @@ static RwReal AlphaThreshold()
         ref -= 0.5f;
     else
         ref += 0.5f;
-    return ref / 255.0f;
-}
-
-static void HandleAlphaTestRef()
-{
-    emu_SetAlphaTestRef(AlphaThreshold());
+    emu_SetAlphaTestRef(ref / 255.0f);
 }
 
 // PC: D3D9's linear fog from the camera's fog plane to its far plane, taken when the fog type is set
@@ -461,8 +452,8 @@ RwBool _rwOpenGLSetRenderState(RwRenderState state, void *param)
         RenderState.fogType = (RwFogType)(RwInt32)(u_native)param;
         if (RenderState.fogType == rwFOGTYPELINEAR)
         {
-            RenderState.fogStart = DriverCurrentCamera()->fogPlane;
-            RenderState.fogEnd = DriverCurrentCamera()->farPlane;
+            RenderState.fogStart = dgGGlobals.curCamera->fogPlane;
+            RenderState.fogEnd = dgGGlobals.curCamera->farPlane;
             HandleFogSetup();
         }
         break;
@@ -613,6 +604,7 @@ RwBool _rwOpenGLSetRenderState(RwRenderState state, void *param)
         {
             RenderState.depthWriteOn = (RwBool)(RwInt32)(u_native)param;
             EMU_QUEUE1(rqEnableDepthWrite, unsigned int, RenderState.depthWriteOn);
+
             _rwOpenGLIm2DSetVertexFuncs(RenderState.depthTestOn, RenderState.depthWriteOn, RenderState.alphaBlendingOn);
         }
         break;
@@ -630,6 +622,7 @@ RwBool _rwOpenGLSetRenderState(RwRenderState state, void *param)
             {
                 EMU_QUEUE1(rqDepthFunc, unsigned int, RDF_Always);
             }
+
             _rwOpenGLIm2DSetVertexFuncs(RenderState.depthTestOn, RenderState.depthWriteOn, RenderState.alphaBlendingOn);
         }
         break;

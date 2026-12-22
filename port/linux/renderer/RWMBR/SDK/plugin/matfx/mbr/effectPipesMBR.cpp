@@ -135,7 +135,6 @@ RxPipeline *RpMatFXGetOpenGLPipeline(RpMatFXOpenGLPipeline openglPipeline)
     return pipeline;
 }
 
-
 void _rpMatFXOpenGLAllInOneRenderCB(RwResEntry *repEntry, void *object, const RwUInt8 type, const RwUInt32 flags)
 {
     RxOpenGLResEntryHeader *resEntryHeader;
@@ -371,7 +370,6 @@ RxPipeline *_rpMatFXOpenGLAtomicPipelineCreate()
     return NULL;
 }
 
-
 void _rpMatFXOpenGLDefaultRender(RxOpenGLMeshInstanceData *instanceData, RwTexture *baseTexture, const RwUInt32 flags)
 {
     if (flags & (rpGEOMETRYTEXTURED | rpGEOMETRYTEXTURED2))
@@ -433,7 +431,6 @@ static RxPipeline *openglMatFXWorldSectorPipelineCreate()
 
     return NULL;
 }
-
 
 // PC D3D9: what _rwD3D9TextureHasAlpha (d3d9raster.c) answers: the raster's alpha as D3D9's raster extension has it
 // (rasExt->alpha, as barstate.cpp's _rwGLHandleBlend reads it)

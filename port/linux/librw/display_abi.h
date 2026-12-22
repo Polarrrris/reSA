@@ -22,8 +22,8 @@ typedef struct LibrwDisplay {
     RwStandardFunc show;
     void (*clear)(const RwRect *, const RwRGBA *); /* NULL color selects depth. */
     /* NULL requests CPU fallback without consuming the old handle. */
-    RQTexture *(*copy)(RQRenderTarget *, RQTexture *, RwInt32, RwInt32, const RwInt32 rect[8]);
-    void (*quad)(RQTexture *, const LibrwRasterQuad *);
+    PortTexture *(*copy)(PortTarget *, PortTexture *, RwInt32, RwInt32, const RwInt32 rect[8]);
+    void (*quad)(PortTexture *, const LibrwRasterQuad *);
 } LibrwDisplay;
 
 DEVICE_ABI RwBool LibrwBindDisplay(const LibrwDevice *, const LibrwDisplay *);

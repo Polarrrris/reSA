@@ -159,34 +159,6 @@ struct RenderQueue
 // defined in RenderQueue.cpp
 extern RenderQueue *renderQueue;
 
-// State words are integers except for the alpha reference. Preserve its bits.
-#ifdef GTASA_RWVK_STATES
-bool LibrwQueueState(RQCommand cmd, unsigned int a, unsigned int b, unsigned int c);
-#endif
-
-template <typename T>
-static inline unsigned int RQ_StateWord(T value)
-{
-    static_assert(sizeof(value) == sizeof(unsigned int), "Expected a queue word");
-    unsigned int bits;
-    memcpy(&bits, &value, sizeof(bits));
-    return bits;
-}
-
-template <typename... Words>
-static inline void RQ_QueueState(RQCommand cmd, Words... words)
-{
-    static_assert(sizeof...(words) >= 1 && sizeof...(words) <= 3, "Expected one to three state words");
-    const unsigned int data[3] = {RQ_StateWord(words)...};
-#ifdef GTASA_RWVK_STATES
-    if (LibrwQueueState(cmd, data[0], data[1], data[2]))
-        return;
-#endif
-    renderQueue->QueueCommand(cmd);
-    renderQueue->QueueData(data, sizeof...(words) * sizeof(unsigned int));
-    renderQueue->ApplyQueued();
-}
-
 // defined in RenderQueue.cpp
 void RQ_CheckThread();
 

@@ -18,8 +18,8 @@ typedef struct LibrwView {
 } LibrwView;
 
 typedef struct LibrwCameraBackend {
-    RQRenderTarget *(*selected)(void);
-    void (*select)(RQRenderTarget *, RwInt32 width, RwInt32 height);
+    PortTarget *(*selected)(void);
+    void (*select)(PortTarget *, RwInt32 width, RwInt32 height);
     void (*view)(const LibrwView *);
     void (*resetWinding)(void);
     void (*clear)(const RwRGBA *, RwInt32 mask, const RwRect *clip);

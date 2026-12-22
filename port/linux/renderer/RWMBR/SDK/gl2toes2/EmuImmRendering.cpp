@@ -7,9 +7,6 @@
 #include "../rq/RQBuffer.h"
 #include "../rq/RQVector.h"
 #include "../rq/RenderQueue.h"
-#ifdef GTASA_WITH_RWVK
-#include "stream.h"
-#endif
 
 // defined elsewhere; which headers declared these isn't in the DWARF
 RQDrawMode GLDrawModeToRQ(GLenum mode);  // ImplArrays.cpp
@@ -108,10 +105,6 @@ void emu_glEndInternal()
     curEmulatorStateFlags &= ~EMUFLAG_INBEGINEND;
     unsigned int totalSize = 0;
     unsigned int totalStride = 0;
-#ifdef GTASA_WITH_RWVK
-    RwvkStreamPart parts[4];
-    unsigned count = 0;
-#endif
     for (unsigned int i = 0; i < 4; i++)
     {
         if (Imm.Arrays[i].GetNum() > 0)
@@ -119,23 +112,13 @@ void emu_glEndInternal()
             desc.SetAttribute((RQVertexAttributeType)i, Imm.Arrays[i].GetValuesPerConstant(), Imm.Arrays[i].GetType(),
                               Imm.Arrays[i].ShouldNormalize(), Imm.Arrays[i].GetTypeSize(), totalSize);
             const unsigned int curSize = Imm.Arrays[i].GetSize();
-#ifdef GTASA_WITH_RWVK
-            parts[count++] = {Imm.Arrays[i].GetData(), curSize};
-#endif
             totalSize += curSize;
         }
         else
             desc.DisableAttribute((RQVertexAttributeType)i);
     }
-#ifdef GTASA_WITH_RWVK
-    if (!LibrwQueueImmediate(parts, count))
-    {
-#endif
-        renderQueue->PrepareFor(totalSize + 64);
-        RQVertexBuffer::Set(NULL, totalSize, QueueImmCPUData);
-#ifdef GTASA_WITH_RWVK
-    }
-#endif
+    renderQueue->PrepareFor(totalSize + 64);
+    RQVertexBuffer::Set(NULL, totalSize, QueueImmCPUData);
     RQSetDescription(desc);
     RQDrawNonIndexed(EmuShader::curSelectedShader, GLDrawModeToRQ(ImmArrayMode), 0, Imm.VertexArray.GetNum());
 }

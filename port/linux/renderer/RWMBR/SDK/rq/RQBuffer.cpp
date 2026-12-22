@@ -1,28 +1,5 @@
 #include "RQBuffer.h"
 #include "RenderQueue.h"
-#ifdef GTASA_WITH_RWVK
-#include "stream.h"
-#include <stdio.h>
-#include <stdlib.h>
-
-// A header alone binds an empty array; it is not an unbind or a no-op.
-static void QueueStream(bool index, const RwvkStreamPart *parts, unsigned count)
-{
-    RwvkStreamRef ref;
-    RwvkStreamResult result = rwvkStreamWriteParts(vk::clientStream, index, parts, count, &ref);
-    if (result == RWVK_STREAM_FULL)
-    {
-        renderQueue->Flush();  // SetSafe preserves both bindings before the stream resets.
-        result = rwvkStreamWriteParts(vk::clientStream, index, parts, count, &ref);
-    }
-    if (result != RWVK_STREAM_OK)
-    {
-        fprintf(stderr, "rwvk: rejected stream snapshot (%u parts)\n", count);
-        abort();
-    }
-    PortRenderQueueWake();
-}
-#endif
 
 RQVertexBuffer *RQVertexBuffer::curBuffer;
 RQVertexState *RQVertexState::curState;
@@ -30,64 +7,9 @@ RQIndexBuffer *RQIndexBuffer::curBuffer;
 RQVertexBufferDescription cachedDescription;
 bool bufferChanged = true;
 
-#ifdef GTASA_WITH_RWVK
-bool LibrwQueueImmediate(const RwvkStreamPart *parts, unsigned count)
-{
-    if (!LibrwThreaded())
-        return false;
-    // emu_glEndInternal computes offsets from the raw array sizes. Copy
-    // exactly those bytes, with no QueueData word padding between arrays.
-    RQVertexBuffer::Set(NULL);
-    QueueStream(false, count ? parts : nullptr, count);
-    bufferChanged = true;
-    return true;
-}
-#endif
-
-// Keep unbind and release as separate ordered operations. A full stream can
-// drain between them, but the host never destroys the handle on the producer.
-static inline void QueueBuffer(RQCommand cmd, void *handle)
-{
-#ifdef GTASA_WITH_RWVK
-    if (vk::clientStream && renderQueue->multiThread)
-    {
-        RwvkOp op;
-        switch (cmd)
-        {
-        case rqVertexBufferSelect: op = RWVK_BIND_VERTEX; break;
-        case rqIndexBufferSelect: op = RWVK_BIND_INDEX; break;
-        case rqVertexBufferDelete: op = RWVK_RELEASE_VERTEX; break;
-        case rqIndexBufferDelete: op = RWVK_RELEASE_INDEX; break;
-        default: abort();
-        }
-        LibrwQueueCommand(op, &handle, sizeof(handle));
-        return;
-    }
-#endif
-    renderQueue->QueueCommand(cmd);
-    renderQueue->QueueData(&handle, sizeof(handle));
-    renderQueue->ApplyQueued();
-}
-
-#ifdef GTASA_WITH_RWVK
-static void QueueUpload(RwvkOp op, void *buffer, const void *data, unsigned int size)
-{
-    // Creation can bind an empty buffer. Its update has no storage side effects.
-    if (size)
-    {
-        const RwvkUpload upload = {buffer, data, size};
-        LibrwQueueCommand(op, &upload, sizeof(upload));
-    }
-}
-#endif
-
 void RQVertexBuffer::Update(const void *data, unsigned int size)
 {
     Set(this);
-#ifdef GTASA_WITH_RWVK
-    if (vk::clientStream && renderQueue->multiThread)
-        return QueueUpload(RWVK_UPLOAD_VERTEX, this, data, size);
-#endif
     renderQueue->PrepareFor(size + 64);
     renderQueue->QueueCommand(rqVertexBufferUpdate);
     {
@@ -108,7 +30,12 @@ void RQVertexBuffer::Set(RQVertexBuffer *buffer)
     {
         bufferChanged = true;
         curBuffer = buffer;
-        QueueBuffer(rqVertexBufferSelect, buffer);
+        renderQueue->QueueCommand(rqVertexBufferSelect);
+        {
+            const RQVertexBuffer *send = buffer;
+            renderQueue->QueueData(&send, sizeof(send));
+        }
+        renderQueue->ApplyQueued();
     }
 }
 
@@ -119,22 +46,13 @@ void RQVertexBuffer::Set(const void *data, unsigned int size, void (*QueueCPUDat
     if (curBuffer)
     {
         curBuffer = NULL;
-        QueueBuffer(rqVertexBufferSelect, NULL);
-    }
-#ifdef GTASA_WITH_RWVK
-    if (LibrwThreaded())
-    {
-        // The sole callback producer takes LibrwQueueImmediate above.
-        if (QueueCPUData) {
-            fprintf(stderr, "rwvk: rejected host vertex callback on typed stream\n");
-            abort();
+        renderQueue->QueueCommand(rqVertexBufferSelect);
+        {
+            const RQVertexBuffer *send = NULL;
+            renderQueue->QueueData(&send, sizeof(send));
         }
-        const RwvkStreamPart vertex = {data, size};
-        QueueStream(false, size ? &vertex : nullptr, size ? 1 : 0);
-        bufferChanged = true;
-        return;
+        renderQueue->ApplyQueued();
     }
-#endif
     renderQueue->PrepareFor(size + 24);
     renderQueue->QueueCommand(rqVertexBufferCPU);
     renderQueue->QueueData(&size, sizeof(size));
@@ -151,20 +69,23 @@ void RQVertexBuffer::Delete(RQVertexBuffer *toDelete)
     if (curBuffer == toDelete)
     {
         curBuffer = NULL;
-        QueueBuffer(rqVertexBufferSelect, NULL);
+        renderQueue->QueueCommand(rqVertexBufferSelect);
+        {
+            const RQVertexBuffer *send = NULL;
+            renderQueue->QueueData(&send, sizeof(send));
+        }
+        renderQueue->ApplyQueued();
     }
-    QueueBuffer(rqVertexBufferDelete, toDelete);
+    renderQueue->QueueCommand(rqVertexBufferDelete);
+    {
+        const RQVertexBuffer *send = toDelete;
+        renderQueue->QueueData(&send, sizeof(send));
+    }
+    renderQueue->ApplyQueued();
 }
 
 void RQIndexBuffer::Update(const void *data, unsigned int size)
 {
-#ifdef GTASA_WITH_RWVK
-    if (vk::clientStream && renderQueue->multiThread)
-    {
-        Set(this);
-        return QueueUpload(RWVK_UPLOAD_INDEX, this, data, size);
-    }
-#endif
     // the rounding comes first: line 109 against Set's 111 (armv7 schedules it after the call)
     if (size & 3)
         size = (size + 3) & ~3;
@@ -188,7 +109,12 @@ void RQIndexBuffer::Set(RQIndexBuffer *buffer)
     if (curBuffer != buffer)
     {
         curBuffer = buffer;
-        QueueBuffer(rqIndexBufferSelect, buffer);
+        renderQueue->QueueCommand(rqIndexBufferSelect);
+        {
+            const RQIndexBuffer *send = buffer;
+            renderQueue->QueueData(&send, sizeof(send));
+        }
+        renderQueue->ApplyQueued();
     }
 }
 
@@ -202,16 +128,13 @@ void RQIndexBuffer::Set(const void *data, unsigned int size)
     if (curBuffer)
     {
         curBuffer = NULL;
-        QueueBuffer(rqIndexBufferSelect, NULL);
+        renderQueue->QueueCommand(rqIndexBufferSelect);
+        {
+            const RQIndexBuffer *send = NULL;
+            renderQueue->QueueData(&send, sizeof(send));
+        }
+        renderQueue->ApplyQueued();
     }
-#ifdef GTASA_WITH_RWVK
-    if (LibrwThreaded())
-    {
-        const RwvkStreamPart indices = {data, size};
-        QueueStream(true, size ? &indices : nullptr, size ? 1 : 0);
-        return;
-    }
-#endif
     renderQueue->PrepareFor(newSize + 12);
     renderQueue->QueueCommand(rqIndexBufferCPU);
     renderQueue->QueueData(&newSize, sizeof(newSize));
@@ -224,9 +147,19 @@ void RQIndexBuffer::Delete(RQIndexBuffer *toDelete)
     if (curBuffer == toDelete)
     {
         curBuffer = NULL;
-        QueueBuffer(rqIndexBufferSelect, NULL);
+        renderQueue->QueueCommand(rqIndexBufferSelect);
+        {
+            const RQIndexBuffer *send = NULL;
+            renderQueue->QueueData(&send, sizeof(send));
+        }
+        renderQueue->ApplyQueued();
     }
-    QueueBuffer(rqIndexBufferDelete, toDelete);
+    renderQueue->QueueCommand(rqIndexBufferDelete);
+    {
+        const RQIndexBuffer *send = toDelete;
+        renderQueue->QueueData(&send, sizeof(send));
+    }
+    renderQueue->ApplyQueued();
 }
 
 void RQSetDescription(const RQVertexBufferDescription &desc)
@@ -236,25 +169,6 @@ void RQSetDescription(const RQVertexBufferDescription &desc)
     if (desc != cachedDescription || bufferChanged)
     {
         cachedDescription = desc;
-#ifdef GTASA_WITH_RWVK
-        if (vk::clientStream && renderQueue->multiThread)
-        {
-            static_assert(VAT_MAX == 8, "Unexpected attribute count");
-            RwvkLayout layout = {};
-            layout.force = bufferChanged;
-            for (unsigned i = 0; i < VAT_MAX; ++i)
-            {
-                const auto &a = desc.attributes[i];
-                if (!a.enabled)
-                    continue;
-                layout.enabled |= 1u << i;
-                layout.attributes[i] = {unsigned(a.format), a.count, a.stride, a.offset, unsigned(a.normalized)};
-            }
-            LibrwQueueCommand(RWVK_LAYOUT, &layout, sizeof(layout));
-            bufferChanged = false;
-            return;
-        }
-#endif
         renderQueue->QueueCommand(rqSetVertexDescription);
         {
             const unsigned int send = bufferChanged;
@@ -270,13 +184,6 @@ void RQVertexState::Delete(RQVertexState *state)
 {
     if (curState == state)
         Apply(NULL);
-#ifdef GTASA_WITH_RWVK
-    // Vulkan vertex states own no GPU resources and never enter the stream.
-    if (LibrwThreaded()) {
-        delete state;
-        return;
-    }
-#endif
     renderQueue->QueueCommand(rqVertexStateDelete);
     {
         const RQVertexState *send = state;
@@ -289,15 +196,12 @@ void RQVertexState::Apply(RQVertexState *state)
 {
     if (curState != state)
     {
-#ifdef GTASA_WITH_RWVK
-        if (!LibrwThreaded())
-#endif
+        renderQueue->QueueCommand(rqVertexStateApply);
         {
-            renderQueue->QueueCommand(rqVertexStateApply);
             const RQVertexState *send = state;
             renderQueue->QueueData(&send, sizeof(send));
-            renderQueue->ApplyQueued();
         }
+        renderQueue->ApplyQueued();
         curState = state;
         // a vertex state sets its own buffers and attributes: forget the cached ones, so the next Set and
         // RQSetDescription queue theirs again (no description or buffer matches these)

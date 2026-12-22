@@ -2,9 +2,6 @@
 #include "../common/barwtyp.h"
 #include "../../os/mbr/ostypes.h"
 #include "../../rq/RenderQueue.h"
-#ifdef GTASA_WITH_RWVK
-#include "stream.h"
-#endif
 #include "../../rq/RQRenderTarget.h"
 #include "../../src/baraster.h"
 #include "../../src/plcore/badevice.h"
@@ -79,7 +76,6 @@ RwBool _rwDeviceRegisterPlugin()
 
     return TRUE;
 }
-
 
 RwBool _rwOpenGLSystem(RwInt32 request, void *pOut, void *pInOut, RwInt32 nIn)
 {
@@ -178,7 +174,6 @@ RwBool _rwOpenGLSystem(RwInt32 request, void *pOut, void *pInOut, RwInt32 nIn)
     return FALSE;
 }
 
-
 RwBool _rwOpenGLRasterShowRaster(void *raster, void *dev, RwInt32 in)
 {
     if (emu_IsAltRenderTarget())
@@ -195,13 +190,8 @@ RwBool _rwOpenGLRasterShowRaster(void *raster, void *dev, RwInt32 in)
         PortRendererSetSwapFlags(in);
         // Display Setup > Advanced's Smooth Gradients (#5614): the backend takes it at this swap
         PortRendererSetSmoothGradients(PortSmoothGradients() != 0);
-#ifdef GTASA_WITH_RWVK
-        if (!LibrwSend(RWVK_PRESENT, 0u))
-#endif
-        {
-            renderQueue->QueueCommand(rqSwapBuffers);
-            renderQueue->ApplyQueued();
-        }
+        renderQueue->QueueCommand(rqSwapBuffers);
+        renderQueue->ApplyQueued();
     }
     else
     {

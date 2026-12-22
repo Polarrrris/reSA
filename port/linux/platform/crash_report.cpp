@@ -348,10 +348,11 @@ void CrashHandler(int signal, siginfo_t *info, void *context)
                 crash.first = f;
                 break;
             }
-        // the unwinder can't go on from an address in no code (a call through a null pointer): the call's return
+        // the unwinder can't go on from an address in no code (a call through a null or stale pointer: the fault
+        // is the instruction's own fetch): the call's return
         // address is the stack's top word, on x86
 #if defined(__i386__) || defined(__x86_64__)
-        if (crash.first == 0 && (unsigned long)crash.pc < 65536 && sp)
+        if (crash.first == 0 && ((unsigned long)crash.pc < 65536 || crash.address == crash.pc) && sp)
             crash.callerHint = *(void **)sp;
 #endif
     }

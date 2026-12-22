@@ -40,9 +40,9 @@ static RwStandard StandardFuncs[] = {
     {rwSTANDARDPIXELTORGB, _rwOpenGLPixelToRGB},
     {rwSTANDARDRASTERSETIMAGE, _rwOpenGLRasterSetImage},
     {rwSTANDARDIMAGEGETRASTER, _rwOpenGLImageSetRaster},
-    {rwSTANDARDIMAGEFINDRASTERFORMAT, _rwOpenGLImageFindRasterFormat},
     {rwSTANDARDRASTERDESTROY, _rwOpenGLRasterDestroy},
     {rwSTANDARDRASTERCREATE, _rwOpenGLRasterCreate},
+    {rwSTANDARDIMAGEFINDRASTERFORMAT, _rwOpenGLImageFindRasterFormat},
     {rwSTANDARDTEXTURESETRASTER, _rwOpenGLTextureSetRaster},
     {rwSTANDARDRASTERLOCK, _rwOpenGLRasterLock},
     {rwSTANDARDRASTERUNLOCK, _rwOpenGLRasterUnlock},
@@ -53,12 +53,12 @@ static RwStandard StandardFuncs[] = {
     {rwSTANDARDRASTERRENDER, _rwOpenGLRasterRender},
     {rwSTANDARDRASTERRENDERSCALED, _rwOpenGLRasterRenderScaled},
     {rwSTANDARDRASTERRENDERFAST, _rwOpenGLRasterRenderFast},
-    {rwSTANDARDRASTERGETMIPLEVELS, _rwOpenGLRasterGetMipLevels},
     {rwSTANDARDSETRASTERCONTEXT, _rwOpenGLSetRasterContext},
     {rwSTANDARDRASTERSUBRASTER, _rwOpenGLRasterSubRaster},
     {rwSTANDARDNATIVETEXTUREGETSIZE, _rwOpenGLNativeTextureGetSize},
     {rwSTANDARDNATIVETEXTUREWRITE, _rwOpenGLNativeTextureWrite},
     {rwSTANDARDNATIVETEXTUREREAD, _rwOpenGLNativeTextureRead},
+    {rwSTANDARDRASTERGETMIPLEVELS, _rwOpenGLRasterGetMipLevels},
 };
 
 static RwBool OpenGLNullStandard(void *out, void *inOut, RwInt32 in)

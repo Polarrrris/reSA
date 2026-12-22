@@ -47,7 +47,6 @@ enum RQAnisoMode
 {
     AM_Normal,
     AM_High,
-    AM_Disabled,
 };
 
 class RQTexture

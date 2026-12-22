@@ -1,9 +1,17 @@
 // Renderer end of the reader's Im2D device. The reader installs line and triangle dispatch.
 // Each draw carries its own transform, fog and alpha test to the Vulkan stream.
 #include "screen.h"
-#include "screen_draw.h"
+#include "vulkan/queue.h"
 #include <cstddef>
+#include <cstdio>
 #include <cstring>
+
+static bool Send(const RwvkScreen &draw)
+{
+    if (PortTrySend(RWVK_SCREEN, &draw, sizeof(draw)) == RWVK_STREAM_OK) return true;
+    fprintf(stderr, "rwvk: rejected 2D draw (%u vertices, %u indices)\n", draw.vertexCount, draw.indexCount);
+    return false;
+}
 
 namespace {
 static_assert(sizeof(RwIm2DVertex) == RWVK_SCREEN_VERTEX && offsetof(RwIm2DVertex, emissiveColor) == 16 &&
@@ -48,7 +56,7 @@ RwBool Submit(RwPrimitiveType type, RwIm2DVertex *vertices, RwInt32 count, RwImV
     draw.indexCount = n;
     draw.flags = PortScreenMaterial(draw.block.fog, &draw.block.alphaRef);
     Transform(target, draw.block);
-    return LibrwQueueScreen(&draw);
+    return Send(draw);
 }
 
 RwBool Primitive(RwPrimitiveType type, RwIm2DVertex *vertices, RwInt32 count)
@@ -81,7 +89,7 @@ bool PortScreenQuad(const LibrwRasterQuad *q)
     draw.vertices = v;
     draw.vertexCount = 4;
     draw.block.scale[0] = draw.block.scale[1] = 1; // Already in clip space, with no depth test.
-    return LibrwQueueScreen(&draw);
+    return Send(draw);
 }
 
 void PortInitIm2D(RwDevice *device)

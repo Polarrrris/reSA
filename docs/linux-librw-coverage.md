@@ -171,15 +171,15 @@ The table groups the 59 M1 inputs by SDK directory. The GLES2 and Vulkan targets
 compile `rq/RQBackendTable.cpp`. An object with no strong global definitions, such as
 `drvequat.cpp`, is not a migrated feature.
 
-| SDK group | M1 | After 3D | Boundary to preserve |
+| SDK group | M1 | After M2 | Boundary to preserve |
 |---|---:|---:|---|
 | `driver/mbr` | 9 | 0 | |
 | `gl2toes2` | 19 | 0 | |
 | `plugin` | 3 | 0 | |
 | `world/pipe` | 4 | 0 | |
-| `rq` common | 8 | 7 | Dispatch, the backend table, command and buffer ownership |
-| `rq/es2` | 8 | 1 | Shader source builder; the GLES2 backend is linked in the off builds only |
-| `rq/vulkan` | 8 | 8 | Vulkan execution, staging, resource and shader lifetime |
+| `rq` common | 8 | 0 | |
+| `rq/es2` | 8 | 0 | |
+| `rq/vulkan` | 8 | 0 | |
 
 1. **Skin (first batch).** Exercise `librw_engine_abi` for both spaces, different atomics
    sharing a hierarchy, invalid palettes, four weights, optional normals and stride guards.
@@ -283,22 +283,31 @@ compile `rq/RQBackendTable.cpp`. An object with no strong global definitions, su
    matrices and environment maps never do. The stream interface is V4: rebuild both sides together.
    Registry-on builds need `GTASA_RWVK_DIR` and link no GLES backend; GLES stays in the off builds.
 
-9. **3D drawing (ninth batch).** Registry-on builds compile nothing from RWMBR but `rq`. The replacements are in
+9. **3D drawing (ninth batch).** The replacements are in
    `renderer/`: `render_state.cpp` (D3D9 render states), `draw_state.cpp` (what a draw takes besides its vertices),
    `mesh_pipe.cpp` (atomic and sector nodes), `mesh_lights.cpp`, `mesh_skin.cpp`, `mesh_matfx.cpp` and `custom_pipes.cpp`.
-   `librw/draw.cpp` sends Im3D. Each draw is one `RWVK_MESH` record; `librw/mesh_draw.cpp` records it on the render thread.
+   `librw/draw.cpp` sends Im3D. Each draw is one `RWVK_MESH` record; `vulkan/draw.cpp` records it on the render thread.
 
    The producer writes `portDraw.block` directly. The stream compares it with the last block it accepted and sends the rows
    that differ, so there are no dirty flags to keep. A bone palette is sent when its serial changes. A geometry is one GPU
    buffer until it is locked; from then on its vertices stay on the producer's side and travel with every draw, as the
    day and night buildings change theirs all the time.
 
-   Texture stage 1 is bound through `RQTexture::Select(1)` before the draw. `Overlay` in `mesh_matfx.cpp` puts back the
+   Texture stage 1 is bound through `PortSelectTexture` before the draw. `Overlay` in `mesh_matfx.cpp` puts back the
    states of a second pass. Local lights only switch lighting on: the game turns its point lights into directional ones.
 
    `librw_mesh` covers the producer's rules, `librw_dispatch` the record, and `librw_mesh_gpu` compares every variant with the
    emulator's generated shader on a real device. Run the last one in the GPU sandbox after any change to `mesh.vert` or
-   `mesh.frag` (then `shaders/mesh.sh`). The stream interface is V5.
+   `mesh.frag` (then `shaders/mesh.sh`).
+
+10. **Vulkan host (tenth batch).** Registry-on builds compile nothing from RWMBR. `renderer/vulkan/queue.h` is the producer's
+   only way to the render thread and `texture.h` its handles. Every command takes the stream; without a thread each is
+   drained before the call returns. `device.cpp` picks the device and paces the swap; the fork owns memory, frames,
+   swapchain images and modules. Pipelines are found on disk by the program's name (`programs.txt`), so change the name in
+   `draw.cpp` with a shader's inputs. `PortTarget` keeps its depth first: the stream tells a target from its color by address.
+
+   The entries above describe steps on the way. Files they name under RWMBR or `librw/` as registry-on no longer are.
+   Run `librw_vk.sh` with and without `GTASA_LIBRW_WORKER=0`, the handoff probe, and the validation layer after a change here.
 
 `gl2toes2` symbols imported by objects outside `gl2toes2` and `rq`: 0 (58 from 12 objects before the ninth batch, 66 from 14
 before the eighth).

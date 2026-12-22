@@ -4,20 +4,10 @@
 #include "RQRenderTarget.h"
 #include "RQVector.h"
 #include "RenderQueue.h"
-#ifdef GTASA_LIBRW_RASTER
-#include "../../../OSWrapper/OS_BASE/OS/OSSystem.h"
-#endif
-#ifdef GTASA_WITH_RWVK
-#include "stream.h"
-#endif
 
-#ifdef GTASA_LIBRW_RASTER
-#include "dxt_adapter.h"
-#else
 // defined in DXTTextureSwizzler.cpp
 void *ConvertDXTToRaw8888(const void *src, RQTextureFormat format, unsigned int w, unsigned int h);
 void *ConvertDXTToRaw16(const void *src, RQTextureFormat format, unsigned int w, unsigned int h);
-#endif
 
 RQTexture *RQTexture::selected[4];
 RQRenderTarget *RQRenderTarget::selected;
@@ -29,11 +19,6 @@ void RQTexture::SetAniso(RQAnisoMode withAniso)
         anisoMode = withAniso;
         if (RQHasCap(RQC_Aniso))
         {
-#ifdef GTASA_WITH_RWVK
-            const RwvkSampling sample = {this, RWVK_ANISO, uint32_t(withAniso), uint32_t(0)};
-            if (LibrwSend(RWVK_SET_SAMPLER, sample))
-                return;
-#endif
             renderQueue->QueueCommand(rqTextureAniso);
             {
                 const RQTexture *send = this;
@@ -54,11 +39,6 @@ void RQTexture::SetWrap(RQWrapMode x, RQWrapMode y)
     {
         xWrap = x;
         yWrap = y;
-#ifdef GTASA_WITH_RWVK
-        const RwvkSampling sample = {this, RWVK_WRAP, uint32_t(xWrap), uint32_t(yWrap)};
-        if (LibrwSend(RWVK_SET_SAMPLER, sample))
-            return;
-#endif
         renderQueue->QueueCommand(rqTextureWrap);
         {
             const RQTexture *send = this;
@@ -83,11 +63,6 @@ void RQTexture::SetMipMode(RQMipMode mode)
     if (mode != mipMode)
     {
         mipMode = mode;
-#ifdef GTASA_WITH_RWVK
-        const RwvkSampling sample = {this, RWVK_FILTER, uint32_t(mode), uint32_t(0)};
-        if (LibrwSend(RWVK_SET_SAMPLER, sample))
-            return;
-#endif
         renderQueue->QueueCommand(rqTextureMipMode);
         {
             const RQTexture *send = this;
@@ -138,10 +113,6 @@ void RQTexture::GetMipDimensions(unsigned int mipLevel, int &x, int &y) const
 
 unsigned int RQTexture::GetTextureSize(unsigned int w, unsigned int h, RQTextureFormat format)
 {
-#ifdef GTASA_LIBRW_RASTER
-    if (format >= TF_DXT1 && format <= TF_DXT5)
-        return LibrwDxtBytes(DxtFormat(format), w, h);
-#endif
     switch (format)
     {
     case TF_RGBA_8888:
@@ -246,10 +217,6 @@ unsigned int RQTexture::GetNumComponents() const
 
 void RQRenderTarget::Viewport(int x, int y, unsigned int width, unsigned int height)
 {
-#ifdef GTASA_WITH_RWVK
-    if (LibrwSend(RWVK_VIEWPORT, RwvkViewport{x, y, width, height}))
-        return;
-#endif
     renderQueue->QueueCommand(rqTargetViewport);
     {
         const int send = x;
@@ -272,15 +239,6 @@ void RQRenderTarget::Viewport(int x, int y, unsigned int width, unsigned int hei
 
 void RQRenderTarget::Clear(unsigned int flags, float *color, float depth, int stencil)
 {
-#ifdef GTASA_WITH_RWVK
-    if (LibrwThreaded())
-    {
-        RwvkClear clear = {flags, {}, depth, stencil, {}};
-        memcpy(clear.color, color, sizeof(clear.color));
-        LibrwQueueCommand(RWVK_CLEAR, &clear, sizeof(clear));
-        return;
-    }
-#endif
     renderQueue->QueueCommand(rqTargetClear);
     {
         const unsigned int send = flags;
@@ -300,44 +258,6 @@ void RQRenderTarget::Clear(unsigned int flags, float *color, float depth, int st
     }
     renderQueue->ApplyQueued();
 }
-
-#ifdef GTASA_LIBRW_RASTER
-static void QueueScissor(int x, int y, int width, int height)
-{
-    const int rect[] = {x, y, width, height};
-    renderQueue->QueueCommand(rqTargetScissor);
-    renderQueue->QueueData(rect, sizeof(rect));
-    renderQueue->ApplyQueued();
-}
-
-void RQRenderTarget::ClearRect(unsigned flags, float *color, float depth, int stencil,
-                               int x, int y, int width, int height)
-{
-    // Reader rectangles are top-origin pixels on the selected target, not the window.
-    // Never send an empty intersection: zero is the queue's scissor-disable sentinel.
-    const int w = selected ? selected->GetWidth() : OS_ScreenGetWidth();
-    const int h = selected ? selected->GetHeight() : OS_ScreenGetHeight();
-    if (x < 0 || y < 0 || x >= w || y >= h || width <= 0 || height <= 0)
-        return;
-    width = RQMin(width, w - x);
-    height = RQMin(height, h - y);
-    if (width == w && height == h)
-        return Clear(flags, color, depth, stencil);
-#ifdef GTASA_WITH_RWVK
-    // The worker drains a different FIFO. Keep the rectangle and clear in one record.
-    if (LibrwThreaded())
-    {
-        RwvkClear clear = {flags, {}, depth, stencil, {x, h - y - height, width, height}};
-        memcpy(clear.color, color, sizeof(clear.color));
-        LibrwQueueCommand(RWVK_CLEAR, &clear, sizeof(clear));
-        return;
-    }
-#endif
-    QueueScissor(x, y, width, height);
-    Clear(flags, color, depth, stencil);
-    QueueScissor(0, 0, 0, 0);
-}
-#endif
 
 void RQTexture::ConvertToRaw32(unsigned char *rawData, unsigned char *srcData, unsigned int w, unsigned int h,
                                RQTextureFormat format)
@@ -393,13 +313,9 @@ void RQTexture::ConvertToRaw32(unsigned char *rawData, unsigned char *srcData, u
     case TF_DXT3:
     case TF_DXT5:
     {
-#ifdef GTASA_LIBRW_RASTER
-        LibrwDecodeDXT(DxtFormat(format), w, h, srcData, GetTextureSize(w, h, format), rawData, size_t(w) * h * 4, 4);
-#else
         void *toFree = ConvertDXTToRaw8888(srcData, format, w, h);
         memcpy(rawData, toFree, numPixels * 4);
         free(toFree);
-#endif
         break;
     }
     default:
@@ -437,13 +353,9 @@ void RQTexture::ConvertToRaw16(unsigned char *rawData, unsigned char *srcData, u
     case TF_DXT3:
     case TF_DXT5:
     {
-#ifdef GTASA_LIBRW_RASTER
-        LibrwDecodeDXT(DxtFormat(format), w, h, srcData, GetTextureSize(w, h, format), rawData, size_t(w) * h * 2, 2);
-#else
         void *toFree = ConvertDXTToRaw16(srcData, format, w, h);
         memcpy(rawData, toFree, numPixels * 2);
         free(toFree);
-#endif
         break;
     }
     default:

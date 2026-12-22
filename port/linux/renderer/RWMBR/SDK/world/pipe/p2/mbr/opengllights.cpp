@@ -21,7 +21,6 @@ struct _rpOpenGLLightData
 
 static RwInt32 rpOpenGLLightOffset;
 
-
 static RwUInt32 openglLightsMaxLights;
 
 static RwBool openglUseAmbientLight;
@@ -89,7 +88,6 @@ static int openglLightGetIndex(const RpLight *light)
 
     return lightData->index < rpOPENGLMAXLIGHTS ? lightData->index : -1;
 }
-
 
 void _rwOpenGLLightEnableIndex(RwUInt32 index, RwBool enable)
 {
@@ -698,7 +696,6 @@ static void *openglLightDestructor(void *object, RwInt32 offsetInObject, RwInt32
 
     return object;
 }
-
 
 static void openglApplyDirectionalLight(const RpLight *light, const RwUInt32 lightIdx)
 {
