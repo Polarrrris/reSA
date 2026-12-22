@@ -40,10 +40,16 @@ static RwResEntry *create(void *object, void *owner, RwResEntry **slot, const Rp
                           const _rxOpenGLAllInOnePrivateData *pipe, const RwUInt32 *primitives,
                           RwResEntryDestroyNotify destroy)
 {
-    const RwUInt32 flags = source->flags & rpMESHHEADERPRIMMASK;
-    if (flags >= sizeof(RPMESHGLOBAL(meshFlagsToPrimType))) return NULL;
-    RwUInt32 type = RpMeshHeaderGetPrimType(source);
-    if (!type || type > rwPRIMTYPEPOINTLIST) return NULL;
+    RwUInt32 type;
+    switch (source->flags & rpMESHHEADERPRIMMASK) {
+    case 0: type = rwPRIMTYPETRILIST; break;
+    case rpMESHHEADERTRISTRIP: type = rwPRIMTYPETRISTRIP; break;
+    case rpMESHHEADERTRIFAN: type = rwPRIMTYPETRIFAN; break;
+    case rpMESHHEADERLINELIST: type = rwPRIMTYPELINELIST; break;
+    case rpMESHHEADERPOLYLINE: type = rwPRIMTYPEPOLYLINE; break;
+    case rpMESHHEADERPOINTLIST: type = rwPRIMTYPEPOINTLIST; break;
+    default: return NULL;
+    }
     RwInt32 bytes = sizeof(RxOpenGLResEntryHeader) + source->numMeshes * sizeof(RxOpenGLMeshInstanceData);
     RwResEntry *entry = RwResourcesAllocateResEntry(owner, slot, bytes, destroy);
     if (!entry) return NULL;

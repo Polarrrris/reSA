@@ -744,7 +744,7 @@ if(GTASA_LIBRW_DIR)
                          ${ROOT}/src/Game/Renderer/2dEffect.cpp ${ROOT}/src/Game/Collision/CollisionPlugin.cpp)
       set_property(SOURCE ${record_sources} APPEND PROPERTY COMPILE_DEFINITIONS GTASA_LIBRW_RECORDS)
       set_property(SOURCE ${record_sources} APPEND PROPERTY INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/librw")
-      set_source_files_properties(librw/rx_abi.c librw/resources_abi.c librw/sector_abi.c librw/usage_abi.c
+      set_source_files_properties(librw/rx_abi.c librw/resources_abi.c
                                   PROPERTIES COMPILE_DEFINITIONS GTASA_LIBRW_OBJECT_ABI)
       set(object_abi_sources
                              platform/osw_linux.cpp
@@ -758,22 +758,10 @@ if(GTASA_LIBRW_DIR)
       set_source_files_properties(${native_sources} PROPERTIES INCLUDE_DIRECTORIES "${GTASA_RWVK_DIR}"
                                   COMPILE_DEFINITIONS RW_NULL COMPILE_OPTIONS "-std=gnu++11;-fvisibility=hidden")
       add_library(gtasa_registry OBJECT ${native_sources} librw/mesh_entry.c librw/game_records.c
-                  librw/object_abi.c librw/graph_abi.c librw/geometry_abi.c librw/mesh_abi.c librw/mesh_topology.c
-                  librw/dictionary_abi.c librw/attach_abi.c
-                  librw/keyframe_abi.c librw/hierarchy_abi.c
+                  librw/dictionary_abi.c librw/attach_abi.c librw/keyframe_abi.c librw/hierarchy_abi.c
                   librw/animation_abi.c librw/uv_animation.c librw/uv_math.c librw/uv_material.c
-                  librw/camera_abi.c librw/camera_projection.c librw/camera_links.c
-                  librw/camera_view.c librw/clumps_abi.c
-                  librw/fx_abi.c librw/fx_stream.c
-                 
-                  librw/immediate_abi.c librw/lights_abi.c
-                  librw/plugins_abi.c
-                  librw/materials_abi.c librw/material_list.c librw/resources_abi.c librw/rx_abi.c
-                  librw/sector_abi.c librw/usage_abi.c librw/device_light_abi.c
-                  librw/dxt.c librw/world_abi.c
-                  librw/world_links.c librw/world_stream.c)
-      set_property(SOURCE librw/world_abi.c librw/world_links.c librw/world_stream.c librw/clumps_abi.c
-                   APPEND PROPERTY COMPILE_OPTIONS "-iquote${ROOT}/src/RenderWare/world")
+                  librw/fx_abi.c librw/fx_stream.c librw/immediate_abi.c librw/plugins_abi.c
+                  librw/resources_abi.c librw/rx_abi.c librw/device_light_abi.c librw/dxt.c)
       if(NOT GTASA_PORT_SANITIZE) # Its runtime is in the executable.
         target_link_options(gtasa_librw_ui PRIVATE -Wl,-z,defs)
       endif()

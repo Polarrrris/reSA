@@ -8,7 +8,6 @@ extern "C" {
 #include "../librw/pools.h"
 #include "RenderWare/src/plcore/badevice.h"
 #include "../librw/attach_abi.h"
-#include "../librw/camera_abi.h"
 #include "../librw/immediate_abi.h"
 #include "../librw/resources_abi.h"
 #include "RenderWare/src/pipe/p2/bapipe.h"
@@ -20,7 +19,8 @@ extern "C" {
 extern "C" { __attribute__((visibility("default"))) void *RwEngineInstance; }
 
 namespace {
-static_assert(offsetof(RwGlobals, curCamera) == sizeof(rw::Engine), "RwGlobals starts with rw::Engine");
+static_assert(offsetof(RwGlobals, curWorld) == offsetof(rw::Engine, currentWorld) &&
+              offsetof(RwGlobals, renderFrame) == sizeof(rw::Engine), "RwGlobals starts with rw::Engine");
 const size_t own = sizeof(rw::Engine), globals = sizeof(RwGlobals) - own;
 
 RwGlobals closed; // The globals before the engine opens and after it closes.
@@ -59,8 +59,7 @@ void *systemCalloc(size_t n, size_t bytes, RwUInt32) { return calloc(n, bytes); 
 
 bool attachModules()
 {
-    return LibrwRegisterCameras() &&
-           RwEngineRegisterPlugin(sizeof(rwPipeGlobals), rwID_PIPEMODULE, _rwRenderPipelineOpen,
+    return RwEngineRegisterPlugin(sizeof(rwPipeGlobals), rwID_PIPEMODULE, _rwRenderPipelineOpen,
                                   _rwRenderPipelineClose) >= 0 &&
            RwEngineRegisterPlugin(sizeof(rwImmediGlobals), rwID_IMMEDIATEMODULE, _rwIm3DOpen, _rwIm3DClose) >= 0 &&
            RwEngineRegisterPlugin(sizeof(rwResourcesGlobals), rwID_RESOURCESMODULE, _rwResourcesOpen,
@@ -99,7 +98,6 @@ NATIVE RwBool LibrwBindGameEngine(rwFnFopen open, RwBool, LibrwFrameImport)
     PortDescribeHAnim();
     PortDescribeSkin();
     PortDescribeFX();
-    PortDescribeWorld();
     PortDescribeUV();
     return TRUE;
 }
@@ -175,6 +173,7 @@ NATIVE RwBool RwEngineInit(const RwMemoryFunctions *memory, RwUInt32, RwUInt32 a
     rw::MemoryFunctions functions = {allocate, resize, release, NULL, NULL};
     if (rw::Engine::init(&functions)) {
         native::registerRasters();
+        native::registerScene();
         if (attachModules()) {
             closed.engineStatus = rwENGINESTATUSINITED;
             return TRUE;
@@ -223,6 +222,7 @@ NATIVE RwBool RwEngineOpen(RwEngineOpenParams *params)
     }
     _rwDeviceSystemRequest(&device.driver, rwDEVICESYSTEMSTANDARDS, RWSRCGLOBAL(stdFunc), NULL,
                            sizeof(RWSRCGLOBAL(stdFunc)) / sizeof(*RWSRCGLOBAL(stdFunc)));
+    native::bindCameras();
     RWSRCGLOBAL(engineStatus) = rwENGINESTATUSOPENED;
     return TRUE;
 }

@@ -2,7 +2,6 @@
 #include "matfx_pipeline.h"
 #include "attach_abi.h"
 #include "registry.h"
-#include "sector_abi.h"
 #include <rpcriter.h>
 #include <string.h>
 #include <stdint.h>
@@ -10,7 +9,7 @@
 #define ABI __attribute__((visibility("default")))
 ABI RwInt32 MatFXMaterialDataOffset;
 ABI RwMatFXInfo MatFXInfo;
-static RwInt32 atomicOffset, sectorOffset, blockSize = 128, preallocate = 1;
+static RwInt32 atomicOffset, blockSize = 128, preallocate = 1;
 static RwFreeList pool;
 ABI void RpMatFXMaterialDataSetFreeListCreateParams(RwInt32 count, RwInt32 blocks)
 {
@@ -28,7 +27,7 @@ static void *start(void *instance, RwInt32 offset, RwInt32 size)
             return NULL;
         }
         MatFXInfo.MaterialData = list;
-        LibrwFXHost host = {MatFXMaterialDataOffset, atomicOffset, sectorOffset, list,
+        LibrwFXHost host = {MatFXMaterialDataOffset, atomicOffset, 0, list,
                             LibrwMatFXAtomicPipeline(), LibrwMatFXSectorPipeline()};
         LibrwBindFX(&host);
     }
@@ -224,11 +223,6 @@ static RwStream *readAtomic(RwStream *s, RwInt32 n, void *o, RwInt32 offset, RwI
     RwInt32 enabled;
     return n == 4 && RwStreamReadInt32(s, &enabled, 4) && (!enabled || RpMatFXAtomicEnableEffects(o)) ? s : NULL;
 }
-static RwStream *readSector(RwStream *s, RwInt32 n, void *o, RwInt32 offset, RwInt32 size)
-{
-    RwInt32 enabled;
-    return n == 4 && RwStreamReadInt32(s, &enabled, 4) && (!enabled || RpMatFXWorldSectorEnableEffects(o)) ? s : NULL;
-}
 ABI void PortDescribeFX(void)
 {
     const LibrwModulePlan plan = {
@@ -236,8 +230,7 @@ ABI void PortDescribeFX(void)
         .extensions = {
             {LibrwMaterialRegistry(), sizeof(rpMatFXMaterialData *), &MatFXMaterialDataOffset,
              reset, destroy, copy, readMaterial, writeMaterial, materialSize},
-            {LibrwRpAtomicRegistry(), sizeof(RwBool), &atomicOffset, reset, reset, copyFlag, readAtomic, writeFlag, flagSize},
-            {LibrwSectorRegistry(), sizeof(RwBool), &sectorOffset, reset, reset, copyFlag, readSector, writeFlag, flagSize}},
+            {LibrwRpAtomicRegistry(), sizeof(RwBool), &atomicOffset, reset, reset, copyFlag, readAtomic, writeFlag, flagSize}},
     };
     LibrwDescribeModule(LIBRW_FX_MODULE, &plan);
 }

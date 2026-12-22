@@ -47,4 +47,6 @@ namespace native {
 void error(RwInt32 code, RwUInt32 plugin = rwID_COREPLUGIN);
 // Give each rw:: list the size of PC's structure, before the first registration.
 void sizeObjects();
+void registerScene(); // PC's own fields, which follow librw's.
+void bindCameras();
 }

@@ -1365,11 +1365,11 @@ typedef RwFreeList *(*RwMemoryFreeFn)(RwFreeList *, void *);
 
 struct RwGlobals
 {
-#ifdef GTASA_LIBRW_NATIVE
-    void *librw[42]; /* rw::Engine: RwEngineInstance is rw::engine. */
-#endif
     void *curCamera;
     void *curWorld;
+#ifdef GTASA_LIBRW_NATIVE
+    void *librw[40]; /* rw::Engine, from curCamera on: RwEngineInstance is rw::engine. */
+#endif
     RwUInt16 renderFrame;
     RwUInt16 lightFrame;
     RwUInt16 pad[2];

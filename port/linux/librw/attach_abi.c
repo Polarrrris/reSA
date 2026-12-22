@@ -1,6 +1,4 @@
 #include "attach_abi.h"
-#include "device_light_abi.h"
-#include "usage_abi.h"
 #include "registry.h"
 #include "plugins_abi.h"
 #include <rpuvanim.h>
@@ -38,14 +36,12 @@ static RwBool attach(LibrwModule id)
     }
     for (unsigned i = 0; i < 3 && plan->finish[i]; ++i)
         if (!plan->finish[i]()) return FALSE;
-    if (id == LIBRW_WORLD_MODULE && (!LibrwDeviceLightAttach() || !LibrwUsageAttach())) return FALSE;
     if (plan->publish) plan->publish();
     return TRUE;
 }
 ATTACH_ABI RwBool RtAnimInitialize(void) { return attach(LIBRW_ANIMATION_MODULE); }
 ATTACH_ABI RwBool RpSkinPluginAttach(void) { return attach(LIBRW_SKIN_MODULE); }
 ATTACH_ABI RwBool RpMatFXPluginAttach(void) { return attach(LIBRW_FX_MODULE); }
-ATTACH_ABI RwBool RpWorldPluginAttach(void) { return attach(LIBRW_WORLD_MODULE); }
 ATTACH_ABI RwBool RpUVAnimPluginAttach(void) { return attach(LIBRW_UV_MODULE); }
 ATTACH_ABI RwBool RpHAnimPluginAttach(void)
 {
