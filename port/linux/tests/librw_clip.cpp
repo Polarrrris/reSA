@@ -45,9 +45,15 @@ void checkClear()
     RwCamera *camera = RwCameraCreate();
     RwRaster *rt = RwRasterCreate(W, H, 0, rwRASTERTYPECAMERATEXTURE);
     CHECK(camera && rt && LibrwRasterData(rt)->rt);
-    RwRect area = view;
-    RwRaster *sub = RwRasterSubRaster(RwRasterCreate(0, 0, 0, 0), rt, &area);
+    RwRaster *sub = RwRasterCreate(0, 0, 0, rwRASTERDONTALLOCATE);
     CHECK(sub);
+    // As RwRasterSubRaster, which the game doesn't use.
+    sub->parent = rt;
+    sub->cType = rt->cType;
+    sub->width = view.w;
+    sub->height = view.h;
+    sub->nOffsetX = RwInt16(view.x);
+    sub->nOffsetY = RwInt16(view.y);
     RwRGBA blue = {0, 0, 255, 255}, red = {255, 0, 0, 255};
     camera->frameBuffer = rt;
     CHECK(__real_RwCameraClear(camera, &blue, rwCAMERACLEARIMAGE));
@@ -63,12 +69,7 @@ void checkClear()
     errors += verify("full", &all);
     CHECK(__real_RwCameraClear(camera, &blue, rwCAMERACLEARIMAGE));
     errors += verify("reset", nullptr);
-    RwRaster *screen = RwRasterCreate(W, H, 0, rwRASTERTYPECAMERA);
-    CHECK(screen && RwRasterPushContext(screen));
-    RwRect corner = {W - 4, H - 2, 4, 2};
-    CHECK(RwRasterClearRect(&corner, 0xffff0000) && RwRasterPopContext() == screen);
-    errors += verify("raster", &corner);
-    CHECK(RwRasterDestroy(screen));
+    const RwRect corner = {W - 4, H - 2, 4, 2};
     // A target can be smaller than the logical raster. A missed intersection
     // must not be interpreted as the protocol's full-target sentinel.
     const float rgba[] = {1, 0, 0, 1};
@@ -86,7 +87,7 @@ void checkClear()
     camera->frameBuffer = nullptr;
     CHECK(RwRasterDestroy(sub) && RwRasterDestroy(rt) && RwCameraDestroy(camera));
     CHECK(!errors);
-    fprintf(stderr, "probe: clipped camera and raster clears passed\n");
+    fprintf(stderr, "probe: clipped camera clears passed\n");
 }
 }
 

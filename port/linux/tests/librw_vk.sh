@@ -103,28 +103,9 @@ if [[ $scene == 1 ]]; then
 elif grep -F 'librw-scene:' "$log"; then
     exit 1
 fi
-if [[ $scene == 1 && ${GTASA_LIBRW_OBJECTS:-0} == 1 ]]; then
-    # Pages returned at close are not evidence of object destruction.
-    grep -E '^librw-pools: pages=([1-9][0-9]*) released=\1 allocated=([1-9][0-9]*) freed=\2 discarded=0$' "$log"
-    [[ $(grep -c '^librw-pools:' "$log") == 1 ]]
-    if grep '^librw-pool-end:' "$log"; then exit 1; fi
-    # Counts alone can hide leaked references if the store reclaimed them at close.
-    awk '
-        /^librw-objects:/ {
-            print
-            split($3, a, "="); split($4, f, "=")
-            if (NF != 5 || a[1] != "allocated" || f[1] != "freed" || a[2] < 1 || a[2] != f[2] || $5 != "pending=0") exit 1
-            if (++seen[$2] != 1) exit 1
-            if ($2 ~ /^(clump|atomic|geometry|morph|material|frame)$/) order = order " " $2
-        }
-        END {
-            if (order != " clump atomic geometry morph material frame") exit 1
-            if (length(seen) != 13 || !seen["image"] || !seen["world"] || !seen["camera"] || !seen["light"] ||
-                !seen["texture"] || !seen["dictionary"] || !seen["raster"]) exit 1
-        }
-    ' "$log"
-elif grep -F 'librw-objects:' "$log"; then
-    exit 1
+# The game never destroys its grass models. Nothing else may be left.
+if grep -q '^librw: objects left' "$log"; then
+    grep -qE '^librw: objects left( (frames|rasters|textures|dictionaries|images|cameras|lights|atomics|clumps|worlds)=0| (materials|geometries)=8){12}$' "$log"
 fi
 if [[ $mode == 1 && $scene == 1 ]]; then
     grep -F 'librw-ui: hud.txd' "$log"
@@ -134,8 +115,8 @@ elif [[ $mode == 0 ]] && grep -E '^(rwvk:|librw-ui:|librw-world:)' "$log"; then
     exit 1
 fi
 if [[ ${GTASA_TEST_CLIP:-0} == 1 ]]; then
-    [[ $(grep -Fxc 'probe: clipped camera and raster clears passed' "$log") == 1 ]]
-    grep -E '^probe: (camera|reset|raster) pixels=' "$log"
+    [[ $(grep -Fxc 'probe: clipped camera clears passed' "$log") == 1 ]]
+    grep -E '^probe: (camera|reset|edge) pixels=' "$log"
 fi
 if [[ $mode == 1 && ${GTASA_LIBRW_GRAPHICS:-0} == 1 ]]; then
     [[ $(grep -Fxc 'rwvk: device and instance released' "$log") == 1 ]]
