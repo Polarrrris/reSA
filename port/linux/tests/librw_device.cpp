@@ -68,13 +68,6 @@ void PortSetView(const float projection[16], const float view[16])
     memcpy(sent[1], view, sizeof(sent[1]));
     memcpy(sent[2], RQMatrix::Identity.arr, sizeof(sent[2])); // It resets the world's.
 }
-bool LibrwQueueState(RQCommand command, unsigned a, unsigned, unsigned)
-{
-    if (command == rqSetWindingOrder) trace += a == WO_CW ? "cw " : "ccw ";
-    else if (command == rqEnableDepthWrite) trace += a ? "z1 " : "z0 ";
-    else assert(false);
-    return true;
-}
 
 // Sizes only have to tell levels and formats apart here.
 uint32_t PortTextureBytes(PortFormat f, uint32_t w, uint32_t h) { return w * h * (f == PORT_RGBA8 ? 4 : 1); }
