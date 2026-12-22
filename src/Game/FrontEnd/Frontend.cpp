@@ -449,6 +449,11 @@ void CMenuManager::DrawFrontEnd()
     DrawBackground();
 }
 
+bool8 CMenuManager::IsMapScreen()
+{
+    return CurrentScreen == SCR_MAP;
+}
+
 void CMenuManager::DrawBackground()
 {
     if (!TexturesLoaded)
@@ -536,6 +541,14 @@ void CMenuManager::DrawBackground()
         case SPRITEI_MENU_BACKGROUND8:
             BackGroundBox = CRect(RsGlobal.screenWidth - StretchX(300.0f), 0.0f, RsGlobal.screenWidth, StretchY(200.0f));
             break;
+        }
+        // the pictures at PC's right edge are at the screen's own on a wider screen, where the menu is a 4:3 box in
+        // the middle (drawMenu), as PC's were; Audio's stays in the middle
+        if (backgroundToDraw != SPRITEI_MENU_BACKGROUND5)
+        {
+            const float ToScreenEdge = RsGlobal.screenWidth * (1.0f / CSprite2d::ms_fScreenXScale - 1.0f) * 0.5f;
+            BackGroundBox.left += ToScreenEdge;
+            BackGroundBox.right += ToScreenEdge;
         }
     }
 

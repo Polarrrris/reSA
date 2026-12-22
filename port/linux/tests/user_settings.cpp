@@ -360,7 +360,7 @@ static void TestImport()
     const char *pairs[][2] = {{"Renderer", "vulkan"}, {"Display", "1"},       {"FrameLimit", "60"},
                               {"AllowTearing", "1"},  {"FXAA", "1"},          {"SmoothGradients", "0"},
                               {"SkipIntro", "1"},     {"MouseSmoothing", "20"}, {"CrashReportShown", "crash-x.txt"},
-                              {"MenuStyle", "0"},     {"SomeOldSetting", "2"}};
+                              {"PS2Menu", "1"},       {"SomeOldSetting", "2"}};
     for (size_t i = 0; i < sizeof(pairs) / sizeof(pairs[0]); i++) {
         CLegacySetting setting;
         setting.name = pairs[i][0];
@@ -383,7 +383,7 @@ static void TestImport()
     CHECK(Value(document, "Game", "SkipIntro") == "1");
     CHECK(Value(document, "Controls", "MouseSmoothing") == "20");
     CHECK(Value(document, "Port", "CrashReportShown") == "crash-x.txt");
-    CHECK(Value(document, "Display", "MenuStyle") == "0");  // #5680's
+    CHECK(Value(document, "Display", "PS2Menu") == "1");
     CHECK(Value(document, "Port", "SomeOldSetting") == "2");  // a name it doesn't know, as it is
     CHECK(Value(document, "Port", "ImportedVideoMode") == "7");
     CHECK(Value(document, "Audio", "RadioStation") == "7");

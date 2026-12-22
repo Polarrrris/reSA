@@ -54,9 +54,9 @@ const int *GetRedefineActions(bool8 bOnFoot, Int32 *pCount);
 const char *GetControllerActionTextKey(Int32 Action, bool8 bOnFoot);
 Int32 GetControllerActionOfRow(Int32 Row, bool8 bOnFoot);
 
-// The setting: sa.ini's [Display] MenuStyle (UserSettings.cpp, docs/settings.md; ReadRegistryNumber's "MenuStyle",
-// which an older registry or settings.ini value was imported from), 1 for the PS2's, 0 for PC's, anything else or none
-// for the PS2's (the default); a file without it gets "1" written, so the choice is there to find. Read once
+// The setting: sa.ini's [Display] PS2Menu (UserSettings.cpp, docs/settings.md), 1 for the PS2's; 0, anything else or none
+// for PC's, the default. sa_modern's is MenuStyle, whose default is the PS2's and is written to every sa.ini, so an old
+// file's says nothing about a choice: it isn't read. Read once
 static int8 ChosenMenuStyle = -1;
 
 bool8 GetMenuStylePS2()
@@ -64,11 +64,11 @@ bool8 GetMenuStylePS2()
     if (ChosenMenuStyle < 0)
     {
         int32 value;
-        ChosenMenuStyle = 1;
-        if (!ReadRegistryNumber("MenuStyle", &value))
-            WriteRegistryString("MenuStyle", "1");
-        else if (value == 0)
-            ChosenMenuStyle = 0;
+        ChosenMenuStyle = 0;
+        if (!ReadRegistryNumber("PS2Menu", &value))
+            WriteRegistryString("PS2Menu", "0");
+        else if (value == 1)
+            ChosenMenuStyle = 1;
     }
     return ChosenMenuStyle != 0;
 }
@@ -76,7 +76,7 @@ bool8 GetMenuStylePS2()
 void SetMenuStylePS2(bool8 bPS2)
 {
     ChosenMenuStyle = bPS2 ? 1 : 0;
-    WriteRegistryString("MenuStyle", bPS2 ? "1" : "0");
+    WriteRegistryString("PS2Menu", bPS2 ? "1" : "0");
     UseMenuStyleTable();
 }
 
@@ -160,6 +160,41 @@ static const PS2Page PS2Pages[] = {
           {MENUOPT_ONOFF_INVERT_CONTROLS, "FEC_ILU", TI_OPTION, SCR_PS2_CONTROLS, 0, 0, 0, {MENU_ALIGN_LEFT, 0}},
           {MENUOPT_JUMP, "FEO_CON", TI_ENTER, SCR_CONTROLLER_CONFIG_PC, 0, 57, 352, {MENU_ALIGN_LEFT, 0}},
       }}},
+    // #5683's Graphics, Other and Screen's Restore Defaults, whose places in PC's table have PC's Advanced, this port's
+    // Other and PC's Display Setup's Restore Defaults
+    {SCR_DISPLAY_ADVANCED,
+     {"FED_GFX",
+      SCR_DISPLAY,
+      1,
+      {
+          {MENUOPT_SLIDER_LOD, "FEM_LOD", TI_OPTION, SCR_DISPLAY_ADVANCED, 0, 57, 127, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_FX_QUALITY, "FED_FXQ", TI_OPTION, SCR_DISPLAY_ADVANCED, 0, 0, 0, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_ANTIALIASING, "FED_AAS", TI_OPTION, SCR_DISPLAY_ADVANCED, 0, 0, 0, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_ONOFF_MIPMAP, "FED_MIP", TI_OPTION, SCR_DISPLAY_ADVANCED, 0, 0, 0, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_ONOFF_SMOOTH_GRADIENTS, "FED_SMG", TI_OPTION, SCR_DISPLAY_ADVANCED, 0, 0, 0, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_JUMP, "FET_DEF", TI_ENTER, SCR_DEFAULT_GRAPHICS, 0, 320, 330, {MENU_ALIGN_CENTRE, 0}},
+          {MENUOPT_BACK, "FEDS_TB", TI_ENTER, SCR_DISPLAY, 0, 0, 0, {MENU_ALIGN_CENTRE, 0}},
+      }}},
+    {SCR_DISPLAY_OTHER,
+     {"FED_BL4",
+      SCR_DISPLAY,
+      4,  // Display's fifth row since the HUD page (#5683's fourth)
+      {
+          {MENUOPT_ONOFF_DISCORD, "FED_DRP", TI_OPTION, SCR_DISPLAY_OTHER, 0, 57, 127, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_ONOFF_SKIP_INTRO, "FED_SKI", TI_OPTION, SCR_DISPLAY_OTHER, 0, 0, 0, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_ONOFF_GALLERY, "FED_GLS", TI_OPTION, SCR_DISPLAY_OTHER, 0, 0, 0, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_JUMP, "FET_DEF", TI_ENTER, SCR_DEFAULT_OTHER, 0, 320, 270, {MENU_ALIGN_CENTRE, 0}},
+          {MENUOPT_BACK, "FEDS_TB", TI_ENTER, SCR_DISPLAY, 0, 0, 0, {MENU_ALIGN_CENTRE, 0}},
+      }}},
+    {SCR_DEFAULT_DISPLAY,
+     {"FED_SCN",
+      SCR_DISPLAY_SCREEN,
+      5,
+      {
+          {MENU_SUBTITLE, "FED_RDP", TI_STRING, 0, 0, 0, 0, {0, 0}},
+          {MENUOPT_JUMP, "FEM_NO", TI_ENTER, SCR_DISPLAY_SCREEN, 0, 320, 215, {MENU_ALIGN_CENTRE, 0}},
+          {MENUOPT_DEFAULT, "FEM_YES", TI_ENTER, SCR_DISPLAY_SCREEN, 0, 320, 240, {MENU_ALIGN_CENTRE, 0}},
+      }}},
 };
 
 // the PS2 style's table: built from PC's the first time it's used
@@ -219,6 +254,9 @@ static void BuildScreensPS2()
     SetParent(SCR_QUIT, SCR_GAME, 3);
     SetParent(SCR_AUDIO_MP3, SCR_AUDIO, 4);
     SetParent(SCR_CONTROLLER_CONFIG_PC, SCR_PS2_CONTROLS, 3);
+    SetParent(SCR_LANGUAGE, SCR_DISPLAY_INTERFACE, 3);
+    SetParent(SCR_DISPLAY_SUBTITLES, SCR_DISPLAY_INTERFACE, 1);
+    SetParent(SCR_DEFAULT_OTHER, SCR_DISPLAY_OTHER, 3);
     // Display's pages (#5683) go back to the Display page's rows, as PC's go back to Display Setup's
     for (Int32 i = 0; i < (Int32)(sizeof(PS2SubPages) / sizeof(PS2SubPages[0])); i++)
         PS2Respace(PS2SubPages[i]);

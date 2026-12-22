@@ -1025,6 +1025,15 @@ void CMenuManager::SetDisplayPageDefaults(int8 Screen)
 {
     switch (Screen)
     {
+    case SCR_DISPLAY:
+        // PC's menu: Display Setup's and Advanced's rows, PC's and not
+        SetDefaultPreferences(SCR_DISPLAY);
+        SetVerticalSync(true);
+        SetSmoothGradients(true);
+        SetFxaaSetting(false);  // before the level: the renderers read it with it
+        RwD3D9ChangeMultiSamplingLevels(m_PrefsAntiAliasing);
+        CSettings__SetCurrentVideoMode(m_PrefsResolution);
+        break;
     case SCR_DISPLAY_SCREEN:
         m_PrefsFrameLimiter = true;  // the limit 30 (GetFrameLimit)
         m_PrefsResolutionDisp = m_PrefsResolution;
@@ -1048,18 +1057,20 @@ void CMenuManager::SetDisplayPageDefaults(int8 Screen)
     case SCR_DISPLAY_INTERFACE:
         m_field3c = BRIGHTNESS_DEFAULT;
         gamma.setGamma(GAMMA_DEFAULT, true);
-        // and Menu Style (#5680): PS2, the default (the user's choice, 2026-12-13). From PC's style the menu goes on in
-        // the PS2's, on its Interface page (MENUOPT_DEFAULT goes there). Not the language, which PC's reset kept
-        if (!GetMenuStylePS2())
-        {
-            SetMenuStylePS2(true);
-            PS2MenuStyleSwitched();
-        }
         break;
     case SCR_DISPLAY_OTHER:
         SetDiscordPresence(true);
         CLoadingScreen::SetSkipIntroSetting(true);  // on by default (the user's choice, 2026-12-14)
-        m_PrefsSavePhotosToGallery = true;
+        if (GetMenuStylePS2())
+            m_PrefsSavePhotosToGallery = true;
+        else
+        {
+            // PC's menu's Other has these rows, and Display Setup the gallery's
+            SetFramePacing(false);
+            SetSkipDeviceWindow(false);
+            SetHudWidescreen(false);
+            SetHudScalePercent(100);
+        }
         break;
     case SCR_DISPLAY_SUBTITLES:
         m_PrefsShowSubtitles = false;  // PC's Display Setup default (Interface's row before the Subtitles page)
@@ -1327,6 +1338,7 @@ bool8 CMenuManager::ProcessPCMenuOptions(int8 LeftRight, bool8 EnterMenuOption)
         const int8 DefaultsScreen = aScreens[CurrentScreen].m_aEntries[2].m_nTargetMenu;
         switch (DefaultsScreen)
         {
+        case SCR_DISPLAY:
         case SCR_DISPLAY_SCREEN:
         case SCR_DISPLAY_ADVANCED:
         case SCR_DISPLAY_INTERFACE:

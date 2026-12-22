@@ -1205,7 +1205,7 @@ or no window), `GTASA_PORT_SELECT_SHOT=<file.ppm>` (the window's pixels), `GTASA
 open for the picture) and `GTASA_RENDERER=gles2|vulkan` (selected first); `ok-skip` and `ok-ask` are `ok` with the
 "Don't ask again" box checked or cleared first, and `show` shows the window though that box is set. **Don't ask again**
 (the user's request, 2026-12-15): a check box under the lists, `sa.ini`'s `[Display] SkipDeviceWindow`, also the
-Screen page's Start-up Window row (Show or Skip). With it, `PortSelectDevice` takes the saved choices without the
+Other page's Start-up Window row (Show or Skip). With it, `PortSelectDevice` takes the saved choices without the
 window, as `GTASA_PORT_SELECT=skip` does, unless its `DeviceWindowReason` finds one to show it (said on stderr, and
 as the window's note when it has none): the last start's renderer never finished starting (`RendererStarting`, below),
 a new crash report (`PortCrashNotice`, #5619), the saved display, mode or renderer isn't there (or the renderer didn't

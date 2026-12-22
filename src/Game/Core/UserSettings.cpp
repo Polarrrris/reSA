@@ -304,7 +304,7 @@ const UserSettingsKey UserSettingsKeys[] = {
     {"Display", "Antialiasing", "1 none, 2 to 4 (PC's levels), 8 or 16 samples, as far as the graphics card has them"},
     {"Display", "FXAA", "1 for FXAA (with any Antialiasing), 0 for none"},
     {"Display", "SmoothGradients", "1 smooths the colour bands in gradients, 0 is PC's 8-bit frame"},
-    {"Display", "MenuStyle", "1 the PlayStation 2's menu (tabs, the default), 0 PC's menu"},
+    {"Display", "PS2Menu", "0 PC's menu (the default), 1 the PlayStation 2's (tabs)"},
     {"Display", "MipMapping", "0 or 1"},
     {"Display", "Subtitles", "0 or 1"},
     {"Display", "HUD", "0 or 1"},
@@ -1146,7 +1146,7 @@ const NamedKey NamedKeys[] = {
     {"FXAA", "Display", "FXAA", false, NamedKey::BOOL, 0, 1, "0"},
     {"SmoothGradients", "Display", "SmoothGradients", false, NamedKey::BOOL, 0, 1, "1"},
     {"DrawDistanceToFog", "Display", "DrawDistanceToFog", false, NamedKey::BOOL, 0, 1, "1"},  // #5729
-    {"MenuStyle", "Display", "MenuStyle", false, NamedKey::BOOL, 0, 1, "1"},  // #5680
+    {"PS2Menu", "Display", "PS2Menu", false, NamedKey::BOOL, 0, 1, "0"},
     {"HudAspect", "Display", "HudAspect", false, NamedKey::BOOL, 0, 1, "0"},  // Display's HUD page
     {"HudScale", "Display", "HudScale", false, NamedKey::NUMBER, 50, 150, "100"},
     {"SubtitleSize", "Display", "SubtitleSize", false, NamedKey::NUMBER, 50, 200, "100"},

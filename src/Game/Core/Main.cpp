@@ -824,13 +824,17 @@ void drawMenu()
         {
             RenderFontBuffer();
             CSprite2d::EndCentred43();
-            // what the menus draw past the stretched screen's edges (the map screen's sea beyond its window) lands at
-            // the sides now: they're black again
-            const float side = RsGlobal.screenWidth * (1.0f - 1.0f / scale) * 0.5f;
-            CSprite2d::DrawRect(CRect(-5.0f, -5.0f, side, RsGlobal.screenHeight + 5), CRGBA(0, 0, 0, 255));
-            CSprite2d::DrawRect(CRect(RsGlobal.screenWidth - side, -5.0f, RsGlobal.screenWidth + 5,
-                                      RsGlobal.screenHeight + 5),
-                                CRGBA(0, 0, 0, 255));
+            // what the map screen draws past the stretched screen's edges (the sea beyond its window) lands at the
+            // sides now: they're black again. The other screens have only their picture there, at the screen's edge
+            // (CMenuManager::DrawBackground)
+            if (FrontEndMenuManager.IsMapScreen())
+            {
+                const float side = RsGlobal.screenWidth * (1.0f - 1.0f / scale) * 0.5f;
+                CSprite2d::DrawRect(CRect(-5.0f, -5.0f, side, RsGlobal.screenHeight + 5), CRGBA(0, 0, 0, 255));
+                CSprite2d::DrawRect(CRect(RsGlobal.screenWidth - side, -5.0f, RsGlobal.screenWidth + 5,
+                                          RsGlobal.screenHeight + 5),
+                                    CRGBA(0, 0, 0, 255));
+            }
         }
     }
 }

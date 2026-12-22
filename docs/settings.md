@@ -48,10 +48,12 @@ alone keeps its number as `[Port] ImportedVideoMode` until the first start finds
 
 ### `[Display]`
 
-The menu's places (#5683): Options > Display Setup (the PlayStation 2 style's Display tab) leads to five pages,
-**Screen** (Resolution, Monitor, Vertical Sync, Frame Limiter, Frame Pacing, Start-up Window), **Graphics**, **Interface** (Brightness, Subtitles, Menu Style, Language), **HUD** (HUD Mode, Radar Mode,
-Legend, HUD Aspect, HUD Scale) and **Other** (Discord Presence, Skip Intro, Store Gallery Photos), each with its own
-Restore Defaults. Interface's Subtitles leads to the **Subtitles** page (Subtitles, Size, Colour, Background, Opacity).
+The menu's places: PC's menu (the default) has PC's pages. Options > Display Setup has PC's rows, **Advanced** (PC's, with
+Vertical Sync in the Widescreen row's place, and Monitor and Smooth Gradients after Resolution) and **Other**, for the
+settings PC hasn't: HUD Aspect, HUD Scale, Subtitles (size, colour, background, opacity), Frame Pacing, Skip Intro,
+Discord Presence and Start-up Window. Display Setup's Restore Defaults resets its rows and Advanced's, as PC's; Other and
+its Subtitles page have their own. `PS2Menu=1` brings sa_modern's PlayStation 2 style, tabs with #5683's Screen,
+Graphics, Interface, HUD and Other pages, which the table below names.
 
 | key | meaning | values | default | was |
 |---|---|---|---|---|
@@ -69,7 +71,7 @@ Restore Defaults. Interface's Subtitles leads to the **Subtitles** page (Subtitl
 | `Antialiasing` | Graphics' Anti Aliasing's multisampling: the row's entries Off, FXAA, MSAA 2X, 4X, 8X and 4X + FXAA set it and `FXAA` (#5683); a level with no entry shows as the one below it | `1` none, `2` to `4` (PC's), `8`, `16` (as far as the card has them) | `1` | gta_sa.set |
 | `FXAA` | Graphics' Anti Aliasing's FXAA (its FXAA entries) | `0`, `1` | `0` | `FXAA` |
 | `SmoothGradients` | Graphics' Smooth Gradients | `1` on, `0` PC's 8-bit frame | `1` | `SmoothGradients` |
-| `MenuStyle` | Interface's Menu Style (#5680) | `1` the PlayStation 2's menu (tabs), `0` PC's menu | `1` | registry/settings.ini `MenuStyle` |
+| `PS2Menu` | no row in PC's menu (Interface's Menu Style in the PlayStation 2's) | `0` PC's menu, `1` the PlayStation 2's (tabs) | `0` | none: sa_modern's `MenuStyle`, written as `1` to every file, isn't read |
 | `MipMapping` | Graphics' Mip Mapping | `0`, `1` | `1` | gta_sa.set |
 | `Subtitles` | Subtitles' Subtitles (the cutscenes' subtitles) | `0`, `1` | `0` | gta_sa.set |
 | `HUD` | HUD's HUD Mode | `0`, `1` | `1` | gta_sa.set |

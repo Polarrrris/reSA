@@ -651,6 +651,7 @@ public:
 
     // whether the PS2 style draws the current screen (one of its pages), and the frame's input on the tabs and pages:
     // true when it took the frame's input (PC's UserInput then does nothing)
+    bool8 IsMapScreen();  // the map screen is up (drawMenu)
     bool8 PS2IsPage(int8 Screen);
     bool8 PS2DrawPage();
     bool8 PS2UserInput();
@@ -698,7 +699,7 @@ public:
 #define SAVE_LIST_NONE -3
 #define SAVE_LIST_ROWS (TI_SLOT8 - TI_SLOT1 + 1)  // PC's eight slot rows
 
-// The menu style (#5680): the PlayStation 2's, the default, or PC's. Kept in sa.ini as [Display] MenuStyle
+// The menu style (#5680): PC's, the default, or the PlayStation 2's. Kept in sa.ini as [Display] PS2Menu
 bool8 GetMenuStylePS2();
 void SetMenuStylePS2(bool8 bPS2);
 // aScreens set to the style's table (the PS2 one built the first time): whether it's the PS2's

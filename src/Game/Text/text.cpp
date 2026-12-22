@@ -1,4 +1,5 @@
 #include "text.h"
+#include "extra_texts.h"
 #include "messages.h"
 #include "../Core/FileMgr.h"
 #include "../Core/Game.h"
@@ -755,6 +756,16 @@ char *CText::Get(const char *Ident)
         pReturnText = MissionTextKeyArray.Search(Ident, &Found);
         if (Found)
             return pReturnText;
+    }
+
+    // not PC's: the ports' own texts, for a GXT without them
+    for (UInt32 C = 0; C < sizeof(ExtraTexts) / sizeof(ExtraTexts[0]); C++)
+    {
+        if (strcmp(ExtraTexts[C].Key, Ident) == 0)
+        {
+            const Int32 Language = FrontEndMenuManager.m_PrefsLanguage;
+            return (char *)ExtraTexts[C].Text[Language >= 0 && Language < 5 ? Language : 0];
+        }
     }
 
     sprintf(ErrorString, "");
