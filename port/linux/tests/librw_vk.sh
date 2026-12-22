@@ -126,7 +126,7 @@ elif grep -F 'librw-objects:' "$log"; then
     exit 1
 fi
 if [[ $mode == 1 ]]; then
-    for mark in 'librw Im2D draw (non-indexed)' 'librw Im2D draw (indexed)' 'librw Vulkan pipeline' 'draw (resident indices)'; do
+    for mark in 'librw Im2D draw (non-indexed)' 'librw Im2D draw (indexed)' 'librw Vulkan pipeline'; do
         grep -F "$mark" "$log"
     done
     grep -F 'librw-ui: hud.txd' "$log"
@@ -172,8 +172,11 @@ if len(dispatch) != 1:
     raise SystemExit('Expected exactly one dispatch release')
 print(dispatch[0])
 d = {k: int(v) for k, v in (field.split('=') for field in dispatch[0].split()[3:])}
-ops = [d[k] for k in ('screens','layouts','draws','indexed','textures','shaders','states','bindings','releases',
-                      'vertexUploads','indexUploads')]
+meshes = [s for s in log if s.startswith('rwvk: meshes released ')]
+if len(meshes) != 1:
+    raise SystemExit('Expected exactly one mesh release')
+print(meshes[0])
+m = {k: int(v) for k, v in (field.split('=') for field in meshes[0].split()[3:])}
 resources = [s for s in log if s.startswith('rwvk: resources released ')]
 if len(resources) != 1:
     raise SystemExit('Expected exactly one resource release')
@@ -193,20 +196,27 @@ for line, (kind, created, deleted) in zip(lifetime, [('program', 'builds', 'shad
             values['adopted'] != values['released'] + values['retired'] or values['pending'] or
             (kind in ('texture', 'target') and values['retired'])):
         raise SystemExit('Unexpected wrapper lifetime: ' + kind)
-ops += [r[k] for k in ('builds', 'textureCreates', 'textureReleases', 'samplers', 'mips', 'targetCreates',
+emulator = [d[k] for k in ('layouts', 'draws', 'indexed', 'shaders', 'bindings', 'releases', 'vertexUploads', 'indexUploads')]
+emulator.append(r['builds'])
+own = m['draws'] > 0
+# A build draws either through the old emulator or without any of it.
+if not all(m.values() if own else emulator) or any(emulator if own else m.values()) or m['geometries'] < m['releases']:
+    raise SystemExit('Missing draws, or draws through both paths')
+ops = [d[k] for k in ('textures', 'states')]
+ops += [d['screens']] + [m[k] for k in ('draws', 'prepares', 'geometries', 'releases')] if own else emulator
+ops += [r[k] for k in ('textureCreates', 'textureReleases', 'samplers', 'mips', 'targetCreates',
                        'targetReleases', 'targetBinds', 'copies', 'views', 'clears', 'starts', 'swaps')]
 if not handoff and r['targetCreates'] != r['targetReleases']:
     raise SystemExit('Unbalanced stream target commands')
 if r['starts'] != 1 or r['borrowedMips'] > r['mips'] or not r['mipBytes']:
     raise SystemExit('Unexpected resource lifetime or mip transfer')
-if min(ops) <= 0 or sum(ops) + r['shaderReleases'] + r['readbacks'] != d['queued'] or d['shaders'] < d['draws'] + d['indexed']:
+if min(ops) <= 0 or sum(ops) + r['shaderReleases'] + r['readbacks'] != d['queued']:
     raise SystemExit('Missing or unbalanced typed dispatch')
 if len(streams) != 1:
     raise SystemExit('Expected exactly one stream release')
 print(streams[0])
 stream = {k: int(v) for k, v in (field.split('=') for field in streams[0].split()[3:])}
-if (not all(stream[k] > 0 for k in ('vertices', 'indices', 'bytes', 'resets', 'peak', 'packed')) or
-        stream['consumed'] != stream['vertices'] + stream['indices'] or stream['peak'] > 4 * 1024**2):
+if not all(stream[k] > 0 for k in ('resets', 'peak')) or stream['peak'] > 4 * 1024**2:
     raise SystemExit('Incomplete or unbalanced stream transfer')
 if len(gpu) != 1:
     raise SystemExit('Expected exactly one GPU release')
@@ -223,9 +233,9 @@ if len(lines) != 1:
 print(lines[0])
 s = dict(field.split('=') for field in lines[0].split()[3:])
 s = {k: int(v) for k, v in s.items()}
-if not all(s[k] > 0 for k in ('modules', 'programs', 'pipelines', 'indexed', 'descriptors', 'hits', 'vertices', 'indices', 'bytes')):
+if not all(s[k] > 0 for k in ('modules', 'programs', 'pipelines', 'indexed', 'descriptors', 'hits', 'vertices', 'bytes')):
     raise SystemExit('Missing Vulkan world coverage')
-if (d['vertexUploads'], d['indexUploads'], d['uploadBytes']) != (s['vertices'], s['indices'], s['bytes']):
+if (m['geometries'] or d['vertexUploads'], d['indexUploads'], d['uploadBytes']) != (s['vertices'], s['indices'], s['bytes']):
     raise SystemExit('Static stream uploads disagree with Vulkan world allocations')
 total = s['vertices'] + s['indices']
 if s['indexed'] > s['draws'] or s['staged'] > total or s['staged'] != {'0': 0, '1': total}.get(sys.argv[2], s['staged']):

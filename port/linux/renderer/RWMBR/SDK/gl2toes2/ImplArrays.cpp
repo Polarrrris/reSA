@@ -184,11 +184,9 @@ RQDrawMode GLDrawModeToRQ(GLenum mode)
     return RDM_Tris;
 }
 
-#ifndef GTASA_LIBRW_RASTER
 void emu_ArraysProcessQueue(GLboolean flush)
 {
 }
-#endif
 
 int SharedGPUResource::GetCurrentSize()
 {
@@ -540,14 +538,6 @@ ArrayState::~ArrayState()
                     curGPUResource->firstArray = nextGPUArray;
                 else
                     lastArray->nextGPUArray = nextGPUArray;
-#ifdef GTASA_LIBRW_RASTER
-                // Store counted this array, but Construct has not assigned GPUresource yet.
-                // Drop the pending reference exactly once, detaching the last owner first.
-                SharedGPUResource *pending = curGPUResource;
-                if (!pending->firstArray)
-                    curGPUResource = NULL;
-                pending->DecRefCount();
-#endif
             }
         }
     }

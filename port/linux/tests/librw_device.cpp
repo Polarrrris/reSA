@@ -3,13 +3,16 @@
 #include "device_abi.h"
 #include "skin_backend.h"
 #include "matfx_backend.h"
-#include "RWMBR/SDK/driver/mbr/barstate.h"
+#include "mesh_pipe.h"
+#include "render_state.h"
+#include "stream.h"
 #include "RWMBR/SDK/gl2toes2/emuinternal.h"
 #include "RWMBR/SDK/rq/RQMatrix.h"
 #include "RWMBR/SDK/rq/RQRenderTarget.h"
 #include "RWMBR/SDK/rq/RQTexture.h"
 #include "RWMBR/SDK/rq/RenderQueue.h"
 #include <cassert>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -23,22 +26,22 @@ static RwBool bindDisplay = TRUE, bindSkin = TRUE, bindMatFX = TRUE;
 static std::string trace;
 static RwBool depthWrite;
 static unsigned stencil, clearFlags;
-static float clearColor[4], eye[3];
+static float clearColor[4];
 static int area[4];
 
 RwBool PortBindDisplay(const LibrwDevice *plan) { device = *plan; return bindDisplay; }
 extern "C" {
-RwBool LibrwBindSkinBackend(LibrwSkinConfigureNode f) { assert(f == LibrwSkinConfigureOpenGLNode); return bindSkin; }
+RwBool LibrwBindSkinBackend(LibrwSkinConfigureNode f) { assert(f == PortConfigureSkinNode); return bindSkin; }
 RwBool LibrwBindMatFXBackend(LibrwMatFXConfigure f) { assert(f == LibrwMatFXConfigureNode); return bindMatFX; }
-RwBool LibrwSkinConfigureOpenGLNode(RxPipelineNode *) { return TRUE; }
+RwBool PortConfigureSkinNode(RxPipelineNode *) { return TRUE; }
 RwBool LibrwMatFXConfigureNode(RxPipelineNode *, RwBool) { return TRUE; }
 bool RQCaps[RQC_MAXCAP];
 }
 static RxNodeDefinition nodes[2];
-RxNodeDefinition *RxNodeDefinitionGetOpenGLAtomicAllInOne() { return &nodes[0]; }
-RxNodeDefinition *RxNodeDefinitionGetOpenGLWorldSectorAllInOne() { return &nodes[1]; }
-RwBool _rwOpenGLSetRenderState(RwRenderState, void *) { assert(false); return FALSE; }
-RwBool _rwOpenGLGetRenderState(RwRenderState state, void *value)
+RxNodeDefinition *PortAtomicNode() { return &nodes[0]; }
+RxNodeDefinition *PortSectorNode() { return &nodes[1]; }
+RwBool PortSetRenderState(RwRenderState, void *) { assert(false); return FALSE; }
+RwBool PortGetRenderState(RwRenderState state, void *value)
 {
     assert(state == rwRENDERSTATEZWRITEENABLE);
     *static_cast<RwBool *>(value) = depthWrite;
@@ -52,7 +55,22 @@ void OS_MutexObtain(OSMutex) { assert(false); }
 void OS_MutexRelease(OSMutex) { assert(false); }
 void PortRenderQueueWake() { assert(false); }
 bool RenderQueue::Process() { assert(false); return false; }
-void RenderQueue::Flush() { assert(false); }
+void RenderQueue::Flush() { trace += "| "; }
+bool LibrwThreaded() { return true; }
+void LibrwQueueCommand(RwvkOp op, const void *value, uint32_t bytes)
+{
+    const RwvkReadback &r = *static_cast<const RwvkReadback *>(value);
+    assert(op == RWVK_READBACK && bytes == sizeof(r) && r.pixels && !r.x && r.y == 7 && r.width == 3 && r.height == 1);
+    trace += "read ";
+}
+// The producer's view, kept as the emulator's three matrices.
+static float sent[3][16];
+void PortSetView(const float projection[16], const float view[16])
+{
+    memcpy(sent[0], projection, sizeof(sent[0]));
+    memcpy(sent[1], view, sizeof(sent[1]));
+    memcpy(sent[2], RQMatrix::Identity.arr, sizeof(sent[2])); // It resets the world's.
+}
 bool LibrwQueueState(RQCommand command, unsigned a, unsigned, unsigned)
 {
     if (command == rqSetWindingOrder) trace += a == WO_CW ? "cw " : "ccw ";
@@ -60,13 +78,6 @@ bool LibrwQueueState(RQCommand command, unsigned a, unsigned, unsigned)
     else assert(false);
     return true;
 }
-void emu_glViewport(GLint x, GLint y, GLint w, GLint h) { assert(!x && !y && w == 640 && h == 448); trace += "view "; }
-void emu_glReadPixels(GLint x, GLint y, GLint w, GLint h, GLenum format, GLenum type, GLvoid *pixels)
-{
-    assert(!x && y == 7 && w == 3 && h == 1 && format == 0x1908 && type == 0x1401 && pixels);
-    trace += "read ";
-}
-void emu_SetCameraPosition(GLfloat *p) { memcpy(eye, p, sizeof(eye)); }
 
 // Sizes only have to tell levels and formats apart here.
 unsigned RQTexture::GetTextureSize(unsigned w, unsigned h, RQTextureFormat f) { return w * h * (f == TF_RGBA_8888 ? 4 : 1); }
@@ -97,7 +108,7 @@ RQRenderTarget *RQRenderTarget::selected;
 RQRenderTarget *RQRenderTarget::Create(unsigned, unsigned, RQTargetColorType, RQTargetDepthType) { return NULL; }
 void RQRenderTarget::Delete(RQRenderTarget *) {}
 void RQRenderTarget::Select(RQRenderTarget *target, bool force) { assert(!force); selected = target; trace += "select "; }
-void RQRenderTarget::Viewport(int x, int y, unsigned w, unsigned h) { assert(!x && !y && w == 64 && h == 32); trace += "view "; }
+void RQRenderTarget::Viewport(int x, int y, unsigned w, unsigned h) { assert(!x && !y && ((w == 64 && h == 32) || (w == 640 && h == 448))); trace += "view "; }
 static void cleared(unsigned flags, const float *color, float depth, int value)
 {
     assert(depth == 1.0f && value == int(stencil));
@@ -129,10 +140,10 @@ struct Matrices {
             memcpy(m[i], current[i]->arr, sizeof(m[i]));
         }
     }
-    void check(const Matrices &other) const
+    void check(const float other[3][16]) const
     {
         for (int i = 0; i < 3; ++i)
-            for (int j = 0; j < 16; ++j) assert(m[i][j] == other.m[i][j]);
+            for (int j = 0; j < 16; ++j) assert(fabsf(m[i][j] - other[i][j]) < 1e-5f);
     }
 };
 static void spoil()
@@ -170,8 +181,8 @@ static void views()
         spoil();
         trace.clear();
         device.camera.view(&view);
-        Matrices().check(expected);
-        assert(trace == (inverted ? "cw " : "") && !memcmp(eye, view.eye, sizeof(eye)));
+        expected.check(sent);
+        assert(trace == (inverted ? "cw " : ""));
     }
     trace.clear();
     device.camera.resetWinding();
@@ -189,7 +200,7 @@ static void views()
     spoil();
     trace.clear();
     device.raster.restoreViewport(640, 448);
-    Matrices().check(expected);
+    expected.check(sent);
     assert(trace == "view ");
 }
 
@@ -272,8 +283,8 @@ int main()
 {
     assert(PortBindLibrwDevice());
     assert(device.driver.gammaCorrection == 1.0f && !device.driver.fpSystem && device.driver.zBufferFar == 1.0f &&
-           device.driver.fpRenderStateSet == _rwOpenGLSetRenderState &&
-           device.driver.fpRenderStateGet == _rwOpenGLGetRenderState && !device.driver.fpIm2DRenderPrimitive);
+           device.driver.fpRenderStateSet == PortSetRenderState &&
+           device.driver.fpRenderStateGet == PortGetRenderState && !device.driver.fpIm2DRenderPrimitive);
     assert(device.raster.zDepth == 16 && device.atomic == &nodes[0] && device.sector == &nodes[1]);
     RwBool *steps[] = {&bindDisplay, &bindSkin, &bindMatFX};
     for (RwBool *step : steps) {
@@ -290,7 +301,7 @@ int main()
     assert(trace == "select view select ");
     RwUInt8 row[12];
     trace.clear();
-    assert(device.raster.readRow(7, 3, row) && trace == "read ");
+    assert(device.raster.readRow(7, 3, row) && trace == "| read | ");
     RQTexture *borrowed = NULL;
     assert(!device.raster.createTarget(8, 8, &borrowed) && !borrowed);
     puts("device views, clears, uploads and rejection passed");

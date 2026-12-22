@@ -17,7 +17,6 @@ extern "C" int PortSmoothGradients(void);  // Frontend_PC.cpp's: Display Setup >
 // defined in Code/Core/Main.cpp
 extern "C" int skipFrame;
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 // defined in baintogl.cpp
 RwBool _rwOpenGLOpen();
 void _rwOpenGLClose();
@@ -32,7 +31,6 @@ void _rwOpenGLIm2DOpen(RwDevice *device);
 void _rwOpenGLSetStandards(RwStandardFunc *funcs, RwInt32 numFuncs);
 // defined in bautilgl.cpp
 RwInt32 _rwOpenGLGetMaxSupportedTextureSize();
-#endif
 // defined in gl2toes2/EmuRenderTarget.cpp
 int emu_IsAltRenderTarget();
 void emu_SwapAltRenderTarget();
@@ -40,10 +38,8 @@ void emu_BindAltRenderTarget();
 // defined in gl2toes2/ImplArrays.cpp
 void emu_ArraysProcessQueue(unsigned char flush);
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 static RwBool OpenGLLoadExtensions()
 {
-#ifndef GTASA_LIBRW_RASTER
     if (RQHasCap(RQC_PVR))
     {
         _rwSetES2TextureType(rwID_ES2_PVR);
@@ -58,7 +54,6 @@ static RwBool OpenGLLoadExtensions()
     {
         _rwSetES2TextureType(rwID_ES2_DXT);
     }
-#endif
 
     return TRUE;
 }
@@ -183,7 +178,6 @@ RwBool _rwOpenGLSystem(RwInt32 request, void *pOut, void *pInOut, RwInt32 nIn)
     return FALSE;
 }
 
-#endif
 
 RwBool _rwOpenGLRasterShowRaster(void *raster, void *dev, RwInt32 in)
 {

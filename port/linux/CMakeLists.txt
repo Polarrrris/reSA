@@ -465,9 +465,12 @@ if(GL_BACKEND_FOUND OR METAL_FOUND)
   set(display_sources ${RENDERER_DIR}/RWMBR/SDK/driver/mbr/bawines2.cpp
                       ${RENDERER_DIR}/RWMBR/SDK/driver/mbr/baim2dgl.cpp)
   if(GTASA_LIBRW_DIR AND GL_BACKEND_FOUND AND GTASA_LIBRW_REGISTRY)
-    list(REMOVE_ITEM RENDERER_SOURCES ${display_sources} ${RENDERER_DIR}/RWMBR/SDK/driver/mbr/baintogl.cpp
-         ${RENDERER_DIR}/RWMBR/SDK/driver/mbr/DXTTextureSwizzler.cpp)
+    # Of the old renderer only the render queue and its host glue are left.
+    list(FILTER RENDERER_SOURCES EXCLUDE REGEX
+         "/SDK/(driver|world|src|plugin|gl2toes2)/|/glue/rwmbr_(custompipes|pipes)\\.cpp$")
     set(display_sources renderer/device.cpp renderer/present.cpp renderer/screen.cpp)
+    set(mesh_sources renderer/draw_state.cpp renderer/render_state.cpp renderer/mesh_pipe.cpp
+                     renderer/mesh_lights.cpp renderer/mesh_skin.cpp renderer/mesh_matfx.cpp renderer/custom_pipes.cpp)
     set_property(SOURCE ${RQ_DIR}/es2/RQES2Texture.cpp ${RQ_DIR}/vulkan/RQVKTexture.cpp
                  APPEND PROPERTY COMPILE_DEFINITIONS GTASA_LIBRW_DXT)
   endif()
@@ -729,32 +732,13 @@ if(GTASA_LIBRW_DIR)
                          ${ROOT}/src/Game/Renderer/2dEffect.cpp ${ROOT}/src/Game/Collision/CollisionPlugin.cpp)
       set_property(SOURCE ${record_sources} APPEND PROPERTY COMPILE_DEFINITIONS GTASA_LIBRW_RECORDS)
       set_property(SOURCE ${record_sources} APPEND PROPERTY INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/librw")
-      # These backend adapters have reader implementations. PC core sources
-      # belong only to the separate fallback target, not this exclusion list.
-      set_source_files_properties(
-          ${RENDERER_DIR}/RWMBR/SDK/plugin/skin2/mbr/x86matbl.cpp
-          ${RENDERER_DIR}/RWMBR/SDK/driver/mbr/baconvgl.cpp
-          ${RENDERER_DIR}/RWMBR/SDK/driver/mbr/basprigl.cpp
-          ${RENDERER_DIR}/RWMBR/SDK/driver/mbr/bastdogl.cpp
-          ${RENDERER_DIR}/RWMBR/SDK/driver/mbr/bautilgl.cpp
-          ${RENDERER_DIR}/RWMBR/SDK/src/pipe/p2/mbr/nodeOpenGLSubmitNoLight.cpp
-          ${RENDERER_DIR}/RWMBR/SDK/driver/mbr/bantexgl.cpp
-          ${RENDERER_DIR}/RWMBR/SDK/driver/mbr/texcreate.cpp
-          ${RENDERER_DIR}/RWMBR/SDK/driver/mbr/d3d8tex.cpp
-          ${RENDERER_DIR}/RWMBR/SDK/driver/mbr/xboxtex.cpp
-          PROPERTIES HEADER_FILE_ONLY TRUE)
       set_source_files_properties(librw/rx_abi.c librw/resources_abi.c librw/sector_abi.c librw/usage_abi.c
                                   PROPERTIES COMPILE_DEFINITIONS GTASA_LIBRW_OBJECT_ABI)
       set(object_abi_sources
-                             tests/spotlight.cpp
                              librw/scene_build.cpp platform/osw_linux.cpp
                              platform/librw_engine.c
                              ${ROOT}/src/Game/RwStuff/TxdLoad.cpp
-                             ${ROOT}/src/Game/Core/FileLoader_overlay.cpp
-                             ${RENDERER_DIR}/glue/rwmbr_pipes.cpp
-                             ${RENDERER_DIR}/RWMBR/SDK/plugin/matfx/mbr/effectPipesMBR.cpp
-                             ${RENDERER_DIR}/RWMBR/SDK/world/pipe/p2/mbr/opengllights.cpp
-                             ${RENDERER_DIR}/RWMBR/SDK/world/pipe/p2/mbr/openglpipe.cpp)
+                             ${ROOT}/src/Game/Core/FileLoader_overlay.cpp)
       set_property(SOURCE ${object_abi_sources} APPEND PROPERTY INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/librw")
       set_property(SOURCE ${object_abi_sources} APPEND PROPERTY COMPILE_DEFINITIONS GTASA_LIBRW_OBJECT_ABI)
       set_source_files_properties(librw/mesh_entry.c librw/mesh_entry_test.c
@@ -778,12 +762,15 @@ if(GTASA_LIBRW_DIR)
                    APPEND PROPERTY COMPILE_OPTIONS "-iquote${ROOT}/src/RenderWare/world")
       set_source_files_properties(librw/native_import.cpp PROPERTIES COMPILE_OPTIONS "-std=gnu++11;-fvisibility=hidden")
       target_sources(gtasa_librw_ui PRIVATE librw/native_math.cpp librw/native_png.cpp)
-      target_link_options(gtasa_librw_ui PRIVATE -Wl,-z,defs)
+      if(NOT GTASA_PORT_SANITIZE) # Its runtime is in the executable.
+        target_link_options(gtasa_librw_ui PRIVATE -Wl,-z,defs)
+      endif()
       target_sources(gtasa_platform PRIVATE librw/game_plugins.cpp platform/librw_engine.c)
       target_sources(gtasa_registry PRIVATE librw/device_system.c librw/display_im2d.c librw/raster_ops.c)
-      target_sources(gtasa_renderer PRIVATE librw/draw.cpp renderer/raster_backend.cpp ${display_sources})
-      set_property(SOURCE renderer/raster_backend.cpp ${display_sources} tests/librw_device.cpp tests/librw_present.cpp
-                   tests/librw_screen.cpp APPEND PROPERTY COMPILE_OPTIONS -std=gnu++11)
+      target_sources(gtasa_renderer PRIVATE librw/draw.cpp renderer/raster_backend.cpp ${display_sources}
+                     ${mesh_sources})
+      set_property(SOURCE renderer/raster_backend.cpp ${display_sources} ${mesh_sources} tests/librw_device.cpp tests/librw_mesh.cpp
+                   tests/librw_present.cpp tests/librw_screen.cpp APPEND PROPERTY COMPILE_OPTIONS -std=gnu++11)
       # Every raster consumer, including the importer and custom pipes, must agree.
       target_compile_definitions(gtasa_renderer PRIVATE GTASA_LIBRW_RASTER GTASA_LIBRW_MESH_ENTRY)
       target_include_directories(gtasa_renderer PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/librw")
@@ -791,11 +778,6 @@ if(GTASA_LIBRW_DIR)
       set_target_properties(gtasa_registry PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
       target_link_libraries(gtasa_registry PRIVATE gtasa_port_flags)
       target_sources(gtasa_librw_ui PRIVATE $<TARGET_OBJECTS:gtasa_registry>)
-      # The standalone reinstance test builds the legacy skin node without the reader.
-      set(skin_node ${RENDERER_DIR}/RWMBR/SDK/plugin/skin2/mbr/skinmbr.cpp)
-      set_property(SOURCE ${skin_node} APPEND PROPERTY INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/librw")
-      set_property(SOURCE ${skin_node} APPEND PROPERTY COMPILE_DEFINITIONS
-                   "$<$<STREQUAL:$<TARGET_PROPERTY:NAME>,gtasa_renderer>:GTASA_LIBRW_OBJECT_ABI>")
       set_property(SOURCE librw/skin_reader.c APPEND PROPERTY COMPILE_DEFINITIONS GTASA_LIBRW_OBJECT_ABI)
       target_sources(gtasa_registry PRIVATE librw/services_abi.c librw/registry_bridge.c
                      librw/skin_abi.c librw/skin_pose.c librw/skin_split.c librw/skin_reader.c librw/matfx_pipeline.c librw/hanim_reader.c librw/bbox_abi.c)
@@ -805,17 +787,19 @@ if(GTASA_LIBRW_DIR)
       target_link_options(librw_dxt_test PRIVATE -Wl,--gc-sections)
       target_link_libraries(librw_dxt_test PRIVATE gtasa_librw_ui)
       add_test(NAME librw_dxt COMMAND librw_dxt_test)
-      add_executable(librw_present_test tests/librw_present.cpp renderer/present.cpp
-                     ${RENDERER_DIR}/RWMBR/SDK/gl2toes2/ImplArrays.cpp)
+      add_executable(librw_present_test tests/librw_present.cpp renderer/present.cpp)
       add_executable(librw_screen_test tests/librw_screen.cpp renderer/screen.cpp
                      ${RENDERER_DIR}/RWMBR/SDK/gl2toes2/EmuMatrices.cpp ${RQ_DIR}/RQMath.cpp)
       add_executable(librw_device_test tests/librw_device.cpp renderer/device.cpp
                      ${RENDERER_DIR}/RWMBR/SDK/gl2toes2/EmuMatrices.cpp ${RQ_DIR}/RQMath.cpp)
+      add_executable(librw_mesh_test tests/librw_mesh.cpp ${mesh_sources})
+      target_link_libraries(librw_mesh_test PRIVATE gtasa_librw_ui)
       target_compile_definitions(librw_device_test PRIVATE GTASA_RWVK_STATES)
-      foreach(test IN ITEMS librw_device librw_present librw_screen)
+      target_compile_definitions(librw_mesh_test PRIVATE GTASA_RWVK_STATES)
+      foreach(test IN ITEMS librw_device librw_mesh librw_present librw_screen)
         target_link_libraries(${test}_test PRIVATE gtasa_port_flags gtasa_glad)
         target_include_directories(${test}_test PRIVATE librw ${RENDERER_DIR} ${ROOT}/src/Game ${ROOT}/src/RenderWare)
-        target_compile_definitions(${test}_test PRIVATE GTASA_LIBRW_RASTER)
+        target_compile_definitions(${test}_test PRIVATE GTASA_LIBRW_RASTER GTASA_LIBRW_MESH_ENTRY)
         target_compile_options(${test}_test PRIVATE -UNDEBUG -ffunction-sections -fdata-sections)
         target_link_options(${test}_test PRIVATE -Wl,--gc-sections)
         add_test(NAME ${test} COMMAND ${test}_test)
@@ -914,13 +898,14 @@ if(GTASA_RWVK_DIR)
                COMPILE_DEFINITIONS GTASA_RWVK_STATES)
   target_compile_definitions(gtasa_renderer PRIVATE GTASA_RWVK_STATES)
   target_compile_definitions(gtasa_rq_vulkan PRIVATE GTASA_RWVK_STATES)
-  target_sources(gtasa_rq_vulkan PRIVATE librw/screen_draw.cpp)
-  set_property(SOURCE librw/screen_draw.cpp APPEND PROPERTY COMPILE_OPTIONS "-std=gnu++11;-w")
+  target_sources(gtasa_rq_vulkan PRIVATE librw/screen_draw.cpp librw/mesh_draw.cpp)
+  set_property(SOURCE librw/screen_draw.cpp librw/mesh_draw.cpp APPEND PROPERTY COMPILE_OPTIONS "-std=gnu++11;-w")
   if(GTASA_LIBRW_DIR AND GTASA_LIBRW_REGISTRY)
     target_compile_definitions(gtasa_renderer PRIVATE GTASA_LIBRW_ONLY_VULKAN)
     target_compile_definitions(gtasa_rq_vulkan PRIVATE GTASA_LIBRW_ONLY_VULKAN)
   endif()
-  set(rwvk_sources ${display_sources} tests/librw_present.cpp tests/librw_screen.cpp
+  set(rwvk_sources ${display_sources} ${mesh_sources} librw/draw.cpp renderer/raster_backend.cpp
+                   tests/librw_device.cpp tests/librw_mesh.cpp tests/librw_present.cpp tests/librw_screen.cpp
                    ${RENDERER_DIR}/RWMBR/SDK/gl2toes2/EmuBufferReading.cpp
                    ${RENDERER_DIR}/glue/rwmbr_os.cpp ${RQ_DIR}/RQTexture.cpp
                    ${RENDERER_DIR}/RWMBR/SDK/gl2toes2/ImplArrays.cpp
@@ -928,7 +913,7 @@ if(GTASA_RWVK_DIR)
                    ${RQ_DIR}/RQBuffer.cpp ${RQ_DIR}/RQDraw.cpp ${RQ_DIR}/RenderQueue.cpp
                    ${RQ_DIR}/vulkan/RQVKBuffer.cpp ${RQ_DIR}/vulkan/RQVKState.cpp
                    ${RQ_DIR}/vulkan/RQVKDevice.cpp ${RQ_DIR}/vulkan/RQVKShader.cpp
-                   ${RQ_DIR}/vulkan/RQVKTexture.cpp librw/screen_draw.cpp)
+                   ${RQ_DIR}/vulkan/RQVKTexture.cpp librw/screen_draw.cpp librw/mesh_draw.cpp)
   option(GTASA_LIBRW_HANDOFF_PROBE "Diagnostic executable only: exercise Vulkan worker-to-sync handoff" OFF)
   if(GTASA_LIBRW_HANDOFF_PROBE)
     if(GTASA_LIBRW_DIR AND GTASA_LIBRW_REGISTRY)
@@ -990,6 +975,16 @@ if(GTASA_RWVK_DIR)
   target_compile_options(librw_gpu_test PRIVATE -UNDEBUG)
   target_include_directories(librw_gpu_test PRIVATE "${GTASA_RWVK_DIR}/src/vulkan" ${VULKAN_INCLUDE_DIRS})
   target_link_libraries(librw_gpu_test PRIVATE gtasa_rwvk ${VULKAN_LIBRARIES})
+  # The mesh shaders against the old emulator's, on the same device.
+  if(TARGET librw_mesh_test)
+    target_link_libraries(librw_mesh_test PRIVATE gtasa_rwvk)
+  endif()
+  add_executable(librw_mesh_gpu_test tests/librw_mesh_gpu.cpp ${RQ_DIR}/es2/RQES2ShaderBuilder.cpp ${RQ_DIR}/vulkan/RQVKGLSL.cpp)
+  set_property(SOURCE tests/librw_mesh_gpu.cpp APPEND PROPERTY COMPILE_OPTIONS -std=gnu++11)
+  target_compile_options(librw_mesh_gpu_test PRIVATE -UNDEBUG)
+  target_include_directories(librw_mesh_gpu_test PRIVATE "${GTASA_RWVK_DIR}/src/vulkan" librw ${VULKAN_INCLUDE_DIRS}
+                             ${RENDERER_DIR} ${ROOT}/thirdparty/glad/include)
+  target_link_libraries(librw_mesh_gpu_test PRIVATE gtasa_rwvk ${VULKAN_LIBRARIES})
   add_test(NAME librw_translate COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tests/librw_translate.py
            $<TARGET_FILE:librw_translate_test>)
 endif()
@@ -1035,20 +1030,15 @@ add_test(NAME timer_helpers COMMAND timer_helpers_test)
 
 # The skin pipeline's reinstance (#4848): skinmbr.cpp as it is, its calls stubbed in the test, which locks an instanced
 # 4-weight skinned geometry and checks the array drawn after the reinstance holds the same vertex bytes
-if(TARGET gtasa_renderer AND GL_BACKEND_FOUND)
+if(TARGET gtasa_renderer AND GL_BACKEND_FOUND AND NOT TARGET gtasa_registry)
   add_executable(skin_reinstance_test tests/skin_reinstance.cpp
                  ${RENDERER_DIR}/RWMBR/SDK/plugin/skin2/mbr/skinmbr.cpp)
   set_property(SOURCE tests/skin_reinstance.cpp PROPERTY COMPILE_OPTIONS "-std=gnu++11;-w")
   target_link_libraries(skin_reinstance_test PRIVATE gtasa_port_flags gtasa_glad)
   target_include_directories(skin_reinstance_test PRIVATE ${RENDERER_DIR} ${ROOT}/src/Game ${ROOT}/src/RenderWare)
-  if(TARGET gtasa_registry)
-    # All producers and consumers must use the same in-memory mesh offset.
-    target_compile_definitions(skin_reinstance_test PRIVATE GTASA_LIBRW_MESH_ENTRY)
-  endif()
   add_test(NAME skin_reinstance COMMAND skin_reinstance_test)
 
-  # The fixture shares opengllights.cpp's source-level object ABI; with no registry
-  # it uses the driver's own plugin. Each case gets fresh process-global lights.
+  # Each case gets fresh process-global lights.
   add_executable(spotlight_test tests/spotlight.cpp
                  ${RENDERER_DIR}/RWMBR/SDK/world/pipe/p2/mbr/opengllights.cpp
                  ${RENDERER_DIR}/RWMBR/SDK/gl2toes2/EmuLighting.cpp

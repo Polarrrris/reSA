@@ -240,9 +240,6 @@ static void Run(const char *name, const RwMatrixWeights *weights, RwUInt32 lockM
     RpAtomic atomic;
     RpMeshHeader meshHeader;
 
-#ifdef GTASA_LIBRW_MESH_ENTRY
-    CHECK((uintptr_t)instanceData % alignof(RxOpenGLMeshInstanceData) == 0);
-#endif
     memset(resEntryMemory, 0, sizeof(resEntryMemory));
     memset(&morphTarget, 0, sizeof(morphTarget));
     memset(&geometry, 0, sizeof(geometry));

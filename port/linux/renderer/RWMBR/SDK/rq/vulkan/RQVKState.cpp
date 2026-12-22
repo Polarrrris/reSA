@@ -720,7 +720,8 @@ void InvalidateState()
     boundPipeline = VK_NULL_HANDLE;
 }
 
-bool PrepareDraw(VKShader *shader, VkPrimitiveTopology topology, const uint32_t *strides, const VkFormat *formats)
+bool PrepareDraw(VKShader *shader, VkPrimitiveTopology topology, const uint32_t *strides, const VkFormat *formats,
+                 const VkDescriptorBufferInfo *block)
 {
     if (!shader || !shader->vertexModule || !shader->pixelModule || state.viewport[2] <= 0 || state.viewport[3] <= 0)
         return false;
@@ -822,7 +823,9 @@ bool PrepareDraw(VKShader *shader, VkPrimitiveTopology topology, const uint32_t 
     VkDescriptorImageInfo images[3];
     VkWriteDescriptorSet writes[4];
     uint32_t numWrites = 0;
-    if (!shader->block.empty())
+    if (block)
+        uniforms = *block;
+    if (!block && !shader->block.empty())
     {
 #ifdef GTASA_WITH_RWVK
         if (borrowedGpu)

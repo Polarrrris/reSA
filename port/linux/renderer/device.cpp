@@ -1,40 +1,34 @@
-// Device, target, view and texture callbacks for the CPU reader. Matrices and clears go
-// straight to the queue: do not add gl2toes2 calls here. The three left are listed below.
+// Device, target, view and texture callbacks for the CPU reader.
 #include "device_abi.h"
 #include "skin_backend.h"
 #include "matfx_backend.h"
 #include "RWMBR/SDK/driver/mbr/baintogl.h"
-#include "RWMBR/SDK/driver/mbr/barstate.h"
-#include "RWMBR/SDK/gl2toes2/emuinternal.h"
-#include "RWMBR/SDK/rq/RQMatrix.h"
+#include "mesh_pipe.h"
+#include "render_state.h"
+#include "stream.h"
 #include "RWMBR/SDK/rq/RQRenderTarget.h"
 #include "RWMBR/SDK/rq/RQTexture.h"
 #include "RWMBR/SDK/rq/RenderQueue.h"
-#include "RWMBR/SDK/world/pipe/p2/mbr/nodeOpenGLAtomicAllInOne.h"
-#include "RWMBR/SDK/world/pipe/p2/mbr/nodeOpenGLWorldSectorAllInOne.h"
 #include <cstring>
 
-#define GL_UNSIGNED_BYTE 0x1401
-#define GL_RGBA 0x1908
-
-// Scales to the alternate back buffer that present.cpp swaps.
-void emu_glViewport(GLint x, GLint y, GLint width, GLint height);
-// Resolves the alternate back buffer and waits for the queue.
-void emu_glReadPixels(GLint x, GLint y, GLint width, GLint height, GLenum format, GLenum type, GLvoid *pixels);
-// The shaders' fog and environment map origin.
-void emu_SetCameraPosition(GLfloat *position);
-
-RwUInt32 RwOpenGLGetStencilClear();
 RwBool PortBindDisplay(const LibrwDevice *device);
 
-namespace {
-RQMatrix Load(const RwReal *values)
+// RGBA rows of the selected target, from the bottom one. The queue has run before and after.
+void PortReadPixels(RwInt32 x, RwInt32 y, RwInt32 width, RwInt32 height, void *pixels)
 {
-    RQMatrix m;
-    memcpy(m.arr, values, sizeof(m.arr));
-    return m;
+    renderQueue->Flush();
+    const RwvkReadback read = {pixels, unsigned(x), unsigned(y), unsigned(width), unsigned(height)};
+    if (!LibrwSend(RWVK_READBACK, read)) {
+        renderQueue->QueueCommand(rqReadPixels);
+        const RwInt32 area[4] = {x, y, width, height};
+        renderQueue->QueueData(area, sizeof(area));
+        renderQueue->QueueData(&pixels, sizeof(pixels));
+        renderQueue->ApplyQueued();
+    }
+    renderQueue->Flush();
 }
 
+namespace {
 RQTexture *CreateTexture(RQTextureFormat format, unsigned width, unsigned height, bool mips)
 {
     RQTexture *texture = RQTexture::Create(format, width, height, mips);
@@ -86,18 +80,17 @@ RQTexture *UploadNative(RQTexture *texture, const LibrwNativeMip *mip)
 
 RwBool ReadRow(RwInt32 y, RwInt32 width, RwUInt8 *pixels)
 {
-    emu_glReadPixels(0, y, width, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+    PortReadPixels(0, y, width, 1, pixels);
     return TRUE;
 }
 
 void RestoreViewport(RwInt32 width, RwInt32 height)
 {
-    emu_glViewport(0, 0, width, height);
+    RQRenderTarget::Viewport(0, 0, width, height);
     // Pixel coordinates from the bottom left, depth -1 to 1.
-    *GetCurrentProjectionMatrix() = RQMatrix(2.0f / width, 0.0f, 0.0f, 0.0f, 0.0f, 2.0f / height, 0.0f, 0.0f,
-                                             0.0f, 0.0f, -1.0f, 0.0f, -1.0f, -1.0f, 0.0f, 1.0f);
-    *GetCurrentViewMatrix() = RQMatrix::Identity;
-    *GetCurrentObjectMatrix() = RQMatrix::Identity;
+    const float projection[16] = {2.0f / width, 0, 0, 0, 0, 2.0f / height, 0, 0, 0, 0, -1, 0, -1, -1, 0, 1};
+    static const float view[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    PortSetView(projection, view);
 }
 
 void SelectTarget(RQRenderTarget *target, RwInt32 width, RwInt32 height)
@@ -108,19 +101,16 @@ void SelectTarget(RQRenderTarget *target, RwInt32 width, RwInt32 height)
 
 void ApplyView(const LibrwView *view)
 {
-    RQMatrix projection;
-    if (view->inverted) {
-        // Camera textures hold their first row at the top, so the front faces turn too.
-        projection.Scale3D(1.0f, -1.0f, 1.0f);
-        RQ_QueueState(rqSetWindingOrder, unsigned(WO_CW));
+    float projection[16];
+    memcpy(projection, view->projection, sizeof(projection));
+    for (int i = 0; i < 16; i += 4) {
+        projection[i] += view->shiftX * projection[i + 3];
+        projection[i + 1] += view->shiftY * projection[i + 3];
+        if (view->inverted) projection[i + 1] = -projection[i + 1];
     }
-    projection.Translate3D(view->shiftX, view->shiftY, 0.0f);
-    projection *= Load(view->projection);
-    *GetCurrentProjectionMatrix() = projection;
-    *GetCurrentViewMatrix() = Load(view->view);
-    *GetCurrentObjectMatrix() = RQMatrix::Identity;
-    GLfloat eye[] = {view->eye[0], view->eye[1], view->eye[2]};
-    emu_SetCameraPosition(eye);
+    // Camera textures hold their first row at the top, so the front faces turn too.
+    if (view->inverted) RQ_QueueState(rqSetWindingOrder, unsigned(WO_CW));
+    PortSetView(projection, view->view);
 }
 
 void ResetWinding() { RQ_QueueState(rqSetWindingOrder, unsigned(WO_CCW)); }
@@ -144,7 +134,7 @@ void Clear(const RwRGBA *color, RwInt32 mask, const RwRect *clip)
 
     // Clears ignore the stencil test, not the depth write mask.
     RwBool depthWrite = TRUE;
-    if (mask & rwCAMERACLEARZ) _rwOpenGLGetRenderState(rwRENDERSTATEZWRITEENABLE, &depthWrite);
+    if (mask & rwCAMERACLEARZ) PortGetRenderState(rwRENDERSTATEZWRITEENABLE, &depthWrite);
     const int stencil = RwOpenGLGetStencilClear();
     if (!depthWrite) RQ_QueueState(rqEnableDepthWrite, 1u);
     if (clip)
@@ -162,8 +152,8 @@ extern "C" RwBool PortBindLibrwDevice()
     device.driver.gammaCorrection = 1.0f;
     device.driver.zBufferNear = 0.0f;
     device.driver.zBufferFar = 1.0f;
-    device.driver.fpRenderStateSet = _rwOpenGLSetRenderState;
-    device.driver.fpRenderStateGet = _rwOpenGLGetRenderState;
+    device.driver.fpRenderStateSet = PortSetRenderState;
+    device.driver.fpRenderStateGet = PortGetRenderState;
     // Compatibility raster depth, independent of the actual GPU depth attachment.
     device.raster.zDepth = 16;
     device.raster.createTarget = CreateTarget;
@@ -173,14 +163,14 @@ extern "C" RwBool PortBindLibrwDevice()
     device.raster.readRow = ReadRow;
     device.raster.restoreViewport = RestoreViewport;
     device.raster.uploadNative = UploadNative;
-    device.atomic = RxNodeDefinitionGetOpenGLAtomicAllInOne();
-    device.sector = RxNodeDefinitionGetOpenGLWorldSectorAllInOne();
+    device.atomic = PortAtomicNode();
+    device.sector = PortSectorNode();
     device.camera.selected = RQRenderTarget::GetSelectedTarget;
     device.camera.select = SelectTarget;
     device.camera.view = ApplyView;
     device.camera.resetWinding = ResetWinding;
     device.camera.clear = Clear;
-    return PortBindDisplay(&device) && LibrwBindSkinBackend(LibrwSkinConfigureOpenGLNode) &&
+    return PortBindDisplay(&device) && LibrwBindSkinBackend(PortConfigureSkinNode) &&
            LibrwBindMatFXBackend(LibrwMatFXConfigureNode);
 }
 

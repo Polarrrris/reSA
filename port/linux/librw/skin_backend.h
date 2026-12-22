@@ -7,8 +7,8 @@ extern "C" {
  * The backend configures instancing only and must preserve the render callback. */
 typedef RwBool (*LibrwSkinConfigureNode)(RxPipelineNode *node);
 __attribute__((visibility("default"))) RwBool LibrwBindSkinBackend(LibrwSkinConfigureNode configure);
-/* Implemented by the OpenGL backend, passed to the binder by device setup. */
-RwBool LibrwSkinConfigureOpenGLNode(RxPipelineNode *node);
+/* The backend's, passed to the binder by device setup. */
+RwBool PortConfigureSkinNode(RxPipelineNode *node);
 #ifdef __cplusplus
 }
 #endif

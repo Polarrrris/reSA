@@ -1,4 +1,5 @@
 // Rendering commands only. The reader chooses the copy path and owns texture replacement.
+#include "render_state.h"
 #include "screen.h"
 #include "RWMBR/SDK/driver/mbr/baintogl.h"
 #include "RWMBR/SDK/rq/RQEnums.h"
@@ -6,10 +7,6 @@
 #include "RWMBR/SDK/rq/RenderQueue.h"
 #include "glue/renderer_glue.h"
 #include <cstdlib>
-
-void _rwOpenGLSetInitialRenderState();
-void _rwOpenGLRenderStateClose();
-void PortRestoreRasterState(bool blend);
 
 static RwBool Window(RwInt32 op, void *out, void *in, RwInt32 value)
 {
@@ -76,7 +73,7 @@ static void Quad(RQTexture *texture, const LibrwRasterQuad *q)
 
 RwBool PortBindDisplay(const LibrwDevice *device)
 {
-    const LibrwDisplay display = {Window, PortInitIm2D, Open, PortRendererClose, _rwOpenGLSetInitialRenderState,
-                                  _rwOpenGLRenderStateClose, PortShowRaster, Clear, Copy, Quad};
+    const LibrwDisplay display = {Window, PortInitIm2D, Open, PortRendererClose, PortOpenRenderState,
+                                  PortCloseRenderState, PortShowRaster, Clear, Copy, Quad};
     return LibrwBindDisplay(device, &display);
 }

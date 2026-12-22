@@ -37,11 +37,7 @@ RQTextureFormat GetRQFormatForRaster(RwRaster *raster);
 // PC: defined in renderer/glue/rwmbr_os.cpp
 bool PortRendererCanBlit();
 
-#ifdef GTASA_LIBRW_RASTER
-#define CurrRasterTarget RwRasterGetCurrentContext()
-#else
 static RwRaster *CurrRasterTarget;
-#endif
 
 static RwBool OpenGLLockAndCopyRasters(RwRaster *srcRaster, RwRect *dstRect, RwBool scaled, RwBool ignoreAlpha)
 {
@@ -283,11 +279,7 @@ static RwBool OpenGLCopyCameraToTexture(RwRaster *srcRaster)
     format = GetRQFormatForRaster(parentDstRaster);
     if (intoTarget)
     {
-#ifdef GTASA_LIBRW_RASTER
-        LibrwRasterSetTexture(parentDstRaster, dstExt->rt->GetTexture());
-#else
         dstExt->tex = dstExt->rt->GetTexture();
-#endif
     }
     else if ((dstExt->tex == NULL) || (dstExt->tex->GetFormat() != format))
     {
@@ -297,13 +289,7 @@ static RwBool OpenGLCopyCameraToTexture(RwRaster *srcRaster)
         {
             return FALSE;
         }
-#ifdef GTASA_LIBRW_RASTER
-        RQTexture *texture = RQTexture::Create(format, parentDstRaster->width, parentDstRaster->height, false);
-        if (!texture) { free(pixels); return FALSE; }
-        LibrwRasterSetTexture(parentDstRaster, texture);
-#else
         dstExt->tex = RQTexture::Create(format, parentDstRaster->width, parentDstRaster->height, false);
-#endif
         dstExt->tex->SetWrap(WM_Repeat, WM_Repeat);
         dstExt->tex->UploadMip(0, pixels);
         free(pixels);
@@ -623,7 +609,6 @@ RwBool _rwOpenGLRasterClear(void *inOut, void *in, RwInt32 value)
     return _rwOpenGLRasterClearRect(inOut, &area, value);
 }
 
-#ifndef GTASA_LIBRW_RASTER
 RwBool _rwOpenGLSetRasterContext(void *inOut, void *ras, RwInt32 flags)
 {
     RwRaster *raster = (RwRaster *)ras;
@@ -632,4 +617,3 @@ RwBool _rwOpenGLSetRasterContext(void *inOut, void *ras, RwInt32 flags)
 
     return TRUE;
 }
-#endif

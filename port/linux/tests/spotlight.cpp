@@ -33,21 +33,6 @@ void OS_MutexObtain(OSMutex) { abort(); }
 void OS_MutexRelease(OSMutex) { abort(); }
 void PortRenderQueueWake() { abort(); }
 
-#ifdef GTASA_LIBRW_OBJECT_ABI
-// Stand in for the reader's single device slot and plugin parameter storage only.
-static LibrwDeviceLightParams params = {5, 1, 0, 5};
-RwInt32 LibrwDeviceLightGetIndex(const RpLight *) { return 0; }
-RwBool LibrwDeviceLightGetParams(const RpLight *, LibrwDeviceLightParams *out)
-{
-    *out = params;
-    return TRUE;
-}
-RwBool LibrwDeviceLightSetParams(RpLight *, const LibrwDeviceLightParams *in)
-{
-    params = *in;
-    return TRUE;
-}
-#else
 // Without the reader, let the real plugin own the extension layout and slot index.
 static RwPluginObjectConstructor construct;
 static RwPluginObjectDestructor destruct;
@@ -61,7 +46,6 @@ RwInt32 RpLightRegisterPlugin(RwInt32 size, RwUInt32 id, RwPluginObjectConstruct
     pluginSize = size;
     return sizeof(RpLight);
 }
-#endif
 
 static const char *scenario;
 static int failures;
@@ -118,10 +102,6 @@ int main(int argc, char **argv)
     engine.memoryFuncs.rwmalloc = allocate;
     engine.memoryFuncs.rwfree = free;
     const bool soft = !strcmp(scenario, "soft");
-#ifdef GTASA_LIBRW_OBJECT_ABI
-    RpLight light = {};
-    exercise(&light, soft);
-#else
     if (!check("plugin attach", _rpOpenGLLightPluginAttach(), TRUE)) return 1;
     RpLight *light = (RpLight *)calloc(1, sizeof(RpLight) + pluginSize);
     if (!check("allocation", light != NULL, true)) return 1;
@@ -130,6 +110,5 @@ int main(int argc, char **argv)
         destruct(light, sizeof(RpLight), pluginSize);
     }
     free(light);
-#endif
     return failures ? 1 : 0;
 }

@@ -31,12 +31,8 @@ void emu_SetCameraBasedNormals(unsigned char on);
 void emu_TextureSetDetailTexture(void *texture, unsigned int tiling);
 void emu_DistanceFogSetEnabled(unsigned char on);
 void emu_DistanceFogSetup(float a, float b, float c, float d, float e);
-#ifdef GTASA_LIBRW_RASTER
-#include "../../../../screen.h"
-#else
 // The legacy driver has an empty vertex selector. The reader uses one fixed layout.
 void _rwOpenGLIm2DSetVertexFuncs(RwBool zTestOn, RwBool zWriteOn, RwBool alphaVertexOn);
-#endif
 // the game's
 int GetMobileEffectSetting();
 bool AllowDistanceFog();
@@ -45,18 +41,10 @@ typedef struct
 {
     RwShadeMode shadeMode;
     RwUInt8 activeTexUnit;
-#ifdef GTASA_LIBRW_RASTER
-    // Only unit zero exists. Keep its state in the renderer instead of
-    // allocating four one-element arrays through the open engine's heap.
-    RwRaster *texRaster[1];
-    RwTextureFilterMode texFilterMode[1];
-    RwTextureAddressMode texAddressModeU[1], texAddressModeV[1];
-#else
     RwRaster **texRaster;
     RwTextureFilterMode *texFilterMode;
     RwTextureAddressMode *texAddressModeU;
     RwTextureAddressMode *texAddressModeV;
-#endif
 
     RwBool lastTextureHadAlpha;
     RwBool depthTestOn;
@@ -248,10 +236,6 @@ inline void HandleTextureEnhancements(RwRaster *texRaster)
 
 void _rwOpenGLRenderStateClose()
 {
-#ifdef GTASA_LIBRW_RASTER
-    RenderState.texRaster[0] = NULL;
-    RenderState.lastTextureHadAlpha = FALSE;
-#else
     if (RenderState.texRaster)
     {
         RwDriverFree(RenderState.texRaster);
@@ -275,7 +259,6 @@ void _rwOpenGLRenderStateClose()
         RwDriverFree(RenderState.texAddressModeV);
         RenderState.texAddressModeV = NULL;
     }
-#endif
 
 }
 
@@ -568,9 +551,7 @@ RwBool _rwOpenGLSetRenderState(RwRenderState state, void *param)
 
                 HandleAlphaTest();
 
-#ifndef GTASA_LIBRW_RASTER
                 _rwOpenGLIm2DSetVertexFuncs(RenderState.depthTestOn, RenderState.depthWriteOn, TRUE);
-#endif
             }
         }
         else
@@ -588,9 +569,7 @@ RwBool _rwOpenGLSetRenderState(RwRenderState state, void *param)
 
                 HandleAlphaTest();
 
-#ifndef GTASA_LIBRW_RASTER
                 _rwOpenGLIm2DSetVertexFuncs(RenderState.depthTestOn, RenderState.depthWriteOn, FALSE);
-#endif
             }
         }
         break;
@@ -634,9 +613,7 @@ RwBool _rwOpenGLSetRenderState(RwRenderState state, void *param)
         {
             RenderState.depthWriteOn = (RwBool)(RwInt32)(u_native)param;
             EMU_QUEUE1(rqEnableDepthWrite, unsigned int, RenderState.depthWriteOn);
-#ifndef GTASA_LIBRW_RASTER
             _rwOpenGLIm2DSetVertexFuncs(RenderState.depthTestOn, RenderState.depthWriteOn, RenderState.alphaBlendingOn);
-#endif
         }
         break;
 
@@ -653,9 +630,7 @@ RwBool _rwOpenGLSetRenderState(RwRenderState state, void *param)
             {
                 EMU_QUEUE1(rqDepthFunc, unsigned int, RDF_Always);
             }
-#ifndef GTASA_LIBRW_RASTER
             _rwOpenGLIm2DSetVertexFuncs(RenderState.depthTestOn, RenderState.depthWriteOn, RenderState.alphaBlendingOn);
-#endif
         }
         break;
 
@@ -931,12 +906,10 @@ void _rwOpenGLSetInitialRenderState()
     RenderState.destBlend = rwBLENDINVSRCALPHA;
     RenderState.alphaBlendingOn = FALSE;
 
-#ifndef GTASA_LIBRW_RASTER
     RenderState.texRaster = (RwRaster **)RwDriverMalloc(sizeof(RwRaster *));
     RenderState.texFilterMode = (RwTextureFilterMode *)RwDriverMalloc(sizeof(RwTextureFilterMode));
     RenderState.texAddressModeU = (RwTextureAddressMode *)RwDriverMalloc(sizeof(RwTextureAddressMode));
     RenderState.texAddressModeV = (RwTextureAddressMode *)RwDriverMalloc(sizeof(RwTextureAddressMode));
-#endif
 
     // one texture unit (_rwOpenGLSetActiveTextureUnit always selects unit 0)
     for (idx = 0; idx < 1; idx++)
@@ -1043,34 +1016,3 @@ void RwOpenGLSetColorWriteMask(RwUInt32 mask)
         EMU_QUEUE1(rqColorWriteMask, unsigned int, mask);
     }
 }
-
-#ifdef GTASA_LIBRW_RASTER
-// Raster commands bypass the state cache. Reapply the effective state rather
-// than calling setters that would suppress these apparently redundant writes.
-// A pretransformed draw takes no lighting, texture matrix or environment map. Its eye depth is one, so linear fog is
-// the same for every pixel. The colour keeps the 0xAARRGGBB long, whose low byte (the RwRGBA's blue) is red.
-unsigned PortScreenMaterial(float fog[4], float *alphaRef)
-{
-    fog[0] = RenderState.fogColor.blue / 255.0f;
-    fog[1] = RenderState.fogColor.green / 255.0f;
-    fog[2] = RenderState.fogColor.red / 255.0f;
-    fog[3] = 0;
-    if (RenderState.fogOn && AllowDistanceFog())
-    {
-        const float amount = (1.0f - RenderState.fogStart) * (1.0f / (RenderState.fogEnd - RenderState.fogStart));
-        fog[3] = amount > 1 ? 1 : amount > 0 ? amount : 0;
-    }
-    *alphaRef = AlphaThreshold();
-    return (RenderState.texRaster[0] ? PORT_SCREEN_TEXTURED : 0) | (WantsAlphaTest() ? PORT_SCREEN_ALPHA_TEST : 0);
-}
-
-void PortRestoreRasterState(bool blend)
-{
-    RQ_QueueState(rqEnableDepthWrite, unsigned(RenderState.depthWriteOn && !textureForceZOff));
-    if (blend) {
-        RQ_QueueState(rqEnableBlend, unsigned(emu_InternalGetBlend()));
-        RQ_QueueState(rqBlendFunc, unsigned(SrcBlendModes[RenderState.srcBlend]),
-                      unsigned(DstBlendModes[RenderState.destBlend]));
-    }
-}
-#endif

@@ -518,6 +518,13 @@ static void ReleaseBorrowedGpu()
                 (unsigned long long)stream.uploadBytes, (unsigned long long)stream.screens,
                 (unsigned long long)stream.screenBytes);
     if (getenv("GTASA_PORT_TRACE"))
+        fprintf(stderr, "rwvk: meshes released draws=%llu bytes=%llu rows=%llu palettes=%llu prepares=%llu geometries=%llu "
+                        "releases=%llu\n",
+                (unsigned long long)stream.meshes, (unsigned long long)stream.meshBytes,
+                (unsigned long long)stream.meshRows, (unsigned long long)stream.palettes,
+                (unsigned long long)stream.prepares, (unsigned long long)stream.geometries,
+                (unsigned long long)stream.geometryReleases);
+    if (getenv("GTASA_PORT_TRACE"))
         fprintf(stderr, "rwvk: resources released builds=%llu shaderReleases=%llu textureCreates=%llu textureReleases=%llu "
                         "samplers=%llu mips=%llu borrowedMips=%llu mipBytes=%llu targetCreates=%llu targetReleases=%llu "
                         "targetBinds=%llu copies=%llu views=%llu clears=%llu starts=%llu swaps=%llu readbacks=%llu\n",

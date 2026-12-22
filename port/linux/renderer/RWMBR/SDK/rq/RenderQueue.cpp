@@ -173,7 +173,8 @@ static const RwvkDispatch *LibrwDispatchTarget()
         LibrwStart, LibrwPresent, LibrwReadback};
     static const RwvkDispatch target = {LibrwApplyLayout, LibrwDispatchDraw, LibrwSelectTexture, LibrwSelectShader,
                                         LibrwState, LibrwClientBuffer, LibrwBindBuffer, LibrwReleaseBuffer,
-                                        LibrwUploadBuffer, &resources, LibrwDrawScreen};
+                                        LibrwUploadBuffer, &resources, LibrwDrawScreen, LibrwDrawMesh,
+                                        LibrwPrepareMesh, LibrwUploadGeometry, LibrwReleaseGeometry};
     return &target;
 }
 
@@ -187,6 +188,66 @@ static bool DrainLibrw()
         abort();
     }
     return true;
+}
+
+// With no thread behind the stream, run the command here and leave the stream empty.
+static RwvkStreamResult SendMesh(RwvkOp op, const void *value, uint32_t bytes)
+{
+    RwvkStreamRef ref;
+    RwvkStreamResult result = rwvkStreamEnqueue(vk::clientStream, op, value, bytes, &ref);
+    if (result == RWVK_STREAM_FULL && renderQueue->multiThread)
+    {
+        renderQueue->Flush();
+        result = rwvkStreamEnqueue(vk::clientStream, op, value, bytes, &ref);
+    }
+    if (result != RWVK_STREAM_OK)
+        return result;
+    if (renderQueue->multiThread)
+        PortRenderQueueWake();
+    else
+    {
+        DrainLibrw();
+        rwvkStreamReset(vk::clientStream);
+    }
+    return result;
+}
+
+bool LibrwQueueMesh(const RwvkMesh *draw)
+{
+    if (!vk::clientStream || !renderQueue)
+        return false;
+    if (SendMesh(RWVK_MESH, draw, sizeof(*draw)) == RWVK_STREAM_OK)
+        return true;
+    fprintf(stderr, "rwvk: rejected mesh draw (flags %05x, %u vertices, %u indices)\n", draw->flags,
+            draw->vertexCount, draw->indexCount);
+    return false;
+}
+
+void LibrwQueuePrepareMesh(uint32_t flags)
+{
+    if (vk::clientStream && renderQueue)
+        SendMesh(RWVK_PREPARE_MESH, &flags, sizeof(flags));
+}
+
+void *LibrwQueueGeometry(const void *vertices, uint32_t vertexBytes, const uint16_t *indices, uint32_t indexCount)
+{
+    if (!vk::clientStream || !renderQueue)
+        return NULL;
+    RwvkGeometry geometry = {LibrwNewGeometry(), vertices, indices, vertexBytes, indexCount * 2};
+    if (SendMesh(RWVK_GEOMETRY, &geometry, sizeof(geometry)) == RWVK_STREAM_OK)
+        return geometry.handle;
+    LibrwReleaseGeometry(geometry.handle);
+    return NULL; // Too large for the stream: the caller keeps its arrays.
+}
+
+void LibrwQueueReleaseGeometry(void *handle)
+{
+    if (!handle)
+        return;
+    if (vk::clientStream && renderQueue)
+        SendMesh(RWVK_RELEASE_GEOMETRY, &handle, sizeof(handle));
+    else
+        LibrwReleaseGeometry(handle);
 }
 
 bool LibrwWakeWorker()

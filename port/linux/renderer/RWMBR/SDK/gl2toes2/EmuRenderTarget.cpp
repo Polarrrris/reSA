@@ -80,13 +80,6 @@ void emu_glClear(GLbitfield mask)
         RQRenderTarget::Clear(flags, curClearColor, curClearDepth, curClearStencil);
 }
 
-#ifdef GTASA_LIBRW_RASTER
-void emu_ClearRect(GLbitfield mask, int x, int y, int width, int height)
-{
-    if (unsigned flags = ClearFlags(mask))
-        RQRenderTarget::ClearRect(flags, curClearColor, curClearDepth, curClearStencil, x, y, width, height);
-}
-#endif
 
 void emu_glClearColor(GLclampf red, GLclampf green, GLclampf blue, GLclampf alpha)
 {

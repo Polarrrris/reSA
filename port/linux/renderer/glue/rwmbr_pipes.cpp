@@ -18,9 +18,7 @@
 #include <rwcore.h>
 #include <rpworld.h>
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 #include "../RWMBR/SDK/src/pipe/p2/mbr/nodeOpenGLSubmitNoLight.h"
-#endif
 #include "../RWMBR/SDK/world/pipe/p2/mbr/nodeOpenGLAtomicAllInOne.h"
 #include "../RWMBR/SDK/world/pipe/p2/mbr/nodeOpenGLWorldSectorAllInOne.h"
 #include "../RWMBR/SDK/world/pipe/p2/mbr/opengllights.h"
@@ -28,7 +26,6 @@
 
 extern "C" {
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RxNodeDefinition *RxNodeDefinitionGetD3D9WorldSectorAllInOne(void)
 {
     return RxNodeDefinitionGetOpenGLWorldSectorAllInOne();
@@ -46,10 +43,7 @@ void _rwD3D9Im3DRenderClose(void) {}
 RwBool _rpD3D9LightPluginAttach(void) { return _rpOpenGLLightPluginAttach(); }
 RwBool _rwD3D9LightsOpen(void) { return _rwOpenGLLightsOpen(); }
 void _rwD3D9LightsClose(void) { _rwOpenGLLightsClose(); }
-#endif
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RxPipeline *_rpSkinD3D9CreatePlainPipe(void) { return _rpSkinOpenGLPipelineCreate(rpSKINTYPEGENERIC, NULL); }
-#endif
 
 }  // extern "C"

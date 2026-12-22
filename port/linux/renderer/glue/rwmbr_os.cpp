@@ -34,6 +34,9 @@
 
 // gl2toes2/ImplShader.cpp's (PC): the shader list's sets built before the game asks for them
 void emu_ShaderListPrebuild();
+#ifdef GTASA_LIBRW_ONLY_VULKAN
+void PortPrepareMeshes(); // renderer/draw_state.cpp
+#endif
 
 // ---- what Android's other units define and the driver reads ----
 
@@ -840,8 +843,12 @@ bool PortRendererOpen()
     // the render queue's thread builds them (GL's programs, Vulkan's SPIR-V and pipelines) while the game starts,
     // not at the first draw that needs each in play. The Metal backend compiles every set in the background itself
     // (rq/metal/RQMTLShader.mm, #5171)
+#ifdef GTASA_LIBRW_ONLY_VULKAN
+    PortPrepareMeshes();
+#else
     if (!RQBackendWantsMetalWindow())
         emu_ShaderListPrebuild();
+#endif
     return true;
 }
 

@@ -22,9 +22,6 @@
 #include "../skin.h"
 #include "skinmbr.h"
 
-#ifdef GTASA_LIBRW_OBJECT_ABI
-#include "skin_pose.h"
-#endif
 
 typedef struct skinData skinData;
 
@@ -38,7 +35,7 @@ extern "C" int UseGpuSkinning = 1;
 
 // PC: skin.h declares it, C (PC's rpskin.c builds it). GTASA_RENDER_SET: one renderer of several in one exe (the clang-built Windows one, tools/modernrender.py, #4688),
 // where PC's D3D9 set defines it too and the game sets it: that one copy, the D3D9 set's, for both
-#if !defined(GTASA_RENDER_SET) && !defined(GTASA_LIBRW_OBJECT_ABI)
+#ifndef GTASA_RENDER_SET
 SkinGlobals _rpSkinGlobals;
 #endif
 
@@ -52,11 +49,7 @@ bool UseSkinning(const RpGeometry *geometry)
 
     if (skin)
     {
-#ifdef GTASA_LIBRW_OBJECT_ABI
-        if ((RwInt32)RpSkinGetNumBones(skin) > RQMaxBones)
-#else
         if ((RwInt32)skin->boneData.numBones > RQMaxBones)
-#endif
             return false;
 
         return UseGpuSkinning != 0;
@@ -65,7 +58,6 @@ bool UseSkinning(const RpGeometry *geometry)
     return false;
 }
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RwBool _rpSkinPipelinesDestroy()
 {
     {
@@ -261,9 +253,7 @@ RwStream *_rpSkinGeometryNativeRead(RwStream *stream, RpGeometry *geometry)
     return stream;
 }
 
-#endif
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RxPipeline *_rpSkinOpenGLPipelineCreate(const RpSkinType type, RxOpenGLAllInOneRenderCallBack renderCB)
 {
     RxPipeline *pipe;
@@ -313,9 +303,7 @@ RxPipeline *_rpSkinOpenGLPipelineCreate(const RpSkinType type, RxOpenGLAllInOneR
     return pipe;
 }
 
-#endif
 
-#ifndef GTASA_LIBRW_OBJECT_ABI
 RwMatrix *_rpSkinOpenGLPrepareAtomicMatrix(RpAtomic *atomic, RpSkin *skin, RpHAnimHierarchy *hierarchy)
 {
     // PC: PC's SkinGlobalPlatform names Android's lastHierarchyUsed lastHierarchy
@@ -341,15 +329,10 @@ RwMatrix *_rpSkinOpenGLPrepareAtomicMatrix(RpAtomic *atomic, RpSkin *skin, RpHAn
 
     return _rpSkinGlobals.matrixCache.aligned;
 }
-#endif
 
 RwUInt32 _rpSkinOpenGLSkinPlatformGetMaxWeights(const RpSkin *skin)
 {
-#ifdef GTASA_LIBRW_OBJECT_ABI
-    return LibrwSkinWeightCount(skin);
-#else
     return skin->vertexMaps.maxWeights;  // PC: was platformData.maxWeights
-#endif
 }
 
 static void SetBones(const RpHAnimHierarchy *hierarchy, const RwMatrix *matrixArray)
@@ -487,11 +470,7 @@ static RwBool openglSkinAllInOneAtomicInstanceCB(void *object, RxOpenGLMeshInsta
                 RpSkin *skin;
 
                 skin = RpSkinGeometryGetSkin((RpGeometry *)geometry);
-#ifdef GTASA_LIBRW_OBJECT_ABI
-                skin4Weights = LibrwSkinWeightCount(skin) == 4;
-#else
                 skin4Weights = skin->vertexMaps.maxWeights == 4;
-#endif
 
                 if (skin4Weights)
                 {
@@ -533,9 +512,6 @@ static RwBool openglSkinAllInOneAtomicInstanceCB(void *object, RxOpenGLMeshInsta
             baseVertexMem = (RwUInt8 *)emu_ArraysLock(instanceData->emuArrayRef);
         }
 
-#ifdef GTASA_LIBRW_OBJECT_ABI
-        if (!baseVertexMem) return FALSE;
-#endif
         _rxOpenGLAllInOneAtomicInstanceVertexArray(instanceData, atomic, geometry, geomFlags, numTexCoords, !rebuild,
                                                    baseVertexMem, NULL, NULL);
 
@@ -628,13 +604,8 @@ static RwBool openglSkinAllInOneAtomicInstanceCB(void *object, RxOpenGLMeshInsta
 
         hierarchy = RpSkinAtomicGetHAnimHierarchy(atomic);
         skin = RpSkinGeometryGetSkin((RpGeometry *)geometry);
-#ifdef GTASA_LIBRW_OBJECT_ABI
-        matrixArray = LibrwSkinPose(atomic, skin, hierarchy, FALSE);
-        if (!matrixArray || hierarchy->numNodes > 128) return FALSE;
-#else
         matrixArray =
             _rpSkinOpenGLPrepareAtomicMatrix((RpAtomic *)atomic, (RpSkin *)skin, (RpHAnimHierarchy *)hierarchy);
-#endif
         SetBones(hierarchy, matrixArray);
     }
 
@@ -668,11 +639,7 @@ static RwBool openglSkinAllInOneAtomicReinstanceCB(void *object, RwResEntry *res
         instanceData = (RxOpenGLMeshInstanceData *)(resEntryHdr + 1);
     }
 
-#ifdef GTASA_LIBRW_OBJECT_ABI
-    if (!openglDefaultReinstanceCB(object, resEntry, meshHeader, instanceDLandVA, instanceCB)) return FALSE;
-#else
     openglDefaultReinstanceCB(object, resEntry, meshHeader, instanceDLandVA, instanceCB);
-#endif
 
     skin = RpSkinGeometryGetSkin((RpGeometry *)geometry);
 
@@ -682,13 +649,8 @@ static RwBool openglSkinAllInOneAtomicReinstanceCB(void *object, RwResEntry *res
 
         if (hierarchy)
         {
-#ifdef GTASA_LIBRW_OBJECT_ABI
-            matrixArray = LibrwSkinPose(atomic, skin, hierarchy, FALSE);
-            if (!matrixArray || (UseSkinning(geometry) && hierarchy->numNodes > 128)) return FALSE;
-#else
             matrixArray =
                 _rpSkinOpenGLPrepareAtomicMatrix((RpAtomic *)atomic, (RpSkin *)skin, (RpHAnimHierarchy *)hierarchy);
-#endif
 
             if (UseSkinning(geometry))
             {
@@ -708,27 +670,16 @@ static RwBool openglSkinAllInOneAtomicReinstanceCB(void *object, RwResEntry *res
                                                        ? geometry->morphTarget[0].normals + instanceData->minVertexIdx
                                                        : NULL;
                     RwUInt8 *baseVertexMem = (RwUInt8 *)emu_ArraysLock(instanceData->emuArrayRef);
-#ifdef GTASA_LIBRW_OBJECT_ABI
-                    if (!baseVertexMem) return FALSE;
-#endif
                     RwUInt8 *vertices = baseVertexMem;
                     RwUInt8 *normals = originalNormals == NULL ? NULL : baseVertexMem + sizeof(RwV3d);
                     const RwMatrixWeights *meshBoneWeights = boneWeights + instanceData->minVertexIdx;
                     const RwUInt32 *meshBoneIndices = boneIndices + instanceData->minVertexIdx;
 
-#ifdef GTASA_LIBRW_OBJECT_ABI
-                    RwBool ok = LibrwSkinBlend(instanceData->numVertices, meshBoneWeights, meshBoneIndices,
-                                             matrixArray, hierarchy->numNodes, vertices, originalVertices,
-                                             normals, originalNormals, instanceData->vertexStride);
-                    emu_ArraysUnlock(instanceData->emuArrayRef);
-                    if (!ok) return FALSE;
-#else
                     _rpSkinGenericMatrixBlend(instanceData->numVertices, meshBoneWeights, meshBoneIndices, matrixArray,
                                               vertices, originalVertices, normals, originalNormals,
                                               instanceData->vertexStride);
 
                     emu_ArraysUnlock(instanceData->emuArrayRef);
-#endif
 
                     instanceData++;
                 }
@@ -738,16 +689,3 @@ static RwBool openglSkinAllInOneAtomicReinstanceCB(void *object, RwResEntry *res
 
     return TRUE;
 }
-
-#ifdef GTASA_LIBRW_OBJECT_ABI
-#include "skin_backend.h"
-extern "C" RwBool LibrwSkinConfigureOpenGLNode(RxPipelineNode *node)
-{
-    if (!node)
-        return FALSE;
-    RxOpenGLAllInOneSetInstanceCallBack(node, openglSkinAllInOneAtomicInstanceCB);
-    openglDefaultReinstanceCB = RxOpenGLAllInOneGetReinstanceCallBack(node);
-    RxOpenGLAllInOneSetReinstanceCallBack(node, openglSkinAllInOneAtomicReinstanceCB);
-    return openglDefaultReinstanceCB != NULL;
-}
-#endif

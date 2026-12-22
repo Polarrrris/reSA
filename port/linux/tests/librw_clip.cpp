@@ -6,7 +6,7 @@
 #include <cstdlib>
 
 extern "C" RwCamera *__real_RwCameraClear(RwCamera *, RwRGBA *, RwInt32);
-void emu_glReadPixels(int, int, int, int, unsigned, unsigned, void *);
+void PortReadPixels(int, int, int, int, void *);
 
 namespace {
 void require(bool ok, int line)
@@ -23,7 +23,7 @@ const RwRect view = {2, 1, 5, 3};
 int verify(const char *name, const RwRect *rect)
 {
     unsigned char pixels[H][W][4] = {};
-    emu_glReadPixels(0, 0, W, H, 0x1908, 0x1401, pixels);
+    PortReadPixels(0, 0, W, H, pixels);
     int differences = 0;
     char image[W * H + 1] = {};
     for (int y = 0; y < H; ++y) {

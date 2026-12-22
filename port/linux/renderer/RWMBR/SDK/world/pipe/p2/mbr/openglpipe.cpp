@@ -1,7 +1,4 @@
 #include "openglpipe.h"
-#ifdef GTASA_LIBRW_MESH_ENTRY
-#include "mesh_entry.h"
-#endif
 #include "opengllights.h"
 #include "../../../../driver/mbr/barstate.h"
 #include "../../../../gl2toes2/emuinternal.h"
@@ -19,12 +16,6 @@ RwBool *_rwOpenGLTexCoordArrayEnabled;
 
 static RwUInt32 openglAllInOneInitRefCount;
 
-#ifdef GTASA_LIBRW_MESH_ENTRY
-void _rxOpenGLDestroyMeshEntry(RwResEntry *entry)
-{
-    LibrwMeshDestroy(entry, emu_ArraysDelete);
-}
-#else
 static void openglResEntryDestructor(RwResEntry *resEntry);
 static void openglInstanceDataDestructor(RxOpenGLMeshInstanceData *instanceData);
 
@@ -144,7 +135,6 @@ RwResEntry *_rxOpenGLInstance(void *object, void *owner, RwResEntry **resEntryPt
 
     return resEntry;
 }
-#endif
 
 void RxOpenGLMeshInstanceData::DrawStored()
 {
@@ -181,7 +171,6 @@ void _rpSkipNonblendRender(bool doSkip)
     skipNonblendRender = false;
 }
 
-#ifndef GTASA_LIBRW_MESH_ENTRY
 RwBool _rxOpenGLReinstance(void *object, const RpMeshHeader *meshHeader, RxOpenGLMeshInstanceData *instanceData,
                            const RwBool instanceDLandVA, RxOpenGLAllInOneInstanceCallBack instanceCB)
 {
@@ -204,7 +193,6 @@ RwBool _rxOpenGLReinstance(void *object, const RpMeshHeader *meshHeader, RxOpenG
 
     return TRUE;
 }
-#endif
 
 // PC: one mesh as D3D9's render callbacks draw it (#4602): D3D9pipe.c's _rxD3D9DefaultRenderCallback with
 // d3dDefaultCallback, or PC's custom pipelines' D3D9RenderPreLit/D3D9RenderNotLit (src/Game/Pipes/MBR) without:
@@ -326,7 +314,6 @@ void _rxOpenGLDefaultAllInOneRenderCB(RwResEntry *repEntry, void *object, const 
     }
 }
 
-#ifndef GTASA_LIBRW_MESH_ENTRY
 void _rxOpenGLMeshGetNumVerticesAndMinIndex(RxVertexIndex *indices, RwUInt32 numIndices, RwUInt32 *numVertices,
                                             RwUInt32 *minIndex)
 {
@@ -368,7 +355,6 @@ void _rxOpenGLMeshGetNumVerticesAndMinIndex(RxVertexIndex *indices, RwUInt32 num
         }
     }
 }
-#endif
 
 RwBool _rxOpenGLAllInOnePipelineInit(RxPipelineNode *node)
 {
@@ -414,15 +400,6 @@ RwBool _rxOpenGLAllInOnePipelineInit(RxPipelineNode *node)
             (RwBool *)RwMalloc(sizeof(RwBool) * rwMAXTEXTURECOORDS, rwID_WORLDPIPEMODULE | rwMEMHINTDUR_GLOBAL);
 
         if (!_rwOpenGLTexCoordArrayEnabled) return FALSE;
-#ifdef GTASA_LIBRW_OBJECT_ABI
-        // Keep emulator state alive until the last shared all-in-one node exits.
-        if (!_rwOpenGLLightsOpen())
-        {
-            RwFree(_rwOpenGLTexCoordArrayEnabled);
-            _rwOpenGLTexCoordArrayEnabled = NULL;
-            return FALSE;
-        }
-#endif
         // one texture unit (the loop's bound is unconfirmed: the DWARF only has texUnit going from 0 to 1)
         for (texUnit = 0; texUnit < 1; texUnit++)
         {
@@ -453,9 +430,6 @@ void _rxOpenGLAllInOnePipelineTerm(RxPipelineNode *node)
     {
         RwUInt8 texUnit;
 
-#ifdef GTASA_LIBRW_OBJECT_ABI
-        _rwOpenGLLightsClose();
-#endif
         if (_rwOpenGLColorMaterialEnabled)
         {
             emu_glDisable(GL_COLOR_MATERIAL);
@@ -573,7 +547,6 @@ RwBool RxOpenGLAllInOneGetInstanceDLandVA(RxPipelineNode *node)
     return privateData->instanceDLandVA;
 }
 
-#ifndef GTASA_LIBRW_MESH_ENTRY
 static void openglResEntryDestructor(RwResEntry *resEntry)
 {
     RxOpenGLResEntryHeader *resEntryHeader;
@@ -609,4 +582,3 @@ static void openglInstanceDataDestructor(RxOpenGLMeshInstanceData *instanceData)
         instanceData->indexData = NULL;
     }
 }
-#endif

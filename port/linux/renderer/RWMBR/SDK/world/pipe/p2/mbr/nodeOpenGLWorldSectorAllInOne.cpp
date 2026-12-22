@@ -1,8 +1,5 @@
 #include "nodeOpenGLWorldSectorAllInOne.h"
 #include "openglpipe.h"
-#ifdef GTASA_LIBRW_MESH_ENTRY
-#include "mesh_entry.h"
-#endif
 #include "opengllights.h"
 #include "../../../../gl2toes2/emuinternal.h"
 #include "../../../../src/plcore/balibtyp.h"
@@ -96,11 +93,6 @@ static RwBool openglWorldSectorAllInOneNode(RxPipelineNode *self, const RxPipeli
         return TRUE;
     }
 
-#ifdef GTASA_LIBRW_MESH_ENTRY
-    privateData = (_rxOpenGLAllInOnePrivateData *)self->privateData;
-    resEntry = LibrwMeshSector(sector, privateData, _rwOpenGLPrimConvTbl, _rxOpenGLDestroyMeshEntry);
-    if (!resEntry) return FALSE;
-#else
     resEntry = sector->repEntry;
     if (NULL != resEntry)
     {
@@ -131,7 +123,6 @@ static RwBool openglWorldSectorAllInOneNode(RxPipelineNode *self, const RxPipeli
             return FALSE;
         }
     }
-#endif
 
     if (NULL != privateData->lightingCB)
     {

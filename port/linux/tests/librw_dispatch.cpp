@@ -1,6 +1,7 @@
 #include "vkstream.h"
 #include <cassert>
 #include <cstring>
+#include <vector>
 
 namespace {
 unsigned layouts, draws, textures;
@@ -131,11 +132,147 @@ void testScreen()
     assert(screens == 2 && stats.screens == 2 && stats.queued == 2 && stats.consumed == 0);
     assert(stats.screenBytes == 2 * (80 + 84) + 6 && !stats.draws && !stats.indexed && !stats.vertices);
 }
+
+// The mesh stream: what the consumer sees of each draw, and what was sent for it.
+struct Seen { RwvkMesh mesh; RwvkMeshBlock block; float bones[RWVK_MESH_BONE_ROWS * 4]; std::vector<unsigned char> data; uint32_t changed; };
+std::vector<Seen> meshes;
+std::vector<unsigned> prepared;
+int geometries;
+bool refuse;
+void testMesh()
+{
+    RwvkDispatch target = {};
+    target.mesh = [](const RwvkMesh *m, uint32_t changed) {
+        Seen s = {};
+        s.mesh = *m;
+        s.block = *m->block;
+        // The palette follows the block, so a skinned draw uploads both in one copy.
+        std::memcpy(s.bones, m->block + 1, sizeof(s.bones));
+        s.changed = changed;
+        if (!m->geometry) {
+            const auto *v = static_cast<const unsigned char *>(m->vertices), *i = reinterpret_cast<const unsigned char *>(m->indices);
+            s.data.assign(v, v + m->vertexCount * m->layout.stride);
+            if (m->indexCount) s.data.insert(s.data.end(), i, i + m->indexCount * 2);
+        }
+        meshes.push_back(s);
+    };
+    target.prepareMesh = [](uint32_t flags) { prepared.push_back(flags); };
+    target.geometry = [](const RwvkGeometry *g) -> bool {
+        if (refuse) return false;
+        assert(g->handle == &resource && g->vertexBytes == 48 && g->indexBytes == 6);
+        assert(static_cast<const unsigned char *>(g->vertices)[47] == 47 && static_cast<const uint16_t *>(g->indices)[1] == 1);
+        ++geometries;
+        return true;
+    };
+    target.releaseGeometry = [](void *h) { assert(h == &resource); --geometries; };
+    unsigned char vertices[48];
+    for (unsigned i = 0; i < sizeof(vertices); ++i) vertices[i] = (unsigned char)i;
+    uint16_t indices[] = {2, 1, 0};
+    static RwvkMeshBlock block;
+    static float bones[RWVK_MESH_BONE_ROWS * 4];
+    for (unsigned i = 0; i < RWVK_MESH_BONE_ROWS * 4; ++i) bones[i] = float(i);
+    RwvkMesh m = {};
+    m.primitive = 3;
+    m.vertexCount = m.indexCount = 3;
+    m.vertices = vertices;
+    m.indices = indices;
+    m.layout.stride = 16;
+    m.layout.mask = 9;
+    m.layout.inputs[0].format = 106;
+    m.layout.inputs[3] = {37, 12};
+    m.block = &block;
+    m.bones = bones;
+    block.view[0] = 5;
+    RwvkStream *s = rwvkStreamOpen(32768);
+    RwvkStreamRef r;
+    auto put = [&](const RwvkMesh &v) { return rwvkStreamEnqueue(s, RWVK_MESH, &v, sizeof(v), &r); };
+    auto bad = [&](void (*change)(RwvkMesh &)) {
+        RwvkMesh v = m;
+        change(v);
+        assert(put(v) == RWVK_STREAM_INVALID);
+    };
+    bad([](RwvkMesh &v) { v.primitive = 0; });
+    bad([](RwvkMesh &v) { v.primitive = 6; });
+    bad([](RwvkMesh &v) { v.flags = RWVK_MESH_FLAGS + 1; });
+    bad([](RwvkMesh &v) { v.flags = RWVK_MESH_SKIN3 | RWVK_MESH_SKIN4; });
+    bad([](RwvkMesh &v) { v.flags = RWVK_MESH_SKIN3; v.boneRows = 3; v.paletteSerial = 1; }); // No weights.
+    bad([](RwvkMesh &v) { v.vertexCount = 0; });
+    bad([](RwvkMesh &v) { v.vertices = nullptr; });
+    bad([](RwvkMesh &v) { v.indices = nullptr; });
+    bad([](RwvkMesh &v) { v.block = nullptr; });
+    bad([](RwvkMesh &v) { v.layout.stride = 0; });
+    bad([](RwvkMesh &v) { v.layout.mask = 0; });
+    bad([](RwvkMesh &v) { v.flags = RWVK_MESH_SKIN3; v.layout.mask |= 48; v.layout.inputs[4] = v.layout.inputs[5] = {37, 0};
+                           v.boneRows = RWVK_MESH_BONE_ROWS + 3; v.paletteSerial = 1; });
+    bad([](RwvkMesh &v) { v.vertexCount = v.indexCount = UINT32_MAX; });
+    assert(!rwvkStreamPending(s));
+
+    // A change after each draw reaches only the later ones, whatever order the threads run in.
+    assert(put(m) == RWVK_STREAM_OK);
+    block.view[0] = 6;
+    vertices[0] = 99;
+    assert(put(m) == RWVK_STREAM_OK && put(m) == RWVK_STREAM_OK);
+    m.flags = RWVK_MESH_SKIN3 | RWVK_MESH_LIT;
+    m.layout.mask |= 1u << RWVK_IN_WEIGHTS | 1u << RWVK_IN_BONES;
+    m.layout.inputs[4] = {37, 0};
+    m.layout.inputs[5] = {41, 4};
+    m.boneRows = 6;
+    m.paletteSerial = 7;
+    assert(put(m) == RWVK_STREAM_OK);
+    bones[0] = 50; // Unannounced: the serial says when it's read.
+    assert(put(m) == RWVK_STREAM_OK);
+    m.paletteSerial = 8;
+    m.geometry = &resource;
+    m.vertices = nullptr;
+    m.indices = nullptr;
+    assert(put(m) == RWVK_STREAM_OK && rwvkStreamDrain(s, &target) && meshes.size() == 6);
+    const uint32_t changed[] = {1, 1, 0, 2, 0, 2};
+    for (unsigned i = 0; i < 6; ++i) assert(meshes[i].changed == changed[i] && meshes[i].block.view[0] == (i ? 6 : 5));
+    assert(!meshes[0].data[0] && meshes[1].data[0] == 99 && meshes[0].data.size() == 54 && meshes[0].data[48] == 2);
+    assert(meshes[3].bones[23] == 23 && !meshes[3].bones[0] && !meshes[4].bones[0] && meshes[5].bones[0] == 50);
+    assert(meshes[5].mesh.geometry == &resource && meshes[5].mesh.vertexCount == 3);
+
+    // The difference survives a reset, and a draw that didn't fit sends it again.
+    assert(rwvkStreamReset(s));
+    block.projection[3] = 4;
+    while (put(m) == RWVK_STREAM_OK) {}
+    block.world[5] = 9;
+    assert(put(m) == RWVK_STREAM_FULL && rwvkStreamDrain(s, &target) && rwvkStreamReset(s));
+    assert(meshes.back().block.projection[3] == 4 && !meshes.back().block.world[5]);
+    assert(put(m) == RWVK_STREAM_OK && rwvkStreamDrain(s, &target) && meshes.back().block.world[5] == 9);
+
+    uint32_t flags = RWVK_MESH_FLAGS + 1;
+    vertices[0] = 0;
+    RwvkGeometry g = {&resource, vertices, indices, sizeof(vertices), sizeof(indices)};
+    void *handle = &resource;
+    assert(rwvkStreamEnqueue(s, RWVK_PREPARE_MESH, &flags, sizeof(flags), &r) == RWVK_STREAM_INVALID);
+    flags = 5;
+    assert(rwvkStreamEnqueue(s, RWVK_PREPARE_MESH, &flags, sizeof(flags), &r) == RWVK_STREAM_OK);
+    RwvkGeometry broken = g;
+    broken.handle = nullptr;
+    assert(rwvkStreamEnqueue(s, RWVK_GEOMETRY, &broken, sizeof(g), &r) == RWVK_STREAM_INVALID);
+    broken = g;
+    broken.vertexBytes = 0;
+    assert(rwvkStreamEnqueue(s, RWVK_GEOMETRY, &broken, sizeof(g), &r) == RWVK_STREAM_INVALID);
+    assert(rwvkStreamEnqueue(s, RWVK_GEOMETRY, &g, sizeof(g), &r) == RWVK_STREAM_OK);
+    std::memset(vertices, 0, sizeof(vertices));
+    refuse = true;
+    assert(!rwvkStreamDrain(s, &target) && rwvkStreamPending(s) && !geometries);
+    refuse = false;
+    assert(rwvkStreamDrain(s, &target) && geometries == 1);
+    assert(rwvkStreamEnqueue(s, RWVK_RELEASE_GEOMETRY, &handle, sizeof(handle), &r) == RWVK_STREAM_OK);
+    assert(rwvkStreamDrain(s, &target) && !geometries && prepared.size() == 1 && prepared[0] == 5);
+    RwvkStreamStats stats = {};
+    rwvkStreamClose(s, &stats);
+    assert(stats.meshes == meshes.size() && stats.palettes == 2 && stats.meshRows == 1 + 1 + 1 + 1);
+    assert(stats.geometries == 1 && stats.geometryReleases == 1 && stats.prepares == 1);
+}
 }
 
 int main()
 {
     testScreen();
+    testMesh();
     const RwvkDispatch target = {layout, draw, texture, selectShader, stateTarget, client, bind, release, upload, nullptr};
     const RwvkDispatch missing = {};
     RwvkStream *s = rwvkStreamOpen(512);

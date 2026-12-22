@@ -490,16 +490,10 @@ RwBool _rwOpenGLNativeTextureReadD3D9(void *streamIn, void *textureIn)
             RwUInt32 curHeight = raster->height;
             RwUInt32 curMip = 0;
             RwUInt8 *curData = (RwUInt8 *)malloc(maxSize);
-#ifdef GTASA_LIBRW_RASTER
-            if (!curData || !maxSize || !levels) { free(curData); RwRasterDestroy(raster); return FALSE; }
-#endif
 
             if (rasExt->tex == NULL)
             {
                 rasExt->tex = RQTexture::Create(destFormat, raster->width, raster->height, levels > 1);
-#ifdef GTASA_LIBRW_RASTER
-                if (!rasExt->tex) { free(curData); RwRasterDestroy(raster); return FALSE; }
-#endif
                 rasExt->tex->SetWrap(WM_Repeat, WM_Repeat);
             }
 
@@ -507,16 +501,9 @@ RwBool _rwOpenGLNativeTextureReadD3D9(void *streamIn, void *textureIn)
             {
                 RwUInt32 size;
 
-#ifdef GTASA_LIBRW_RASTER
-                if (RwStreamRead(stream, &size, sizeof(size)) != sizeof(size) || size > maxSize ||
-                    size != RQTexture::GetTextureSize(curWidth, curHeight, destFormat))
-                {
-                    free(curData);
-#else
                 if (RwStreamRead(stream, &size, sizeof(size)) != sizeof(size))
                 {
                     RwRasterUnlock(raster);
-#endif
                     RwRasterDestroy(raster);
                     return FALSE;
                 }
@@ -525,11 +512,7 @@ RwBool _rwOpenGLNativeTextureReadD3D9(void *streamIn, void *textureIn)
                 {
                     if (RwStreamRead(stream, curData, size) != size)
                     {
-#ifdef GTASA_LIBRW_RASTER
-                        free(curData);
-#else
                         RwRasterUnlock(raster);
-#endif
                         RwRasterDestroy(raster);
                         return FALSE;
                     }
@@ -539,17 +522,8 @@ RwBool _rwOpenGLNativeTextureReadD3D9(void *streamIn, void *textureIn)
                     // before the swap below, which is for the upload (#4579; the lock and unlock convert the same way)
                     if ((raster->privateFlags & rwRASTERMAINTAINCPU) && curMip == 0 && size == curWidth * curHeight * 4)
                     {
-#ifdef GTASA_LIBRW_RASTER
-                        if (!LibrwRasterKeepBase(raster, curData, size))
-                        {
-                            free(curData);
-                            RwRasterDestroy(raster);
-                            return FALSE;
-                        }
-#else
                         raster->cpPixels = (RwUInt8 *)malloc(size);
                         memcpy(raster->cpPixels, curData, size);
-#endif
                     }
 
                     if (d3dShouldSwap(dxtFormat))
@@ -577,11 +551,7 @@ RwBool _rwOpenGLNativeTextureReadD3D9(void *streamIn, void *textureIn)
 
                 curHeight = (curHeight > 2) ? (curHeight >> 1) : 1;
                 curWidth = (curWidth > 2) ? (curWidth >> 1) : 1;
-#ifdef GTASA_LIBRW_RASTER
-            } while (curMip < levels);
-#else
             } while (levels != 1);
-#endif
 
             rasExt->tex->SetMipMode(levels == 1 ? MM_None : MM_LinearLinear);
 
@@ -613,15 +583,6 @@ RwBool _rwOpenGLNativeTextureReadD3D9(void *streamIn, void *textureIn)
 
                     pixels = RwRasterLock(raster, (RwUInt8)i, rwRASTERLOCKWRITE);
 
-#ifdef GTASA_LIBRW_RASTER
-                    if (!pixels || RwStreamRead(stream, &size, sizeof(size)) != sizeof(size) ||
-                        size != (size_t)raster->stride * raster->height || RwStreamRead(stream, pixels, size) != size ||
-                        !RwRasterUnlock(raster))
-                    {
-                        RwRasterDestroy(raster);
-                        return FALSE;
-                    }
-#else
                     if (RwStreamRead(stream, &size, sizeof(RwUInt32)) != sizeof(RwUInt32))
                     {
                         RwRasterUnlock(raster);
@@ -637,7 +598,6 @@ RwBool _rwOpenGLNativeTextureReadD3D9(void *streamIn, void *textureIn)
                     }
 
                     RwRasterUnlock(raster);
-#endif
                 }
             }
 

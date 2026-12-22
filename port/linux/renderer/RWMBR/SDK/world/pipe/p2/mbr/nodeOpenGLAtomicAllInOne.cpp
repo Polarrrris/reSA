@@ -1,8 +1,5 @@
 #include "nodeOpenGLAtomicAllInOne.h"
 #include "openglpipe.h"
-#ifdef GTASA_LIBRW_MESH_ENTRY
-#include "mesh_entry.h"
-#endif
 #include "opengllights.h"
 #include "../../../../gl2toes2/emuinternal.h"
 #include "../../../../src/baframe.h"
@@ -17,11 +14,9 @@
 static RwBool openglAtomicAllInOnePipelineInit(RxPipelineNode *node);
 static RwBool openglDefaultAtomicInstanceCB(void *object, RxOpenGLMeshInstanceData *instanceData,
                                             const RwBool instanceDLandVA, const RwBool reinstance);
-#ifndef GTASA_LIBRW_MESH_ENTRY
 static RwBool openglDefaultAtomicReinstanceCB(void *object, RwResEntry *resEntry, const RpMeshHeader *meshHeader,
                                               const RwBool instanceDLandVA,
                                               RxOpenGLAllInOneInstanceCallBack instanceCB);
-#endif
 
 RxNodeDefinition *RxNodeDefinitionGetOpenGLAtomicAllInOne()
 {
@@ -437,9 +432,7 @@ RwBool _rxOpenGLDefaultAtomicAllInOneNode(RxPipelineNode *self, const RxPipeline
 
     RpMeshHeader *meshHeader;
 
-#ifndef GTASA_LIBRW_MESH_ENTRY
     RwInt32 numMorphTargets;
-#endif
 
     RwResEntry *resEntry;
 
@@ -467,11 +460,6 @@ RwBool _rxOpenGLDefaultAtomicAllInOneNode(RxPipelineNode *self, const RxPipeline
         return TRUE;
     }
 
-#ifdef GTASA_LIBRW_MESH_ENTRY
-    privateData = (_rxOpenGLAllInOnePrivateData *)self->privateData;
-    resEntry = LibrwMeshAtomic(atomic, privateData, _rwOpenGLPrimConvTbl, _rxOpenGLDestroyMeshEntry);
-    if (!resEntry) return FALSE;
-#else
     numMorphTargets = RpGeometryGetNumMorphTargets(geometry);
 
     if (1 == numMorphTargets)
@@ -540,7 +528,6 @@ RwBool _rxOpenGLDefaultAtomicAllInOneNode(RxPipelineNode *self, const RxPipeline
 
         geometry->lockedSinceLastInst = 0;
     }
-#endif
 
     if (NULL != privateData->renderCB)
     {
@@ -597,11 +584,7 @@ static RwBool openglAtomicAllInOnePipelineInit(RxPipelineNode *node)
     privateData->instanceDLandVA = FALSE;
 
     privateData->instanceCB = openglDefaultAtomicInstanceCB;
-#ifdef GTASA_LIBRW_MESH_ENTRY
-    privateData->reinstanceCB = LibrwMeshReinstance;
-#else
     privateData->reinstanceCB = openglDefaultAtomicReinstanceCB;
-#endif
 
     privateData->lightingCB = _rxOpenGLDefaultAllInOneAtomicLightingCB;
     privateData->renderCB = _rxOpenGLDefaultAllInOneRenderCB;
@@ -727,7 +710,6 @@ static RwBool openglDefaultAtomicInstanceCB(void *object, RxOpenGLMeshInstanceDa
     return TRUE;
 }
 
-#ifndef GTASA_LIBRW_MESH_ENTRY
 static RwBool openglDefaultAtomicReinstanceCB(void *object, RwResEntry *resEntry, const RpMeshHeader *meshHeader,
                                               const RwBool instanceDLandVA, RxOpenGLAllInOneInstanceCallBack instanceCB)
 {
@@ -759,4 +741,3 @@ static RwBool openglDefaultAtomicReinstanceCB(void *object, RwResEntry *resEntry
 
     return TRUE;
 }
-#endif
