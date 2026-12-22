@@ -596,11 +596,6 @@ RwInt32 RpClumpSetStreamAlwaysCallBack(RwUInt32 pluginID, RwPluginDataChunkAlway
     return _rwPluginRegistryAddPlgnStrmlwysCB(&clumpTKList, pluginID, alwaysCB);
 }
 
-RwInt32 RpAtomicGetPluginOffset(RwUInt32 pluginID)
-{
-    return _rwPluginRegistryGetPluginOffset(&atomicTKList, pluginID);
-}
-
 RwBool RpAtomicValidatePlugins(const RpAtomic *atomic)
 {
     return TRUE;

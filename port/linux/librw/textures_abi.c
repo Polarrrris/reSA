@@ -33,11 +33,6 @@ TEXTURES_ABI void RwTexDictionarySetFreeListCreateParams(RwInt32 count, RwInt32 
     dictPrealloc = blocks;
 }
 
-TEXTURES_ABI RwInt32 RwTextureGetPluginOffset(RwUInt32 id)
-{
-    return _rwPluginRegistryGetPluginOffset(LibrwRwTextureRegistry(), id);
-}
-
 TEXTURES_ABI RwBool RwTextureValidatePlugins(const RwTexture *texture) { return texture != NULL; }
 TEXTURES_ABI RwBool RwTexDictionaryValidatePlugins(const RwTexDictionary *dict) { return dict != NULL; }
 
@@ -112,7 +107,7 @@ fail:
 
 RwBool LibrwRegisterTextures(void)
 {
-    return RwEngineRegisterPlugin(0, rwID_TEXTUREMODULE, openTextures, closeTextures) >= 0;
+    return RwEngineRegisterPlugin(0, 0x10000 | rwID_TEXTUREMODULE, openTextures, closeTextures) >= 0;
 }
 
 static void releaseDictionary(RwTexDictionary *dict)

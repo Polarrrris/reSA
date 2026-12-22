@@ -396,7 +396,7 @@ RwBool CCustomCarEnvMapPipeline::CreatePipe()
     m_gEnvMapPipeMatDataPool = new CustomEnvMapPipeMaterialDataPool(NUM_ENVMAP_PIPE_MATERIAL_DATA, "CustomEnvMapPipeMatDataPool");
     m_gEnvMapPipeAtmDataPool = new CustomEnvMapPipeAtomicDataPool(NUM_ENVMAP_PIPE_ATOMIC_DATA, "CustomEnvMapPipeAtmDataPool");
     m_gSpecMapPipeMatDataPool = new CustomSpecMapPipeMaterialDataPool(NUM_SPECMAP_PIPE_MATERIAL_DATA, "CustomSpecMapPipeMaterialDataPool");
-#ifdef GTASA_LIBRW_RECORDS
+#if defined(GTASA_LIBRW_RECORDS) && !defined(GTASA_LIBRW_NATIVE)
     // These pools are created after the early renderer lifecycle probe.
     if (getenv("GTASA_PORT_TEST_LIFECYCLE") && getenv("GTASA_PORT_TEST_PAD"))
     {

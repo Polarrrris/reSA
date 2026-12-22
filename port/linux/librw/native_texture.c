@@ -261,22 +261,6 @@ static RwTexture *decode(RwStream *view, RwUInt32 length)
         RwUInt32 format = word(data + 76);
         if ((format == nativeA8R8G8B8 || format == nativeX8R8G8B8) && data[84] == 32 && data[85] == 1 && !(data[87] & 2))
             return readBGRA(data, length);
-        const char *setting = getenv("GTASA_LIBRW_WORLD");
-        if (setting && !strcmp(setting, "1")) {
-            int levels = LibrwImportWorld(mem->memBlock, length + rwCHUNKHEADERSIZE, &raster);
-            if (levels < 0) return NULL;
-            if (levels) {
-                RwTexture *texture = finish(raster, data + 8, word(data + 4));
-                static RwBool traced[2];
-                unsigned chain = levels > 1;
-                if (texture && !traced[chain] && getenv("GTASA_PORT_TRACE")) {
-                    fprintf(stderr, "librw-world: streamed %s (%s, %d %s)\n", texture->name,
-                            chain ? "mip chain" : "single", levels, chain ? "levels" : "level");
-                    traced[chain] = TRUE;
-                }
-                return texture;
-            }
-        }
     }
     raster = platform == rwID_XBOX ? readXbox(data, length, w, h) : readD3D(data, length, w, h);
     return raster ? finish(raster, data + 8, word(data + 4)) : NULL;

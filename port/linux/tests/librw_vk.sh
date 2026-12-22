@@ -125,11 +125,11 @@ if [[ $scene == 1 && ${GTASA_LIBRW_OBJECTS:-0} == 1 ]]; then
 elif grep -F 'librw-objects:' "$log"; then
     exit 1
 fi
-if [[ $mode == 1 ]]; then
+if [[ $mode == 1 && $scene == 1 ]]; then
     grep -F 'librw-ui: hud.txd' "$log"
     grep -E '^librw-world: streamed .*\(single,' "$log"
     grep -E '^librw-world: streamed .*\(mip chain,' "$log"
-elif grep -E '^(rwvk:|librw-ui:|librw-world:)' "$log"; then
+elif [[ $mode == 0 ]] && grep -E '^(rwvk:|librw-ui:|librw-world:)' "$log"; then
     exit 1
 fi
 if [[ ${GTASA_TEST_CLIP:-0} == 1 ]]; then

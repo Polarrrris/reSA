@@ -1,7 +1,6 @@
 #include "services_abi.h"
 #include "engine_abi.h"
 #include "pools.h"
-#include "streams_abi.h"
 #include <limits.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -12,8 +11,6 @@
  * them in a recursive master pool: rollback must work without allocating. */
 static RwLinkList descriptors;
 static RwBool active, usePools;
-static RwFreeList *streams;
-static RwInt32 streamCount = 16, streamBlocks = 1;
 
 static void *allocate(size_t bytes, RwUInt32 hint) { (void)hint; return malloc(bytes); }
 static void *resize(void *p, size_t bytes, RwUInt32 hint) { (void)hint; return realloc(p, bytes); }
@@ -70,36 +67,6 @@ ENGINE_ABI RwInt32 RwFreeListPurgeAllFreeLists(void)
     return total;
 }
 
-static RwStream *newStream(void) { return RwFreeListAlloc(streams, rwID_STREAMMODULE | rwMEMHINTDUR_EVENT); }
-static void dropStream(RwStream *s) { RwFreeListFree(streams, s); }
-static void *streamAlloc(RwUInt32 n, RwUInt32 hint) { return RwMalloc(n, hint); }
-static void *streamResize(void *p, RwUInt32 n, RwUInt32 hint) { return RwRealloc(p, n, hint); }
-static void streamError(RwInt32 code) { RwError e = {rwID_COREPLUGIN, code}; RwErrorSet(&e); }
-ENGINE_ABI void RwStreamSetFreeListCreateParams(RwInt32 count, RwInt32 blocks)
-{
-    streamCount = count;
-    streamBlocks = blocks;
-}
-ENGINE_ABI void *_rwStreamModuleOpen(void *instance, RwInt32 offset, RwInt32 size)
-{
-    if (!instance || streams || size < (RwInt32)sizeof(streams)) return NULL;
-    streams = RwFreeListCreateAndPreallocateSpace(sizeof(RwStream), streamCount, sizeof(void *), streamBlocks,
-                                                  NULL, rwID_STREAMMODULE | rwMEMHINTDUR_GLOBAL);
-    if (!streams) return NULL;
-    *RWPLUGINOFFSET(RwFreeList *, instance, offset) = streams;
-    const LibrwStreamsHost services = {&RWSRCGLOBAL(fileFuncs), newStream, dropStream, streamAlloc, streamResize, streamError};
-    LibrwBindStreams(&services);
-    return instance;
-}
-ENGINE_ABI void *_rwStreamModuleClose(void *instance, RwInt32 offset, RwInt32 size)
-{
-    (void)size;
-    LibrwBindStreams(NULL);
-    RwFreeListDestroy(streams);
-    *RWPLUGINOFFSET(RwFreeList *, instance, offset) = streams = NULL;
-    return instance;
-}
-
 /* Use typed wrappers rather than calling a function through a mismatched
  * pointer. The ABI has a 32-bit tell result even when long is 64 bits. */
 static RwBool exists(const RwChar *name)
@@ -142,23 +109,6 @@ static char *lowerCase(char *s)
     if (s) for (char *p = s; *p; ++p) *p = (char)lower(*p);
     return s;
 }
-ENGINE_ABI RwUInt32 _rwStringStreamGetSize(const RwChar *s)
-{
-    size_t n = s ? strlen(s) : 0;
-    return n > INT_MAX - 4 ? 0 : (RwUInt32)(n + 4) & ~3u;
-}
-ENGINE_ABI const RwChar *_rwStringStreamWrite(const RwChar *s, RwStream *stream)
-{
-    static const char empty[] = "";
-    if (!s) s = empty;
-    RwUInt32 size = _rwStringStreamGetSize(s);
-    if (!size || !RwStreamWriteChunkHeader(stream, rwID_STRING, size)) return NULL;
-    RwUInt32 n = (RwUInt32)strlen(s);
-    const RwUInt32 pad = 0;
-    if (n && !RwStreamWrite(stream, s, n)) return NULL;
-    return RwStreamWrite(stream, &pad, size - n) ? s : NULL;
-}
-
 RwBool LibrwServicesOpen(const RwMemoryFunctions *memory, rwFnFopen openFile, RwBool pools, RwBool nativePages)
 {
     if (active || !openFile) return FALSE;

@@ -46,12 +46,6 @@ LibrwRasterState *LibrwRasterData(const RwRaster *raster)
     return &((RasterRecord *)raster - 1)->data;
 }
 
-RASTER_ABI RwInt32 RwRasterGetPluginOffset(RwUInt32 id)
-{
-    const RwPluginRegEntry *entry = LibrwRegistryFind(LibrwRwRasterRegistry(), id);
-    return entry ? entry->offset : -1;
-}
-
 RASTER_ABI void RwRasterSetFreeListCreateParams(RwInt32 count, RwInt32 blocks)
 {
     blockSize = count;
@@ -113,7 +107,7 @@ static void *closeRasters(void *instance, RwInt32 offset, RwInt32 size)
 
 RwBool LibrwRegisterRasters(void)
 {
-    return RwEngineRegisterPlugin(0, rwID_RASTERMODULE, openRasters, closeRasters) >= 0;
+    return RwEngineRegisterPlugin(0, 0x10000 | rwID_RASTERMODULE, openRasters, closeRasters) >= 0;
 }
 
 /* Native texture readers supply a borrowed level in game byte order. The

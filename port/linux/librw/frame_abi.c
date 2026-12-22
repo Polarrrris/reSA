@@ -82,20 +82,11 @@ static void *closeFrames(void *instance, RwInt32 offset, RwInt32 size)
 }
 RwBool LibrwRegisterFrames(LibrwFrameImport import)
 {
-    if (RwEngineRegisterPlugin(0, rwID_FRAMEMODULE, openFrames, closeFrames) < 0) return FALSE;
+    if (RwEngineRegisterPlugin(0, 0x10000 | rwID_FRAMEMODULE, openFrames, closeFrames) < 0) return FALSE;
     importFrame = import;
     return TRUE;
 }
 
-GRAPH_ABI RwInt32 RwFrameGetPluginOffset(RwUInt32 id)
-{
-    return _rwPluginRegistryGetPluginOffset(LibrwRwFrameRegistry(), id);
-}
-GRAPH_ABI RwInt32 _rwFrameSetStaticPluginsSize(RwInt32 size)
-{
-    return size >= 0 && size <= INT_MAX - 3 &&
-           _rwPluginRegistrySetStaticPluginsSize(LibrwRwFrameRegistry(), (size + 3) & ~3);
-}
 GRAPH_ABI RwInt32 RwFrameCount(RwFrame *frame)
 {
     RwInt32 count = 1;

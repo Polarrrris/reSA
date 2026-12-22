@@ -10,7 +10,7 @@
 #define rwCAMERADEFAULTFOGPLANE 5.0f
 #define rwCAMERAZRANGEINSET 0.0001f
 
-static RwPluginRegistry plugins = {sizeof(RwCamera), sizeof(RwCamera)};
+#define plugins (*LibrwCameraRegistry())
 static LibrwObjectStore *store;
 static RwFreeList *pool;
 static RwLinkList pooled;
@@ -410,7 +410,7 @@ CAMERA_ABI RwCamera *RwCameraClone(RwCamera *camera)
 
     CameraUpdateZShiftScale(newCamera);
 
-    for (RwPluginRegEntry *e = plugins.firstRegEntry; e; e = e->nextRegEntry) {
+    for (RwPluginRegEntry *e = LibrwFirstEntry(&plugins); e; e = LibrwNextEntry(e)) {
         if (e->copyCB && !e->copyCB(newCamera, oldCamera, e->offset, e->size)) {
             RwCameraDestroy(newCamera);
             return NULL;
@@ -420,24 +420,7 @@ CAMERA_ABI RwCamera *RwCameraClone(RwCamera *camera)
     return newCamera;
 }
 
-CAMERA_ABI RwInt32 RwCameraRegisterPlugin(RwInt32 bytes, RwUInt32 id, RwPluginObjectConstructor init,
-                                         RwPluginObjectDestructor fini, RwPluginObjectCopy copy)
-{
-    return _rwPluginRegistryAddPlugin(&plugins, bytes, id, init, fini, copy);
-}
-
-CAMERA_ABI RwInt32 RwCameraGetPluginOffset(RwUInt32 id)
-{
-    return _rwPluginRegistryGetPluginOffset(&plugins, id);
-}
-
 CAMERA_ABI RwBool RwCameraValidatePlugins(const RwCamera *camera) { return TRUE; }
-
-CAMERA_ABI RwInt32 RwCameraRegisterPluginStream(RwUInt32 id, RwPluginDataChunkReadCallBack read,
-    RwPluginDataChunkWriteCallBack write, RwPluginDataChunkGetSizeCallBack size)
-{
-    return _rwPluginRegistryAddPluginStream(&plugins, id, read, write, size);
-}
 
 CAMERA_ABI RwInt32 RwCameraSetStreamAlwaysCallBack(RwUInt32 id, RwPluginDataChunkAlwaysCallBack cb)
 {

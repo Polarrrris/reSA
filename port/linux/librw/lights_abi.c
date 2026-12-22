@@ -216,37 +216,12 @@ LIGHTS_ABI RpLight *RpLightForAllWorldSectors(RpLight *light, RpWorldSectorCallB
 }
 
 /* Keep PC plugin payload offsets separate from native rw::Light objects. */
-LIGHTS_ABI RwPluginRegistry *LibrwLightRegistry(void)
-{
-    static RwPluginRegistry registry = {sizeof(RpLight), sizeof(RpLight)};
-    return &registry;
-}
-
-LIGHTS_ABI RwInt32 RpLightRegisterPlugin(RwInt32 size, RwUInt32 id,
-    RwPluginObjectConstructor ctor, RwPluginObjectDestructor dtor, RwPluginObjectCopy copy)
-{
-    /* The shared reader registry enforces the engine registration phase. */
-    return _rwPluginRegistryAddPlugin(LibrwLightRegistry(), size, id, ctor, dtor, copy);
-}
-
-LIGHTS_ABI RwInt32 RpLightRegisterPluginStream(RwUInt32 id, RwPluginDataChunkReadCallBack read,
-    RwPluginDataChunkWriteCallBack write, RwPluginDataChunkGetSizeCallBack size)
-{
-    return _rwPluginRegistryAddPluginStream(LibrwLightRegistry(), id, read, write, size);
-}
-
 LIGHTS_ABI RwInt32 RpLightSetStreamAlwaysCallBack(RwUInt32 id, RwPluginDataChunkAlwaysCallBack callback)
 {
     RwPluginRegEntry *entry = LibrwRegistryFind(LibrwLightRegistry(), id);
     if (!entry) return -1;
     entry->alwaysCB = callback;
     return entry->offset;
-}
-
-LIGHTS_ABI RwInt32 RpLightGetPluginOffset(RwUInt32 id)
-{
-    const RwPluginRegEntry *entry = LibrwRegistryFind(LibrwLightRegistry(), id);
-    return entry ? entry->offset : -1;
 }
 
 LIGHTS_ABI RwBool RpLightValidatePlugins(const RpLight *light)
@@ -259,7 +234,7 @@ LIGHTS_ABI RwBool RpLightValidatePlugins(const RpLight *light)
 static RwInt32 lightExtensionSize(const RpLight *light)
 {
     RwInt32 total = 0;
-    for (const RwPluginRegEntry *e = LibrwLightRegistry()->firstRegEntry; e; e = e->nextRegEntry) {
+    for (const RwPluginRegEntry *e = LibrwFirstEntry(LibrwLightRegistry()); e; e = LibrwNextEntry(e)) {
         if (!e->getSizeCB) continue;
         RwInt32 size = e->getSizeCB(light, e->offset, e->size);
         if (size <= 0) continue;
@@ -297,7 +272,7 @@ LIGHTS_ABI const RpLight *RpLightStreamWrite(const RpLight *light, RwStream *str
     if (!RwStreamWrite(stream, &wire, sizeof(wire))) return NULL;
     RwInt32 remaining = (RwInt32)(size - sizeof(wire) - 2 * rwCHUNKHEADERSIZE);
     if (!RwStreamWriteChunkHeader(stream, rwID_EXTENSION, remaining)) return NULL;
-    for (const RwPluginRegEntry *e = LibrwLightRegistry()->firstRegEntry; e; e = e->nextRegEntry) {
+    for (const RwPluginRegEntry *e = LibrwFirstEntry(LibrwLightRegistry()); e; e = LibrwNextEntry(e)) {
         if (!e->getSizeCB) continue;
         RwInt32 bytes = e->getSizeCB(light, e->offset, e->size);
         if (bytes <= 0) continue;

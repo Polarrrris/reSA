@@ -81,7 +81,7 @@ static RwUInt16 deviceId(void)
 static RwInt32 pluginSize(const RwPluginRegistry *reg, const void *object)
 {
     RwInt32 total = 0;
-    for (const RwPluginRegEntry *e = reg->firstRegEntry; e; e = e->nextRegEntry) {
+    for (const RwPluginRegEntry *e = LibrwFirstEntry(reg); e; e = LibrwNextEntry(e)) {
         if (!e->getSizeCB) continue;
         RwInt32 bytes = e->getSizeCB(object, e->offset, e->size);
         if (bytes <= 0) continue;
@@ -95,7 +95,7 @@ static RwBool writePlugins(const RwPluginRegistry *reg, RwStream *stream, const 
 {
     RwInt32 remaining = pluginSize(reg, object);
     if (remaining < 0 || !RwStreamWriteChunkHeader(stream, rwID_EXTENSION, remaining)) return FALSE;
-    for (const RwPluginRegEntry *e = reg->firstRegEntry; e; e = e->nextRegEntry) {
+    for (const RwPluginRegEntry *e = LibrwFirstEntry(reg); e; e = LibrwNextEntry(e)) {
         if (!e->getSizeCB) continue;
         RwInt32 bytes = e->getSizeCB(object, e->offset, e->size);
         if (bytes <= 0) continue;

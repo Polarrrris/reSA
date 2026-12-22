@@ -1365,6 +1365,9 @@ typedef RwFreeList *(*RwMemoryFreeFn)(RwFreeList *, void *);
 
 struct RwGlobals
 {
+#ifdef GTASA_LIBRW_NATIVE
+    void *librw[42]; /* rw::Engine: RwEngineInstance is rw::engine. */
+#endif
     void *curCamera;
     void *curWorld;
     RwUInt16 renderFrame;
@@ -1456,6 +1459,26 @@ typedef void *(*RwPluginObjectCopy)(void *, const void *, RwInt32, RwInt32);
 
 typedef void *(*RwPluginObjectDestructor)(void *, RwInt32, RwInt32);
 
+#ifdef GTASA_LIBRW_NATIVE
+/* rw::Plugin and rw::PluginList. */
+struct RwPluginRegEntry
+{
+    RwInt32 offset;
+    RwInt32 size;
+    RwUInt32 pluginID;
+    RwPluginObjectConstructor constructCB;
+    RwPluginObjectDestructor destructCB;
+    RwPluginObjectCopy copyCB;
+    RwPluginDataChunkReadCallBack readCB;
+    RwPluginDataChunkWriteCallBack writeCB;
+    RwPluginDataChunkGetSizeCallBack getSizeCB;
+    RwPluginDataChunkRightsCallBack rightsCB;
+    RwPluginDataChunkAlwaysCallBack alwaysCB;
+    RwPluginRegistry *parentRegistry;
+    RwLLLink inRegistry;
+    RwLLLink inAllPlugins;
+};
+#else
 struct RwPluginRegEntry
 {
     RwInt32 offset;
@@ -1474,7 +1497,16 @@ struct RwPluginRegEntry
     RwPluginRegEntry *prevRegEntry;
     RwPluginRegistry *parentRegistry;
 };
+#endif
 
+#ifdef GTASA_LIBRW_NATIVE
+struct RwPluginRegistry
+{
+    RwInt32 sizeOfStruct;
+    RwInt32 origSizeOfStruct;
+    RwLinkList entries;
+};
+#else
 struct RwPluginRegistry
 {
     RwInt32 sizeOfStruct;
@@ -1484,6 +1516,7 @@ struct RwPluginRegistry
     RwPluginRegEntry *firstRegEntry;
     RwPluginRegEntry *lastRegEntry;
 };
+#endif
 
 struct RwRGBAReal
 {
@@ -1570,6 +1603,18 @@ union RwStreamUnion
     RwStreamCustom custom;
 };
 
+#ifdef GTASA_LIBRW_NATIVE
+/* A rw::Stream: its virtual table comes first (native/stream.cpp). */
+struct RwStream
+{
+    void *methods;
+    RwStreamType type;
+    RwStreamAccessType accessType;
+    RwInt32 position;
+    RwStreamUnion Type;
+    RwBool rwOwned;
+};
+#else
 struct RwStream
 {
     RwStreamType type;
@@ -1578,6 +1623,7 @@ struct RwStream
     RwStreamUnion Type;
     RwBool rwOwned;
 };
+#endif
 
 struct RwSubSystemInfo
 {

@@ -134,12 +134,6 @@ fail:
     return NULL;
 }
 
-MATERIAL_ABI RwInt32 RpMaterialGetPluginOffset(RwUInt32 id)
-{
-    const RwPluginRegEntry *entry = LibrwRegistryFind(LibrwMaterialRegistry(), id);
-    return entry ? entry->offset : -1;
-}
-
 MATERIAL_ABI RwInt32 RpMaterialSetStreamAlwaysCallBack(RwUInt32 id, RwPluginDataChunkAlwaysCallBack cb)
 {
     return _rwPluginRegistryAddPlgnStrmlwysCB(LibrwMaterialRegistry(), id, cb);

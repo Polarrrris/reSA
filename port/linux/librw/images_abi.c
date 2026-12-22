@@ -67,7 +67,7 @@ static void *openImages(void *instance, RwInt32 offset, RwInt32 size)
 
 RwBool LibrwRegisterImages(void)
 {
-    return RwEngineRegisterPlugin(0, rwID_IMAGEMODULE, openImages, closeImages) >= 0;
+    return RwEngineRegisterPlugin(0, 0x10000 | rwID_IMAGEMODULE, openImages, closeImages) >= 0;
 }
 
 IMAGE_ABI RwInt32 RwImageRegisterPlugin(RwInt32 bytes, RwUInt32 id, RwPluginObjectConstructor init,

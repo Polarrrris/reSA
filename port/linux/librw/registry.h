@@ -1,5 +1,8 @@
 #pragma once
 #include <rwcore.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 /* This table describes PC payloads only. Its offsets must never address an
  * upstream rw:: object. The CPU reader owns the pages until engine term. */
@@ -26,4 +29,11 @@ LIBRW_TABLE RwPluginRegistry *LibrwRpAtomicRegistry(void);
 LIBRW_TABLE RwPluginRegistry *LibrwRpClumpRegistry(void);
 LIBRW_TABLE RwPluginRegistry *LibrwMaterialRegistry(void);
 LIBRW_TABLE RwPluginRegistry *LibrwRwRasterRegistry(void);
+LIBRW_TABLE RwPluginRegistry *LibrwLightRegistry(void);
+LIBRW_TABLE RwPluginRegistry *LibrwCameraRegistry(void);
+LIBRW_TABLE RwPluginRegEntry *LibrwFirstEntry(const RwPluginRegistry *reg);
+LIBRW_TABLE RwPluginRegEntry *LibrwNextEntry(const RwPluginRegEntry *entry);
+#ifdef __cplusplus
+}
+#endif
 #undef LIBRW_TABLE

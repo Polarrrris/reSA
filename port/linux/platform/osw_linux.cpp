@@ -2035,7 +2035,7 @@ int main(int argc, char **argv)
         return 1;
     }
     PortRendererStarted();
-#ifdef GTASA_LIBRW_SCENE
+#if defined(GTASA_LIBRW_SCENE) && !defined(GTASA_LIBRW_NATIVE)
     if (getenv("GTASA_PORT_TEST_LIFECYCLE") && getenv("GTASA_PORT_TEST_PAD")) {
         extern void PortLibrwTestRuntime();
         PortLibrwTestRuntime();
