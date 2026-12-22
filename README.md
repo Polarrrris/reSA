@@ -15,8 +15,8 @@ This repository contains no game files. You need your own copy of the game, vers
 
 - **x86-64:** plays on a Steam Deck. The opening is also run automatically under the Vulkan validation layer and
   AddressSanitizer.
-- **aarch64:** builds, and the game starts under QEMU. Not yet played on a real device.
-  [port/linux/portmaster](port/linux/portmaster) packs a test build for the R36S.
+- **aarch64:** plays on an R36S (Mali-G31, 1 GB of memory) at 30 fps with occasional drops. The packaged port is
+  [reSA-PortMaster](https://github.com/Polarrrris/reSA-PortMaster).
 - **Known issue:** a rare crash while skipping the opening cutscene.
 
 The game has not been played from start to finish on this build. Keep backups of your saves.
@@ -75,7 +75,7 @@ re3、reVC 相同。
 - 這裡不包含遊戲檔案，請自備 PC 1.0 版。
 - 依照 **Build** 的指令建置。
 - 用 `build/linux/gta_sa --data "遊戲資料夾"` 啟動，存檔和設定放在 `~/.local/share/gtasa-pc`。
-- x86-64 已在 Steam Deck 上實際玩過；aarch64 可以編譯，也能在 QEMU 裡進到遊戲，但還沒在實機上測試（R36S 測試包：`port/linux/portmaster`）。還沒有從頭到尾通關驗證，請先備份存檔。
+- x86-64 已在 Steam Deck 上實際玩過；aarch64 已在 R36S 上玩過，30 fps，偶爾掉幀，安裝包見 [reSA-PortMaster](https://github.com/Polarrrris/reSA-PortMaster)。還沒有從頭到尾通關驗證，請先備份存檔。
 
 ## Credits and licence
 
