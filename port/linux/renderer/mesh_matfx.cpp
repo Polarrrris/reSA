@@ -319,7 +319,10 @@ void DrawEffect(const Pass &pass)
     case rpMATFXEFFECTENVMAP: return DrawEnvironment(pass, base, fx->data[rpSECONDPASS].data.envMap);
     case rpMATFXEFFECTBUMPENVMAP:
         return DrawBump(pass, base, fx->data[rpSECONDPASS].data.bumpMap, &fx->data[rpTHIRDPASS].data.envMap);
-    case rpMATFXEFFECTDUAL: return DrawDual(pass, base, fx->data[rpSECONDPASS].data.dual, NULL);
+    case rpMATFXEFFECTDUAL:
+        // Three interiors have a light map added to their walls. The console's world pipeline leaves it out.
+        if (portConsoleLight) return DrawPlain(pass, base);
+        return DrawDual(pass, base, fx->data[rpSECONDPASS].data.dual, NULL);
     case rpMATFXEFFECTDUALUVTRANSFORM: {
         const MatFXUVAnimData &animation = fx->data[rpSECONDPASS].data.uvAnim;
         PortSetTextureMatrix(Moving(animation.baseTransform));

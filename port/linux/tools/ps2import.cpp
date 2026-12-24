@@ -27,10 +27,11 @@ namespace {
 enum : uint32_t {
     STRUCT = 1, STRING = 2, EXTENSION = 3, TEXTURE = 6, MATERIAL = 7, MATERIALS = 8, FRAMES = 0xe, GEOMETRY = 0xf,
     CLUMP = 0x10, ATOMIC = 0x14, NATIVE_TEXTURE = 0x15, TEXTURES = 0x16, GEOMETRIES = 0x1a, RIGHTS = 0x1f,
-    SKY_MIPMAP = 0x110, SKIN = 0x116, MESHES = 0x50e, NATIVE = 0x510, PS2_134 = 0x134, NIGHT_COLOURS = 0x253f2f9
+    SKY_MIPMAP = 0x110, SKIN = 0x116, MESHES = 0x50e, NATIVE = 0x510, PS2_134 = 0x134, NIGHT_COLOURS = 0x253f2f9,
+    PIPELINE = 0x253f2f3
 };
-constexpr uint32_t VERSION = 0x1803ffff, PS2_PLATFORM = 4, PS2_PIPES = 0x131, SKIN_RIGHTS = 1;
-enum : uint32_t { STRIP = 1, TEXTURED = 4, PRELIT = 8, NORMALS = 16, TEXTURED2 = 128, NATIVE_FLAG = 0x01000000 };
+constexpr uint32_t VERSION = 0x1803ffff, PS2_PLATFORM = 4, PS2_PIPES = 0x131, SKIN_RIGHTS = 1, PC_BUILDING = 0x53f2009c;
+enum : uint32_t { STRIP = 1, TEXTURED = 4, PRELIT = 8, NORMALS = 16, LIGHT = 32, TEXTURED2 = 128, NATIVE_FLAG = 0x01000000 };
 
 struct Error : std::runtime_error { using std::runtime_error::runtime_error; };
 
@@ -360,10 +361,16 @@ void skin(Out &out, const Chunk &c, const std::vector<Vertex> &vertices)
     out.end(at);
 }
 
-void material(Out &out, const Chunk &c)
+void material(Out &out, const Chunk &c, bool dark)
 {
     const size_t at = out.begin(c.id, c.version);
     for (const Chunk &part : chunks(c.body)) {
+        if (part.id == STRUCT && dark) { // How much of the ambient light it takes: none
+            const size_t s = out.begin(STRUCT, part.version);
+            out.raw(part.body.part(0, 16)), out.put(0.0f), out.raw(part.body.part(20, part.body.size - 20));
+            out.end(s);
+            continue;
+        }
         if (part.id != EXTENSION && part.id != TEXTURE) { copy(out, part); continue; }
         const size_t p = out.begin(part.id, part.version);
         for (const Chunk &e : chunks(part.body)) {
@@ -390,7 +397,7 @@ void geometry(Out &out, const Chunk &c)
         for (const Chunk &p : parts) {
             if (p.id != MATERIALS) { copy(out, p); continue; }
             const size_t m = out.begin(MATERIALS, p.version);
-            for (const Chunk &x : chunks(p.body)) x.id == MATERIAL ? material(out, x) : copy(out, x);
+            for (const Chunk &x : chunks(p.body)) x.id == MATERIAL ? material(out, x, false) : copy(out, x);
             out.end(m);
         }
         out.end(at);
@@ -477,7 +484,12 @@ void geometry(Out &out, const Chunk &c)
     out.end(s);
 
     const size_t l = out.begin(MATERIALS, list->version);
-    for (const Chunk &x : listParts) x.id == MATERIAL ? material(out, x) : copy(out, x);
+    // The game's pipelines add the weather's light to every model, RenderWare's only to one with the light flag.
+    size_t next = 0;
+    for (const Chunk &x : listParts) {
+        if (x.id == MATERIAL) material(out, x, !pipes[next++] && !(flags & LIGHT));
+        else copy(out, x);
+    }
     out.end(l);
 
     const size_t e = out.begin(EXTENSION, extra->version);
@@ -514,6 +526,11 @@ void atomic(Out &out, const Chunk &c)
         const size_t e = out.begin(EXTENSION, p.version);
         for (const Chunk &x : chunks(p.body)) {
             if (x.id != RIGHTS || x.body.u32(0) != PS2_PIPES) { copy(out, x); continue; }
+            if (x.body.u32(4) == 0x53f20080 || x.body.u32(4) == 0x53f20082) { // A building's, or it's lit as an object
+                const size_t r = out.begin(PIPELINE);
+                out.put(uint32_t(PC_BUILDING));
+                out.end(r);
+            }
             if (x.body.u32(4) != 0x53f20088) continue;
             const size_t r = out.begin(RIGHTS); // The console's pipeline for people: RenderWare's skin
             out.put(uint32_t(SKIN)), out.put(SKIN_RIGHTS);

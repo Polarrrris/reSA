@@ -83,6 +83,7 @@ the code and VU programs in the disc's executable. The console's are the numbers
 | Colour filter, glow, heat haze | the console's passes over the finished 640x448 scene; the haze is 120 squares of 50 pixels |
 | 16-bit colours | dithered once, as the picture is copied to the screen |
 | Draw distance | `ms_lodDistScale` 1.0, PC has 1.2 (`PS2DrawDistance`) |
+| Light maps | none: PC adds one to the walls of three interiors (the boxing gym, a restaurant, the shooting range) |
 | Vehicles | the environment and the light's reflection in passes of their own over the paint |
 | Shadows | dark spots under people and vehicles; no stencil shadows and none drawn in real time |
 | Sky | stars, low clouds and rainbow at 127 of 255; low clouds past the view distance are cut, which is most of them in Los Santos |
@@ -104,15 +105,18 @@ DISC is a folder with the disc's files, GAME the PC version's. OUT gets the cons
 colours in PC's file formats, about 2 GB, and links to GAME for sounds, scripts, texts and menus. Then start the game
 with OUT as its data folder. Neither the disc's files nor OUT may be passed on.
 
+The disc's own mark of which of the game's pipelines a model has decides about its light, and is taken over: a building's
+gets the weather's light once more, a model with none of them and without the light flag gets none.
+
 Not converted: effects, HUD, fonts, menus. Three models can't be read and are left out: `shirt` and `mohican` in
 PLAYER.IMG, `triad_buddha01` in GTA_INT.IMG.
 
 ## Compared, and what is left
 
 Pairs of pictures at the same place, hour and weather, with the disc's data: Grove Street, the alley, the beach, the pier
-at three hours, the wheat field, the desert, Las Venturas by day and night, cars at noon and in the evening. A recording
+at three hours, the wheat field, the desert, Las Venturas by day and night, cars at noon and in the evening, three interiors. A recording
 made right after moving the player far has no grass near them: the console makes it only as a patch comes within 80 m,
 so walk there.
 
-Not compared yet: rain, interiors, cutscenes. The camera looks a little higher than the original's. (The names of
+Not compared yet: rain, cutscenes. (The names of
 SkyGFX's options, by aap, served as a list of what to look at; no code or value is from it.)

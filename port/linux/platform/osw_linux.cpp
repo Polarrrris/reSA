@@ -2294,11 +2294,12 @@ void PortTestPlace(const char *text)
 {
     CVector place;
     float heading;
-    int hour, weather, minute = 0, next = -1;
+    int hour, weather, minute = 0, next = -1, area = 0;
     CPed *player = FindPlayerPed();
-    if (!player || sscanf(text, "%f %f %f %f %d %d %d %d", &place.x, &place.y, &place.z, &heading, &hour, &weather, &minute, &next) < 6)
+    if (!player || sscanf(text, "%f %f %f %f %d %d %d %d %d", &place.x, &place.y, &place.z, &heading, &hour, &weather, &minute, &next, &area) < 6)
         return;
-    CGame::currArea = 0;
+    CGame::currArea = area;
+    player->SetAreaCode(area);
     CStreaming::LoadScene(place);
     CStreaming::LoadSceneCollision(place);
     player->Teleport(place, true);
