@@ -858,10 +858,16 @@ public:
             return false;
         return true;
     }
+    // New (CFrameSteps::BeginScene): the last step's inverse matrix, while the render list is built
+    static CMatrix ms_matLastInverse;
+    static bool ms_bTestLastView;
     // PC has no sphere map test
     bool IsSphereVisible(const CVector &posn, float radius)
     {
         if (IsSphereVisible(posn, radius, &GetInverseMatrix()))
+            return true;
+        // New (FrameSteps.h): the pictures go from the last step's view to this step's, so the render list has both
+        if (ms_bTestLastView && IsSphereVisible(posn, radius, &ms_matLastInverse))
             return true;
         if (m_bMirrorActive)
             return IsSphereVisible(posn, radius, &GetMirrorInverseMatrix());
@@ -1003,6 +1009,7 @@ public:
     float FindCamOrientation();
     // in the class, where libGTASA's DWARF declares it (Camera.h:782); fxEmitter.cpp emits PC's copy (4a13a0)
     const CMatrix &GetOldMatrix() const { return m_cameraMatrixOld; }
+    CMatrix &GetOldMatrix() { return m_cameraMatrixOld; }  // New (FrameSteps.cpp)
     const CVector *GetFrustumNormals() const;
     bool GetBetaAngleAmendmentForClearView(const CVector &, float, float, const float, float *, float, bool, bool, bool,
                                            bool, bool);

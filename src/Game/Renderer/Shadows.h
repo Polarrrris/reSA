@@ -174,6 +174,7 @@ class CShadows
 public:
     static UInt16 ShadowsStoredToBeRendered;
     static CStoredShadow asShadowsStored[MAX_STORED_SHADOWS];
+    static CEntity *apStoredShadowOwners[MAX_STORED_SHADOWS];  // New: whose PreRender stored each (FrameSteps.h)
     static CPolyBunch aPolyBunches[MAX_POLYBUNCHES];
     static CStaticShadow aStaticShadows[MAX_STATIC_SHADOWS];
     static CPolyBunch *pEmptyBunchList;

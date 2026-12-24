@@ -123,7 +123,7 @@ say where the file is (#5619). Attach the file to a
   architecture, SDL's video driver, the renderer and its driver or GPU);
 - the signal, what its code says (`no memory at the address`, `an integer divided by zero`...) and the faulting address;
 - the game's state: the hang report's line (game state, frame, game time, menu or loading), and in play the player's
-  position, the time of day, whether a mission runs and the last one passed, the resolution and the frame limiter;
+  position, the time of day, whether a mission runs and the last one passed, the resolution and the frame rate;
 - the crashing thread's backtrace from the instruction that crashed, and every other thread's as the
   [hang report](#if-the-game-hangs) has them, the game's functions named from `gta_sa.symbols.txt`;
 - nothing personal: the home folder is written `~`, and no save is read.
@@ -455,6 +455,9 @@ Android's RWMBR driver (#4449), built when pkg-config finds SDL2 (`GTASA_PORT_RE
   Under `GTA_FIXES` the flip in play always has it (below, "The flip never tears").
 - **The frame limiter's wait sleeps** (#4654): osw.cpp's loop spins until `1000 / RsGlobal.maxFPS` ms have gone since
   the timer's last update; the port's (`osw_linux.cpp`) sleeps through all but the last millisecond of it.
+- **The game's rate and the picture's are apart** since 2026-12-24: 30 steps of the game a second, and the menu's Frame
+  Rate for the pictures ([frame-steps.md](frame-steps.md)). Where the points below say frame limit, that's the picture
+  rate now; the rates measured before that date are of the game itself.
 - **Where the frame rate's ceiling is PC's own** (#4654): `Idle` (53e920) waits until `MIN_FRAME_TIME` (14) ms have
   gone, counted with `CTimer::GetCurrentTimeInMilleseconds`, the time since the timer's last update, against the last
   frame's value of the same: unsigned, a frame shorter than the last one wraps and doesn't wait, the next waits to
@@ -474,15 +477,14 @@ Android's RWMBR driver (#4449), built when pkg-config finds SDL2 (`GTASA_PORT_RE
   chosen from the limit and the display's refresh rate (the next point). The alternation was what the user saw as the camera flickering and lagging:
   `CCam::Process_FollowPed_SA`'s camera trails the player by an amount that depends on the time step, so with time
   steps of 0.05 and 0.75 in turn it was 6 cm nearer and farther every frame. `-DGTASA_FIXES=OFF` gives PC's pacing
-  back. `GTASA_PORT_FRAMELIMITER` still sets the on/off byte (on: 30; off: settings.ini's limit, else uncapped).
+  back. `GTASA_PORT_FRAMELIMITER` sets the picture rate for a test (1: 30; 0: unlimited).
 - **The flip never tears** (`GTA_FIXES`, 2026-12-05): #4932 asked for vsync only on the loading screens, so in play
   Vulkan presented IMMEDIATE and GL swapped with interval 0, and the picture tore (the user's report: RADV, RX 5700 XT;
   `MESA_VK_WSI_PRESENT_MODE=fifo` stopped it). PC's limiter had its vsync from the flip (`D3DPRESENT_INTERVAL_ONE`).
   Now `osw_linux.cpp`'s `PlayFlipFlags` (and osw.cpp's, for the Windows builds) always passes
   `rwRASTERFLIPWAITVSYNC` in play, and adds the port's `PORT_RASTERFLIPMAILBOX` (platform.h) when the frame limit is
   above the refresh rate of the window's display (`PortWindowRefreshRate`: SDL's current mode of that display, so a
-  mode change or a move to another display counts from the next frame; 60 when it isn't known) or uncapped. A
-  replay's playback or a beat counts as its 30. Movie frames (`movie/dshow_ffmpeg.cpp`) wait for the refresh too.
+  mode change or a move to another display counts from the next frame; 60 when it isn't known) or uncapped. Movie frames (`movie/dshow_ffmpeg.cpp`) wait for the refresh too.
 
   | frame limit | Vulkan | GL (Linux, Windows) | Metal | D3D9 (Windows) |
   | --- | --- | --- | --- | --- |
@@ -682,7 +684,8 @@ Android's RWMBR driver (#4449), built when pkg-config finds SDL2 (`GTASA_PORT_RE
   2.2 fps lines. `GTASA_PORT_TRACE` prints the focus changes (`SDL2: focus lost`, `gained`).
 - `GTASA_PORT_SCREENSHOT=<frame>:<file.ppm>` writes that frame's back buffer (counted in swaps) as a PPM, for checks
   on a virtual display; `<frame>,<frame>...:<file-%d.ppm>` writes several, the frame's number in each name. A test
-  pad file's `screenshot <file.ppm>` line writes the next frame's (#4681). A relative name is from the folder the game
+  pad file's `screenshot <file.ppm>` line writes the next frame's (#4681), and `screenshots <n> <file-%d.ppm>` the next
+  n, one after the other. A relative name is from the folder the game
   was started in, as a command's file is (#4427, roA: before, it was the data folder's, which a package's is
   read-only), taken once (the render thread writes them; the game's thread moves the current folder for its loads);
   so is `GTASA_PORT_VULKAN_SHADER_LOG`'s and `GTASA_PORT_SELECT_SHOT`'s. A frame that can't be written says so on
@@ -1873,7 +1876,7 @@ it's now `sa.ini`'s key:
 | old (`settings.ini` / the registry) | `sa.ini` |
 |---|---|
 | `Renderer`, `Display` (Windows: `Adapter`), `VideoMode` | `[Display]` `Renderer`, `Display`, `Resolution` |
-| `FrameLimit` (with gta_sa.set's Frame Limiter byte) | `[Display]` `FrameLimit` (the limit itself; `30` is PC's limiter on) |
+| `FrameLimit` (with gta_sa.set's Frame Limiter byte) | `[Display]` `FrameRate` (the pictures' rate: `25` and `30` become `60`) |
 | `AllowTearing` | `[Display]` `VerticalSync`, its opposite (`AllowTearing=1` is `VerticalSync=0`) |
 | `FramePacing`, `FXAA`, `SmoothGradients` | `[Display]`, the same names |
 | `MouseSmoothing`, `Vibration` | `[Controls]`, the same names |

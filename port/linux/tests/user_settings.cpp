@@ -376,7 +376,7 @@ static void TestImport()
     UserSettingsImport(legacy, file, &document);
     CHECK(Value(document, "Display", "Renderer") == "vulkan");
     CHECK(Value(document, "Display", "Display") == "1");
-    CHECK(Value(document, "Display", "FrameLimit") == "60");
+    CHECK(Value(document, "Display", "FrameRate") == "60" && !document.Has("Display", "FrameLimit"));
     CHECK(Value(document, "Display", "VerticalSync") == "0");
     CHECK(Value(document, "Display", "FXAA") == "1");
     CHECK(Value(document, "Display", "SmoothGradients") == "0");
@@ -393,7 +393,7 @@ static void TestImport()
     memset(&back, 0, sizeof(back));
     CHECK(MenuSettingsRead(document, &back) && SameMenu(back, menu));
 
-    // the Frame Limiter on is 30, whatever the registry's; a saved size (the ports' VideoMode) instead of the number
+    // the Frame Limiter on: the frame rate's default, whatever the registry's limit; a saved size (the ports' VideoMode) instead of the number
     CLegacySetting size;
     size.name = "VideoMode";
     size.value = "1024x768x32";
@@ -401,7 +401,7 @@ static void TestImport()
     bytes = SampleSetFile(menu, true, 7, 0x1d, -1);
     ReadSetFile(&bytes[0], bytes.size(), &file);
     UserSettingsImport(legacy, file, &document);
-    CHECK(Value(document, "Display", "FrameLimit") == "30");
+    CHECK(!document.Has("Display", "FrameRate") && !document.Has("Display", "FrameLimit"));
     CHECK(Value(document, "Display", "Resolution") == "1024x768x32");
     CHECK(!document.Has("Port", "ImportedVideoMode"));
 
@@ -410,14 +410,23 @@ static void TestImport()
     bytes = SampleSetFile(menu, false, 7, 0x1d, -1);
     ReadSetFile(&bytes[0], bytes.size(), &file);
     UserSettingsImport(legacy, file, &document);
-    CHECK(Value(document, "Display", "FrameLimit") == "0");
+    CHECK(Value(document, "Display", "FrameRate") == "0");
 
-    // damaged settings: the controls, the defaults (no frame limit, so the Frame Limiter's default) and Playback FM
+    // damaged settings: the controls, the defaults (no frame rate, so its default) and Playback FM
     bytes = SampleSetFile(menu, false, 7, 0x1c, -1);
     ReadSetFile(&bytes[0], bytes.size(), &file);
     UserSettingsImport(legacy, file, &document);
     CHECK(document.Has("Bindings", "PED_FIREWEAPON") && !document.Has("Display", "Brightness"));
-    CHECK(!document.Has("Display", "FrameLimit") && Value(document, "Audio", "RadioStation") == "1");
+    CHECK(!document.Has("Display", "FrameRate") && Value(document, "Audio", "RadioStation") == "1");
+
+    // a sa.ini with the frame limit: 25 and 30 were the game's own rates, the others stay
+    const char *limits[][2] = {{"25", "60"}, {"30", "60"}, {"60", "60"}, {"120", "120"}, {"0", "0"}, {"x", "0"}};
+    for (size_t i = 0; i < sizeof(limits) / sizeof(limits[0]); i++) {
+        CIniDocument old;
+        old.Parse(std::string("[Display]\nFrameLimit=") + limits[i][0] + "\n");
+        UserSettingsUpgrade(&old);
+        CHECK(Value(old, "Display", "FrameRate") == limits[i][1] && !old.Has("Display", "FrameLimit"));
+    }
 
     // no gta_sa.set at all: the registry's settings only
     memset(&file, 0, sizeof(file));

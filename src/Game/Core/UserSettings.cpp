@@ -292,7 +292,9 @@ const UserSettingsKey UserSettingsKeys[] = {
     {"Display", "Resolution", "The screen's size and colour depth: <width>x<height>x<depth>, one the display has"},
     {"Display", "SkipDeviceWindow",
      "1 starts without the device selection window (its \"Don't ask again\"), 0 shows it at every start"},
-    {"Display", "FrameLimit", "Frames a second at most: 25, 30, 60, 90, 120, 140, 300, or 0 for no limit"},
+    {"Display", "FrameRate",
+     "Pictures a second: 30, 40, 60, 90, 120, 140, 300, or 0 for as many as can be. The game itself runs 30 steps a"
+     " second at any of them, and the pictures between the steps are worked out"},
     {"Display", "VerticalSync", "1 waits for the display's refresh (no tearing), 0 doesn't (the least latency)"},
     {"Display", "FramePacing", "1 starts a frame once the last one is shown (Vulkan), 0 doesn't"},
     {"Display", "Brightness", "0 to 384"},
@@ -448,14 +450,14 @@ const char *const UserSettingsActionNames[USER_SETTINGS_NUM_ACTIONS] = {
     "TAKE_SCREEN_SHOT", "SHOW_MOUSE_POINTER_TOGGLE", "SWITCH_CAM_DEBUG_MENU",
 };
 
-const int UserSettingsFrameLimits[] = {25, 30, 60, 90, 120, 140, 300, 0};
-const int NUM_USER_SETTINGS_FRAME_LIMITS = sizeof(UserSettingsFrameLimits) / sizeof(UserSettingsFrameLimits[0]);
+const int UserSettingsFrameRates[] = {30, 40, 60, 90, 120, 140, 300, 0};
+const int NUM_USER_SETTINGS_FRAME_RATES = sizeof(UserSettingsFrameRates) / sizeof(UserSettingsFrameRates[0]);
 
-bool IsUserSettingsFrameLimit(int limit)
+bool IsUserSettingsFrameRate(int rate)
 {
-    for (int i = 0; i < NUM_USER_SETTINGS_FRAME_LIMITS; i++)
+    for (int i = 0; i < NUM_USER_SETTINGS_FRAME_RATES; i++)
     {
-        if (UserSettingsFrameLimits[i] == limit)
+        if (UserSettingsFrameRates[i] == rate)
             return true;
     }
     return false;
@@ -1140,7 +1142,7 @@ const NamedKey NamedKeys[] = {
     {"Display", "Display", "Display", false, NamedKey::NUMBER, 0, 63, NULL},  // the ports'
     {"VideoMode", "Display", "Resolution", false, NamedKey::TEXT, 0, 0, NULL},
     {"SkipDeviceWindow", "Display", "SkipDeviceWindow", false, NamedKey::BOOL, 0, 1, "0"},
-    {"FrameLimit", "Display", "FrameLimit", false, NamedKey::NUMBER, 0, 1000, NULL},
+    {"FrameRate", "Display", "FrameRate", false, NamedKey::NUMBER, 0, 1000, "60"},  // the default, as the define's
     {"AllowTearing", "Display", "VerticalSync", true, NamedKey::BOOL, 0, 1, "1"},
     {"FramePacing", "Display", "FramePacing", false, NamedKey::BOOL, 0, 1, "0"},
     {"FXAA", "Display", "FXAA", false, NamedKey::BOOL, 0, 1, "0"},
@@ -1197,6 +1199,16 @@ void UserSettingsNamedKey(const char *name, const char **section, const char **k
     *inverted = named ? named->inverted : false;
 }
 
+// the frame rate of an old frame limit. A limit was the game's own rate, 30 and 25 PC's or slower: they weren't chosen
+// for how the picture moves, so they get the default
+static std::string FrameRateOfLimit(const std::string &limit)
+{
+    long value = 0;
+    if (!ParseInt(limit, &value) || !IsUserSettingsFrameRate((int)value))
+        value = value == 25 ? USER_SETTINGS_DEFAULT_FRAME_RATE : 0;
+    return IntText(value == 30 ? USER_SETTINGS_DEFAULT_FRAME_RATE : value);
+}
+
 void UserSettingsImport(const std::vector<CLegacySetting> &legacy, const CSetFile &setFile, CIniDocument *document)
 {
     document->AddSkeleton();
@@ -1204,11 +1216,14 @@ void UserSettingsImport(const std::vector<CLegacySetting> &legacy, const CSetFil
     std::string legacyFrameLimit;
     for (size_t i = 0; i < legacy.size(); i++)
     {
+        if (legacy[i].name == "FrameLimit")
+        {
+            legacyFrameLimit = legacy[i].value;
+            continue;
+        }
         const char *section, *key;
         bool inverted;
         UserSettingsNamedKey(legacy[i].name.c_str(), &section, &key, &inverted);
-        if (legacy[i].name == "FrameLimit")
-            legacyFrameLimit = legacy[i].value;
         // AllowTearing: "1" allows tearing (VerticalSync 0); anything else was vertical sync on
         document->Set(section, key,
                       inverted ? std::string(legacy[i].value == "1" ? "0" : "1") : legacy[i].value);
@@ -1224,13 +1239,9 @@ void UserSettingsImport(const std::vector<CLegacySetting> &legacy, const CSetFil
     if (setFile.menuValid)
     {
         MenuSettingsWrite(setFile.menu, *document);
-        // the frame limit as GetFrameLimit gave it: gta_sa.set's Frame Limiter on is 30, off the registry's limit
-        long limit = 0;
-        if (setFile.frameLimiter)
-            limit = 30;
-        else if (ParseInt(legacyFrameLimit, &limit) && (!IsUserSettingsFrameLimit((int)limit) || limit == 30))
-            limit = 0;
-        document->Set("Display", "FrameLimit", IntText(limit));
+        // the frame limit: with gta_sa.set's Frame Limiter off, the registry's
+        if (!setFile.frameLimiter)
+            document->Set("Display", "FrameRate", FrameRateOfLimit(legacyFrameLimit));
         // the menu's resolution, a number in the mode list: its size is known once the list is (the first start's
         // psSelectDevice), unless settings.ini kept it (the ports' VideoMode)
         if (setFile.resolution > 0 && !document->Has("Display", "Resolution"))
@@ -1238,13 +1249,20 @@ void UserSettingsImport(const std::vector<CLegacySetting> &legacy, const CSetFil
     }
     else
     {
-        // PC's defaults (the Frame Limiter on), as the game has them with no gta_sa.set or a damaged one, whatever
-        // limit the registry kept
-        document->Remove("Display", "FrameLimit");
         // a damaged one's: LoadSettings's defaults take the radio station Playback FM, where a first start's is random
         if (setFile.exists)
             document->Set("Audio", "RadioStation", "1");
     }
+}
+
+void UserSettingsUpgrade(CIniDocument *document)
+{
+    std::string limit;
+    if (!document->Get("Display", "FrameLimit", &limit))
+        return;
+    if (!document->Has("Display", "FrameRate"))
+        document->Set("Display", "FrameRate", FrameRateOfLimit(limit));
+    document->Remove("Display", "FrameLimit");
 }
 
 // ---- sa.ini itself ----
@@ -1323,6 +1341,7 @@ void Load()
         for (size_t i = 0; i < unread.size(); i++)
             fprintf(stderr, "sa.ini: line %d isn't a setting (key=value), a section or a comment; it's kept as it is\n",
                     unread[i]);
+        UserSettingsUpgrade(&TheDocument());
         return;
     }
     if (!missing)

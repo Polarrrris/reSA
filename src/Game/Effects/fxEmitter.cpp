@@ -4,6 +4,7 @@
 #include "fxSystem.h"
 #include "fxUtils.h"
 #include "../Core/Camera.h"
+#include "../Core/FrameSteps.h"
 #include "../Core/General.h"
 #include "../Core/Timer.h"
 #include "../Maths/Maths.h"
@@ -17,6 +18,42 @@
 // a LOD distance stored as fixed point. libGTASA's rows put all of each `x / 64.0f` (the load, the conversion and the
 // multiply) at one column: a macro (#2777). real name unknown: named from what it does
 #define FX_DIV64(x) ((x) / FX_LOD_SCALE)
+
+// New (FrameSteps.h): while one exists a particle is where and as old as it was when its picture was, up to a step ago:
+// back along its way, and not there yet if it's younger than that. One that lives no longer than two steps is drawn at
+// its start instead, or it would hardly be seen
+class PictureParticle_c
+{
+    RwV3d &m_rPos;
+    float &m_rCurrLife;
+    const RwV3d m_stepPos;
+    const float m_stepLife;
+    bool m_bUnborn;
+
+public:
+    PictureParticle_c(RwV3d &pos, const RwV3d &vel, float &currLife, float life)
+        : m_rPos(pos), m_rCurrLife(currLife), m_stepPos(pos), m_stepLife(currLife), m_bUnborn(false)
+    {
+        float delay = CFrameSteps::GetPictureDelay();
+        if (delay <= 0.0f)
+            return;
+        if (delay > currLife)
+        {
+            m_bUnborn = life > 2.0f / 30.0f;
+            delay = currLife;
+        }
+        pos.x -= vel.x * delay;
+        pos.y -= vel.y * delay;
+        pos.z -= vel.z * delay;
+        currLife -= delay;
+    }
+    ~PictureParticle_c()
+    {
+        m_rPos = m_stepPos;
+        m_rCurrLife = m_stepLife;
+    }
+    bool IsUnborn() const { return m_bUnborn; }
+};
 
 // in the reverse of the original's .bss order, as the precompiled header lays out the last defined first
 RwIm3DVertex *g_pVertex3d;
@@ -316,6 +353,13 @@ void FxEmitterBP_c::Render(RwCamera *camPtr, uint32 txdHashKey, float brightness
     FxEmitterPrt_c *prtPtr = (FxEmitterPrt_c *)m_particleList.GetHead();
     while (prtPtr)
     {
+        const PictureParticle_c picture(prtPtr->m_pos, prtPtr->m_vel, prtPtr->m_currLife, prtPtr->m_life);
+        if (picture.IsUnborn())
+        {
+            prtPtr = (FxEmitterPrt_c *)m_particleList.GetNext(prtPtr);
+            continue;
+        }
+
         RwV3d prtPos;
 
         if (prtPtr->m_localToSystem)
@@ -693,6 +737,13 @@ void FxEmitterBP_c::RenderHeatHaze(RwCamera *camPtr, uint32 txdHashKey, float br
     FxEmitterPrt_c *prtPtr = (FxEmitterPrt_c *)m_particleList.GetHead();
     while (prtPtr)
     {
+        const PictureParticle_c picture(prtPtr->m_pos, prtPtr->m_vel, prtPtr->m_currLife, prtPtr->m_life);
+        if (picture.IsUnborn())
+        {
+            prtPtr = (FxEmitterPrt_c *)m_particleList.GetNext(prtPtr);
+            continue;
+        }
+
         RwV3d prtPos;
 
         if (prtPtr->m_localToSystem)

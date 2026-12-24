@@ -26,6 +26,7 @@
 #include "../Renderer/specialfx.h"
 #include "../Pipes/PC_PlantsMgr.h"
 #include "Renderer.h"
+#include "FrameSteps.h"
 #include "../RwStuff/TxdStore.h"
 #include "../Renderer/weather.h"
 
@@ -606,7 +607,9 @@ void RenderScene()
         RwCameraSetNearClipPlane(Scene.camera, clipNearOld + n);
         RwCameraBeginUpdate(Scene.camera);
 
-        CShadows::UpdateStaticShadows();
+        // once a step (FrameSteps.h): it frees the static shadows nobody stored since it last ran
+        if (!CFrameSteps::IsRepeat())
+            CShadows::UpdateStaticShadows();
         // Fix from SilentPatch (MIT, by Silent): the static and stored shadows are drawn with the alpha test off. PC
         // leaves it on, and the shadow functions set its reference to 0, so a pixel needs some alpha: the light patches
         // the fires and the pickups store (SHAD_TYPE_ADDITIVE) carry their light in the colour, with a brightness, the
@@ -981,38 +984,62 @@ void Idle(void *param)
     // length and MIN_FRAME_TIME more. The frames alternate, 1 ms and 15 ms with the frame limiter off (the follow
     // camera then jumps 6 cm back and forth each frame, as its time step goes 0.05 and 0.75), 33 and 47 ms with it
     // on (25 fps, not 30). Here there's no wait: the main loop (osw.cpp's, osw_linux.cpp's WaitForFrameLimit) starts
-    // the frames at the menu's frame limit on a real clock, or at once when it's uncapped
+    // the frames at the menu's Frame Rate on a real clock, or at once when it's uncapped
 
-    CTimer::Update();
+    // New (FrameSteps.h, docs/frame-steps.md): the game runs 30 steps a second, and the frames between them only draw.
+    // PC ran a step (the CTimer::Update, CGame::Process and the render list below) in every frame
+
+    const bool bStep = CFrameSteps::BeginFrame();
 
     CSprite2d::InitPerFrame();
     CFont::InitPerFrame();
 
-    CPointLights::InitForFrame();
+    if (bStep)
+    {
+        CPointLights::InitForFrame();
 
-    CGame::Process();
+        CGame::Process();
 
-    AudioEngine.Service();
+        AudioEngine.Service();
 
-    SetLightsWithTimeOfDayColour(Scene.world);
+        SetLightsWithTimeOfDayColour(Scene.world);
+    }
 
     if (param == NULL)
-        return;
-
-    if (!FrontEndMenuManager.m_field5c && TheCamera.GetScreenFadeStatus() != DARK_SCREEN)
     {
-        RwV2d pos;
-        pos.x = RsGlobal.screenWidth * 0.5f;
-        pos.y = RsGlobal.screenHeight * 0.5f;
-        RsMouseSetPos(&pos);
+        // nothing was drawn (the window has no focus): what the step left undrawn is gone with the next one
+        if (bStep)
+            CFrameSteps::EndStep(false);
+        return;
+    }
 
-        CRenderer::ConstructRenderList();
+    if (bStep)
+    {
+        const bool bScene = !FrontEndMenuManager.m_field5c && TheCamera.GetScreenFadeStatus() != DARK_SCREEN;
+        if (bScene)
+        {
+            RwV2d pos;
+            pos.x = RsGlobal.screenWidth * 0.5f;
+            pos.y = RsGlobal.screenHeight * 0.5f;
+            RsMouseSetPos(&pos);
 
-        CRenderer::PreRender();
-        CWorld::ProcessPedsAfterPreRender();
+            CFrameSteps::BeginScene();
 
-        g_realTimeShadowMan.Update();
+            CRenderer::ConstructRenderList();
 
+            CRenderer::PreRender();
+            CWorld::ProcessPedsAfterPreRender();
+
+            g_realTimeShadowMan.Update();
+        }
+        CFrameSteps::EndStep(bScene);
+    }
+
+    // the clock, the camera and everything that moves are this picture's from here to the end of the function
+    CFrameSteps::CPicture picture;
+
+    if (CFrameSteps::IsSceneReady())
+    {
         CMirrors::BeforeMainRender();
 
         if (CWeather::LightningFlash)
@@ -1068,7 +1095,7 @@ void Idle(void *param)
         // first drawn frame's PreRender before RenderScene freed the old ones, were refused or cut short, and a
         // shadow cut short stays cut short while it's stored in the same place. A dark frame frees them as a drawn
         // frame does; the permanent shadows that CGame::Process stored this frame stay
-        if (TheCamera.GetScreenFadeStatus() == DARK_SCREEN)
+        if (bStep && TheCamera.GetScreenFadeStatus() == DARK_SCREEN)
             CShadows::UpdateStaticShadows();
     }
 

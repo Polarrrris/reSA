@@ -335,6 +335,8 @@ static float DrunkRotation = 0.0f;
     (CTheScripts::fCameraHeadingStepWhenPlayerIsAttached * CTimer::GetTimeStep() * ATTACHED_HEADING_STEP_PER_TIME_STEP)
 // the DWARF's Camera.cpp:294 (Android's 225), between DrunkRotation (272) and gCinematicModeSwitchDir (297)
 CCamera TheCamera;
+CMatrix CCamera::ms_matLastInverse;
+bool CCamera::ms_bTestLastView;
 int8 gCinematicModeSwitchDir = 1;
 Int32 CCam::CAM_BUMPED_SWING_PERIOD = 800;
 Int32 CCam::CAM_BUMPED_END_TIME = 600;

@@ -561,6 +561,9 @@
     <ClCompile Include="..\..\src\Game\Core\Fire.cpp">
       <Filter>src\Game\Core</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\src\Game\Core\FrameSteps.cpp">
+      <Filter>src\Game\Core</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\src\Game\Core\Game.cpp">
       <Filter>src\Game\Core</Filter>
     </ClCompile>
@@ -1739,6 +1742,9 @@
       <Filter>src\Game\Core</Filter>
     </ClInclude>
     <ClInclude Include="..\..\src\Game\Core\Fire.h">
+      <Filter>src\Game\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\src\Game\Core\FrameSteps.h">
       <Filter>src\Game\Core</Filter>
     </ClInclude>
     <ClInclude Include="..\..\src\Game\Core\Game.h">

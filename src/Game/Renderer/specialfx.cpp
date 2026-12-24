@@ -1,4 +1,5 @@
 #include "specialfx.h"
+#include "../Core/FrameSteps.h"
 #include "PostEffects.h"
 #include "Sprite.h"
 #include "font.h"
@@ -44,6 +45,7 @@
 CBulletTrace CBulletTraces::aTraces[MAX_NUM_BULLET_TRACES];
 CRegisteredMotionBlurStreak CMotionBlurStreaks::aStreaks[MAX_NUM_MOTIONBLUR_STREAKS];
 CBrightLight CBrightLights::aBrightLights[MAX_NUM_BRIGHTLIGHTS];
+CEntity *CBrightLights::apOwners[MAX_NUM_BRIGHTLIGHTS];
 CShinyText CShinyTexts::aShinyTexts[MAX_NUM_SHINYTEXTS];
 C3dMarker C3dMarkers::m_aMarkerArray[MAX_NUM_3DMARKERS];
 CCheckpoint CCheckpoints::m_aCheckPtArray[MAX_NUM_CHECKPOINTS];
@@ -1309,6 +1311,7 @@ void CBrightLights::RegisterOne(CVector Coors, CVector Up, CVector Side, CVector
         aBrightLights[NumBrightLights].Red = Red;
         aBrightLights[NumBrightLights].Green = Green;
         aBrightLights[NumBrightLights].Blue = Blue;
+        apOwners[NumBrightLights] = CFrameSteps::GetStoringEntity();
         NumBrightLights++;
     }
 }
@@ -2637,6 +2640,15 @@ void CMirrors::BeforeConstructRenderList()
     {
         TheCamera.DealWithMirrorBeforeConstructRenderList(bMirrorsGoingOn, MirrorNormal, MirrorV, NULL);
     }
+}
+
+void CMirrors::FollowCamera()
+{
+    if (TypeOfMirror == MIRTYPE_NONE)
+        return;
+    // the screens' view is from a place of its own (BuildCameraMatrixForScreens)
+    if (!(MirrorFlags & MIRROR_FLAGS_SCREENS_1 || bFudgeNow))
+        TheCamera.DealWithMirrorBeforeConstructRenderList(true, MirrorNormal, MirrorV, NULL);
 }
 
 void CMirrors::BeforeMainRender()

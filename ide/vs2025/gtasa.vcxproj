@@ -286,6 +286,8 @@
     </ClCompile>
     <ClCompile Include="..\..\src\Game\Core\FileMgr.cpp" />
     <ClCompile Include="..\..\src\Game\Core\Fire.cpp" />
+    <ClCompile Include="..\..\src\Game\Core\FrameSteps.cpp">
+    </ClCompile>
     <ClCompile Include="..\..\src\Game\Core\Game.cpp">
     </ClCompile>
     <ClCompile Include="..\..\src\Game\Core\General.cpp" />
@@ -717,6 +719,7 @@
     <ClInclude Include="..\..\src\Game\Core\FileLoader.h" />
     <ClInclude Include="..\..\src\Game\Core\FileMgr.h" />
     <ClInclude Include="..\..\src\Game\Core\Fire.h" />
+    <ClInclude Include="..\..\src\Game\Core\FrameSteps.h" />
     <ClInclude Include="..\..\src\Game\Core\Game.h" />
     <ClInclude Include="..\..\src\Game\Core\General.h" />
     <ClInclude Include="..\..\src\Game\Core\Globals.h" />

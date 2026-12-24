@@ -1,6 +1,7 @@
 #include <string.h>
 #include <vector>
 #include "Game.h"
+#include "FrameSteps.h"
 #include "Camera.h"
 #include "Clock.h"
 #include "FileMgr.h"
@@ -215,6 +216,8 @@ void CGame::InitAfterLostFocus()
 
 bool CGame::Initialise(const char *pDatFile)
 {
+    CFrameSteps::Reset();
+
     Init1(pDatFile);
 
     CColAccel::startCache();
@@ -398,6 +401,8 @@ void CGame::ReloadIPLs()
 // 7258887293). PC's bodies have nothing of their own that could hold them.
 void CGame::ShutDownForRestart()
 {
+    CFrameSteps::Reset();
+
     D3DPoolsSetEnabled(0);
 
     CVehicleRecording::ShutDown();
@@ -464,6 +469,8 @@ void CGame::ShutDownForRestart()
 
 void CGame::InitialiseWhenRestarting()
 {
+    CFrameSteps::Reset();
+
     CRGBA ScreenColor(255, 255, 255, 255);  // #4452: white, as an RGBA literal
     bool bWrongVersion;
 
@@ -878,6 +885,8 @@ bool CGame::CanSeeWaterFromCurrArea()
 
 bool CGame::Shutdown()
 {
+    CFrameSteps::Reset();
+
     g_breakMan.Exit();
     g_interiorMan.Exit();
     g_procObjMan.Exit();

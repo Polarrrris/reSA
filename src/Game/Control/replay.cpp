@@ -2275,7 +2275,7 @@ void CReplay::Update()
     case REPLAY_MODE_PLAYBACK:
         // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). PC plays one recorded
         // frame a frame. It records a frame when more than 26 ms have gone since the last, and plays back at 30 fps at
-        // most (the frame limit osw.cpp keeps for a playback), so a replay recorded above 30 fps with the limiter off
+        // most (the frame limit PC's osw.cpp keeps for a playback), so a replay recorded above 30 fps with the limiter off
         // played slow: 0.86x when recorded at 140 fps (a frame every 28.6 ms), 0.9x at 300 and 0.81x uncapped (27 ms).
         // Here the playback keeps a clock of its own, started at the first recorded frame's time and run on by each
         // frame's time, and plays every recorded frame that clock has passed: none in a frame shorter than the

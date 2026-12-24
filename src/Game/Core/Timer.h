@@ -57,6 +57,17 @@ public:
     static void Shutdown();
     static void Stop();
     static void Update();
+    // New (FrameSteps.h): a step of so many milliseconds of real time, if that much has passed; the rest is left for the
+    // next. 0: all of it, as Update
+    static void Update(double milliseconds);
+    // New: the real time since the last Update, in milliseconds
+    static double GetMillisecondsSinceUpdate();
+    // New: the clocks and the time step of a picture drawn so many milliseconds of real time after the last Update,
+    // until EndPicture puts the game's back
+    static void BeginPicture(double milliseconds);
+    static void EndPicture();
+    // New: a picture drawn with the step's own clocks: the next one's go on from there
+    static void SkipPicture();
     static void UpdateVariables(float timeElapsed);
     static void Suspend();
     static void Resume();

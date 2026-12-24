@@ -138,6 +138,7 @@ public:
         MAX_NUM_BRIGHTLIGHTS = 32,
     };
     static CBrightLight aBrightLights[MAX_NUM_BRIGHTLIGHTS];
+    static CEntity *apOwners[MAX_NUM_BRIGHTLIGHTS];  // New: whose PreRender stored each (FrameSteps.h)
     static Int32 NumBrightLights;
     static void Init();
     static void Render();
@@ -454,6 +455,7 @@ public:
     static void Init();
     static void ShutDown();
     static void BeforeConstructRenderList();
+    static void FollowCamera();  // New (FrameSteps.h): the mirror's view for the camera moved since
     static void BeforeMainRender();
     static void CreateBuffer();
     static void RenderMirrorBuffer();  // PC's takes no withZ

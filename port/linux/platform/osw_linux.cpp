@@ -253,18 +253,8 @@ RwBool psCameraBeginUpdate(RwCamera *pCamera)
     return TRUE;
 }
 
-int32 GetFrameLimit();  // Frontend_PC.cpp's: the menu's frame limit, 0 uncapped (#4932)
-
-// osw.cpp's FrameLimitInUse: the menu's frame limit, or PC's 30 at most for a replay's playback or a beat; 0 uncapped
-static int32 FrameLimitInUse()
-{
-    int32 limit = GetFrameLimit();
-
-    if ((limit == 0 || limit > RsGlobal.maxFPS) &&
-        (CReplay::Mode == REPLAY_MODE_PLAYBACK || AudioEngine.IsBeatInfoPresent()))
-        limit = RsGlobal.maxFPS;
-    return limit;
-}
+int32 GetFrameLimit();  // Frontend_PC.cpp's: the menu's frame rate, 0 without a limit
+void SetFrameLimit(int32 rate);
 
 bool8 GetFramePacing();  // Frontend_PC.cpp's: sa.ini's FramePacing (#5588)
 
@@ -285,7 +275,7 @@ bool8 GetFramePacing();  // Frontend_PC.cpp's: sa.ini's FramePacing (#5588)
 static void WaitForFrameLimit()
 {
     static unsigned long long next;
-    int32 limit = FrameLimitInUse();
+    int32 limit = GetFrameLimit();
     int refresh = PortWindowRefreshRate();
     int shown = PortRenderWaitForPresent(GetFramePacing(), limit, refresh);
 
@@ -338,7 +328,7 @@ static RwUInt32 PlayFlipFlags()
         forced = vsync && strcmp(vsync, "1") == 0 ? 1 : 0;
     }
     bool vsync = forced || GetVerticalSync();
-    int32 limit = FrameLimitInUse();
+    int32 limit = GetFrameLimit();
     int refresh = PortWindowRefreshRate();
     if (refresh <= 0)
         refresh = 60;
@@ -1893,8 +1883,8 @@ static void DescribeGameForCrash(char *text, unsigned size)
         if (length < 0 || (unsigned)length >= size)
             return;
     }
-    snprintf(text + length, size - length, "; %dx%d, frame limiter %s", RsGlobal.screenWidth, RsGlobal.screenHeight,
-             FrontEndMenuManager.m_PrefsFrameLimiter ? "on" : "off");
+    snprintf(text + length, size - length, "; %dx%d, frame rate %d", RsGlobal.screenWidth, RsGlobal.screenHeight,
+             (int)GetFrameLimit());
 }
 
 // $GTASA_PORT_CRASH_TEST=main or worker (#5619): a null pointer written through once the game plays, on the main
@@ -2188,6 +2178,7 @@ int main(int argc, char **argv)
                 // The exit also sets the brightness's gamma ramp
                 if (getenv("GTASA_PORT_PLAY") && FrontEndMenuManager.m_field5c) {
                     FrontEndMenuManager.m_field5c = false;
+                    firstRun = false;  // as "start game" leaves it, or a new game from the pause menu starts all again
                     CTimer::EndUserPause();
                     gamma.setGamma(FrontEndMenuManager.m_field3c / BRIGHTNESS_GAMMA_SCALE, true);
                 }
@@ -2203,10 +2194,10 @@ int main(int argc, char **argv)
                 gGameState = GS_PLAYING_GAME;
                 FrontEndMenuManager.m_MainMenu = false;
                 AudioEngine.InitialisePostLoading();
-                // a test run's: $GTASA_PORT_FRAMELIMITER=0 or 1 sets the menu's frame limiter whatever the settings
-                // say, to measure with it off (#4654)
+                // a test run's: $GTASA_PORT_FRAMELIMITER=0 or 1 sets the frame rate to unlimited or 30 whatever the
+                // settings say, to measure with it (#4654)
                 if (const char *limiter = getenv("GTASA_PORT_FRAMELIMITER"))
-                    FrontEndMenuManager.m_PrefsFrameLimiter = atoi(limiter) != 0;
+                    SetFrameLimit(atoi(limiter) != 0 ? 30 : 0);
                 break;
             case GS_PLAYING_GAME: {
                 if (bRWInitialised) {  // the frame limit (#4932)

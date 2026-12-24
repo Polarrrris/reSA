@@ -114,10 +114,12 @@ void MenuSettingsWrite(const CMenuSettings &settings, CIniDocument &document);
 // was (the default), with a line on stderr. True if any of them was there (a file the menu saved)
 bool MenuSettingsRead(const CIniDocument &document, CMenuSettings *settings);
 
-// the frame limits Display Setup's Frame Limiter cycles through (Frontend_PC.cpp's FrameLimits), 0 for none
-extern const int UserSettingsFrameLimits[];
-extern const int NUM_USER_SETTINGS_FRAME_LIMITS;
-bool IsUserSettingsFrameLimit(int limit);
+// the pictures a second Display Setup's Frame Rate cycles through (FrameSteps.h: the game runs 30 steps a second at all
+// of them), 0 for no limit, and the one a new sa.ini has
+#define USER_SETTINGS_DEFAULT_FRAME_RATE 60
+extern const int UserSettingsFrameRates[];
+extern const int NUM_USER_SETTINGS_FRAME_RATES;
+bool IsUserSettingsFrameRate(int rate);
 
 // ---- the controls: each action's bindings on one line ----
 
@@ -179,6 +181,8 @@ struct CLegacySetting
 void UserSettingsNamedKey(const char *name, const char **section, const char **key, bool *inverted);
 // a document with the old settings in it: what a start with no sa.ini begins with
 void UserSettingsImport(const std::vector<CLegacySetting> &legacy, const CSetFile &setFile, CIniDocument *document);
+// a sa.ini of an earlier version: its FrameLimit, the game's own rate, becomes FrameRate
+void UserSettingsUpgrade(CIniDocument *document);
 
 // ---- sa.ini itself: the game's document, read once and written whole (to a temporary file, then renamed) ----
 

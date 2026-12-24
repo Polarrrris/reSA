@@ -73,6 +73,8 @@ public:
     static void Shutdown();
     static void ConstructRenderList();
     static void PreRender();
+    // New (FrameSteps.h): every entity the pictures of this step may draw, some more than once
+    static void ForAllVisibleEntities(void (*pFunction)(CEntity *, bool), bool bParam);
     static void RenderRoads();
     static void RenderEverythingBarRoads();
     static void RenderFadingInEntities();

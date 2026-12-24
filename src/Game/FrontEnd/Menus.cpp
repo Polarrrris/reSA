@@ -279,14 +279,14 @@ sMenuScreen aScreensPC[NUM_MENU_SCREENS] = {
          {MENUOPT_BACK, "FEDS_TB", TI_ENTER, SCR_AUDIO, 0, 320, 360, {MENU_ALIGN_CENTRE, 0}},
      }},
     // 27: Display Setup > Advanced, PC's rows in PC's order, with Vertical Sync in the Widescreen row's place (#5554:
-    // widescreen is always on). Not PC's: Monitor and Smooth Gradients (#5614) after Resolution, and so Back lower than
+    // widescreen is always on) and Frame Rate in the Frame Limiter's (FrameSteps.h). Not PC's: Monitor and Smooth Gradients (#5614) after Resolution, and so Back lower than
     // PC's 360
     {"FEH_DIS",
      SCR_DISPLAY,
      6,
      {
          {MENUOPT_SLIDER_LOD, "FEM_LOD", TI_OPTION, SCR_DISPLAY_ADVANCED, 0, 57, 127, {MENU_ALIGN_LEFT, 0}},
-         {MENUOPT_ONOFF_FRAME, "FEM_FRM", TI_OPTION, SCR_DISPLAY_ADVANCED, 0, 0, 0, {MENU_ALIGN_LEFT, 0}},
+         {MENUOPT_ONOFF_FRAME, "FED_FRR", TI_OPTION, SCR_DISPLAY_ADVANCED, 0, 0, 0, {MENU_ALIGN_LEFT, 0}},
          {MENUOPT_ONOFF_VSYNC, "FED_VSY", TI_OPTION, SCR_DISPLAY_ADVANCED, 0, 0, 0, {MENU_ALIGN_LEFT, 0}},
          {MENUOPT_FX_QUALITY, "FED_FXQ", TI_OPTION, SCR_DISPLAY_ADVANCED, 0, 0, 0, {MENU_ALIGN_LEFT, 0}},
          {MENUOPT_ONOFF_MIPMAP, "FED_MIP", TI_OPTION, SCR_DISPLAY_ADVANCED, 0, 0, 0, {MENU_ALIGN_LEFT, 0}},
@@ -450,7 +450,7 @@ sMenuScreen aScreensPC[NUM_MENU_SCREENS] = {
     {""},
     // not PC's screens (#5683). Screen, Interface and HUD (45, 46, 51) and their Restore Defaults are reached in the
     // PlayStation 2 menu style only. 45: Display's Screen page: Advanced's Resolution,
-    // Frame Limiter and Vertical Sync, and not PC's, the display the game opens on (sa.ini's [Display] Display, the
+    // Frame Rate (in its Frame Limiter's place) and Vertical Sync, and not PC's, the display the game opens on (sa.ini's [Display] Display, the
     // start-up window's choice) and Frame Pacing (#5588, sa.ini's only before). Its Restore Defaults is PC's Display
     // Setup's screen (23)
     {"FED_SCN",
@@ -460,7 +460,7 @@ sMenuScreen aScreensPC[NUM_MENU_SCREENS] = {
          {MENUOPT_RESOLUTION, "FED_RES", TI_OPTION, SCR_DISPLAY_SCREEN, 0, 57, 127, {MENU_ALIGN_LEFT, 0}},
          {MENUOPT_DISPLAY_MONITOR, "FED_MON", TI_OPTION, SCR_DISPLAY_SCREEN, 0, 0, 0, {MENU_ALIGN_LEFT, 0}},
          {MENUOPT_ONOFF_VSYNC, "FED_VSY", TI_OPTION, SCR_DISPLAY_SCREEN, 0, 0, 0, {MENU_ALIGN_LEFT, 0}},
-         {MENUOPT_ONOFF_FRAME, "FEM_FRM", TI_OPTION, SCR_DISPLAY_SCREEN, 0, 0, 0, {MENU_ALIGN_LEFT, 0}},
+         {MENUOPT_ONOFF_FRAME, "FED_FRR", TI_OPTION, SCR_DISPLAY_SCREEN, 0, 0, 0, {MENU_ALIGN_LEFT, 0}},
          {MENUOPT_ONOFF_FRAME_PACING, "FED_FPC", TI_OPTION, SCR_DISPLAY_SCREEN, 0, 0, 0, {MENU_ALIGN_LEFT, 0}},
 #if !defined(__APPLE__)
          // Start-up Window (the user's request, 2026-12-15): Show or Skip the device selection window at the start, its

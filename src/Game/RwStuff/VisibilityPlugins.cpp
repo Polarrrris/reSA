@@ -1066,6 +1066,50 @@ void CVisibilityPlugins::InitAlphaEntityList()
     m_alphaReallyDrawLastList.Clear();
 }
 
+// New (FrameSteps.h): the lists as ConstructRenderList leaves them. Drawing adds to the boats' and clears the last
+// objects', so each further picture of a step gets them back
+#define KEPT_LISTS 4
+static CVisibilityPlugins::AlphaObjectInfo *gKeptObjects;
+static int32 gKeptCapacity;
+static int32 gKeptCounts[KEPT_LISTS];
+
+void CVisibilityPlugins::KeepAlphaLists()
+{
+    CLinkList<AlphaObjectInfo> *pLists[KEPT_LISTS] = {&m_alphaEntityList, &m_alphaBoatAtomicList,
+                                                     &m_alphaUnderwaterEntityList, &m_alphaReallyDrawLastList};
+    int32 kept = 0;
+    for (int32 i = 0; i < KEPT_LISTS; i++)
+    {
+        gKeptCounts[i] = 0;
+        for (CLink<AlphaObjectInfo> *pLink = pLists[i]->GetFirst()->GetNext(); pLink != pLists[i]->GetLast();
+             pLink = pLink->GetNext())
+        {
+            if (kept == gKeptCapacity)
+            {
+                gKeptCapacity = gKeptCapacity * 2 + 256;
+                gKeptObjects = (AlphaObjectInfo *)realloc(gKeptObjects, gKeptCapacity * sizeof(AlphaObjectInfo));
+            }
+            gKeptObjects[kept++] = pLink->item;
+            gKeptCounts[i]++;
+        }
+    }
+}
+
+void CVisibilityPlugins::RestoreAlphaLists()
+{
+    CLinkList<AlphaObjectInfo> *pLists[KEPT_LISTS] = {&m_alphaEntityList, &m_alphaBoatAtomicList,
+                                                     &m_alphaUnderwaterEntityList, &m_alphaReallyDrawLastList};
+    int32 first = 0;
+    for (int32 i = 0; i < KEPT_LISTS; i++)
+    {
+        pLists[i]->Clear();
+        // Insert puts it first
+        for (int32 j = gKeptCounts[i] - 1; j >= 0; j--)
+            pLists[i]->Insert(gKeptObjects[first + j]);
+        first += gKeptCounts[i];
+    }
+}
+
 Bool8 CVisibilityPlugins::InsertAtomicIntoSortedList(RpAtomic *pAtomic, float dist)
 {
     AlphaObjectInfo info;

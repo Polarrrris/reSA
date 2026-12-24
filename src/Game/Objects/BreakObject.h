@@ -80,6 +80,9 @@ public:
     void CalcGroupCenter(BreakGroup_t *group);
     void SetGroupData(RwMatrix *objMat, RwV3d *vel, float error);
     void SetBreakInfo(BreakInfo_t *pInfo, int32 breakStyle);
+    // New (FrameSteps.h)
+    int32 GetNumGroups() const { return m_active ? m_numGroups : 0; }
+    BreakGroup_t *GetGroup(int32 i) { return &m_groups[i]; }
 };
 
 // BreakManager_c's slots: the objects breaking at once. Real name unknown: Android has the literal
@@ -97,6 +100,7 @@ public:
     void Render(bool8 renderAlphas);
     bool8 Add(CObject *pObject, RwV3d *vel, float error, int32 breakStyle);
     void ResetAll();
+    BreakObject_c *GetObject(int32 i) { return &m_breakObjects[i]; }  // New (FrameSteps.h)
 private:
     BreakObject_c *GetFirstFreeSlot();
 };

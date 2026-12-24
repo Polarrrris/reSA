@@ -125,6 +125,20 @@ void CTimer::Shutdown()
 
 void CTimer::Update()
 {
+    Update(0.0);
+}
+
+double CTimer::GetMillisecondsSinceUpdate()
+{
+    if (!timerDef.GetTime)
+        return 0.0;
+
+    const uint64 time = timerDef.GetTime();
+    return time > oldTimerValue ? (double)(time - oldTimerValue) / timerDef.millisecondRatio : 0.0;
+}
+
+void CTimer::Update(double milliseconds)
+{
     if (!timerDef.GetTime)
         return;
 
@@ -150,6 +164,14 @@ void CTimer::Update()
         const double leastElapsed = LEAST_TIME_STEP_MILLISECONDS * timerDef.millisecondRatio / ms_fTimeScale;
         while ((double)(time - oldTimerValue) < leastElapsed)
             time = timerDef.GetTime();
+    }
+
+    // New (FrameSteps.h): a step's length only, the rest of the time left for the next step
+    if (milliseconds > 0.0)
+    {
+        const uint64 stepEnd = oldTimerValue + (uint64)(milliseconds * timerDef.millisecondRatio);
+        if (stepEnd < time)
+            time = stepEnd;
     }
 
     float timeElapsed;
@@ -237,6 +259,90 @@ void CTimer::UpdateVariables(float timeElapsed)
         gElapsedFractionNonClipped = milliseconds - ms_nTimeElapsedInMillisecondsNonClipped;
         ms_fTimeStepNonClippedOfElapsed = ms_fTimeStepNonClipped;
     }
+}
+
+// New (FrameSteps.h). Drawing reads the clocks as PC's does, for what moves by itself in it (the water, the coronas'
+// flicker, the HUD's fades), so a picture has clocks of its own that go on between the steps. They run ahead of the
+// last step's by the time since it, never behind: PC works out `now - start` unsigned, so a clock behind a time the
+// step has just set would read as 49.7 days
+static struct
+{
+    uint32 time, timeNonClipped, timePauseMode;
+    uint32 previous, pPrevious, ppPrevious, pppPrevious, previousNonClipped;
+    uint32 elapsed, elapsedNonClipped;
+    float timeStep, timeStepNonClipped, oldTimeStep, stepOfElapsed, stepNonClippedOfElapsed;
+} gStepClock;
+// the last picture's clock, with its fraction, and the step's clock it was worked out from
+static double gPictureTime;
+static uint32 gPictureStepTime;
+
+void CTimer::BeginPicture(double milliseconds)
+{
+    gStepClock.time = m_snTimeInMilliseconds;
+    gStepClock.timeNonClipped = m_snTimeInMillisecondsNonClipped;
+    gStepClock.timePauseMode = m_snTimeInMillisecondsPauseMode;
+    gStepClock.previous = m_snPreviousTimeInMilliseconds;
+    gStepClock.pPrevious = m_snPPreviousTimeInMilliseconds;
+    gStepClock.ppPrevious = m_snPPPreviousTimeInMilliseconds;
+    gStepClock.pppPrevious = m_snPPPPreviousTimeInMilliseconds;
+    gStepClock.previousNonClipped = m_snPreviousTimeInMillisecondsNonClipped;
+    gStepClock.elapsed = ms_nTimeElapsedInMilliseconds;
+    gStepClock.elapsedNonClipped = ms_nTimeElapsedInMillisecondsNonClipped;
+    gStepClock.timeStep = ms_fTimeStep;
+    gStepClock.timeStepNonClipped = ms_fTimeStepNonClipped;
+    gStepClock.oldTimeStep = ms_fOldTimeStep;
+    gStepClock.stepOfElapsed = ms_fTimeStepOfElapsed;
+    gStepClock.stepNonClippedOfElapsed = ms_fTimeStepNonClippedOfElapsed;
+
+    const double ahead = milliseconds * ms_fTimeScale;
+    const double fraction = gTimeFraction + ahead;
+    // the last picture's clock against this step's: a signed difference, so the clock's wrap past 2^32 ms doesn't count
+    double last = (double)GetTimeDifference(gPictureStepTime, m_snTimeInMilliseconds) + gPictureTime;
+    // the first picture after a pause, a load or a clock that went back
+    if (last > fraction || last < fraction - TIMER_MAX_FRAME_MS)
+        last = fraction;
+    const uint32 lastTime = m_snTimeInMilliseconds + (uint32)(int32)floor(last);
+
+    m_snTimeInMilliseconds += (uint32)fraction;
+    m_snTimeInMillisecondsNonClipped += (uint32)(gTimeFractionNonClipped + ahead);
+    m_snTimeInMillisecondsPauseMode += (uint32)(gTimeFractionPauseMode + milliseconds);
+    m_snPreviousTimeInMilliseconds = lastTime;
+    const uint32 elapsed = m_snTimeInMilliseconds - lastTime;
+    m_snPreviousTimeInMillisecondsNonClipped = m_snTimeInMillisecondsNonClipped - elapsed;
+
+    ms_fTimeStepNonClipped = (float)((fraction - last) / TIMER_MS_PER_STEP);
+    SetTimeStep(CMaths::Min(ms_fTimeStepNonClipped, TIMER_MAX_TIME_STEP));
+    ms_nTimeElapsedInMilliseconds = ms_nTimeElapsedInMillisecondsNonClipped = elapsed;
+    ms_fTimeStepOfElapsed = ms_fTimeStep;
+    ms_fTimeStepNonClippedOfElapsed = ms_fTimeStepNonClipped;
+
+    gPictureTime = fraction;
+    gPictureStepTime = gStepClock.time;
+}
+
+void CTimer::SkipPicture()
+{
+    gPictureTime = gTimeFraction;
+    gPictureStepTime = m_snTimeInMilliseconds;
+}
+
+void CTimer::EndPicture()
+{
+    m_snTimeInMilliseconds = gStepClock.time;
+    m_snTimeInMillisecondsNonClipped = gStepClock.timeNonClipped;
+    m_snTimeInMillisecondsPauseMode = gStepClock.timePauseMode;
+    m_snPreviousTimeInMilliseconds = gStepClock.previous;
+    m_snPPreviousTimeInMilliseconds = gStepClock.pPrevious;
+    m_snPPPreviousTimeInMilliseconds = gStepClock.ppPrevious;
+    m_snPPPPreviousTimeInMilliseconds = gStepClock.pppPrevious;
+    m_snPreviousTimeInMillisecondsNonClipped = gStepClock.previousNonClipped;
+    ms_nTimeElapsedInMilliseconds = gStepClock.elapsed;
+    ms_nTimeElapsedInMillisecondsNonClipped = gStepClock.elapsedNonClipped;
+    ms_fTimeStep = gStepClock.timeStep;
+    ms_fTimeStepNonClipped = gStepClock.timeStepNonClipped;
+    ms_fOldTimeStep = gStepClock.oldTimeStep;
+    ms_fTimeStepOfElapsed = gStepClock.stepOfElapsed;
+    ms_fTimeStepNonClippedOfElapsed = gStepClock.stepNonClippedOfElapsed;
 }
 
 void CTimer::Suspend()

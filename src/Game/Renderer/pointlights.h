@@ -63,6 +63,7 @@ public:
         FOGEFF_ALWAYS,
     };
     static CRegisteredPointLight aLights[NUM_POINTLIGHTS];
+    static CEntity *apOwners[NUM_POINTLIGHTS];  // New: whose PreRender stored each (FrameSteps.h)
     static Int32 NumLights;
     static CVector aCachedMapReads[NUM_CACHED_MAP_READS];
     static float aCachedMapReadResults[NUM_CACHED_MAP_READS];

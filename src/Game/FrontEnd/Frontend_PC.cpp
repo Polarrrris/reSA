@@ -304,7 +304,8 @@ void CMenuManager::DisplayNoCDScreen()
     }
 }
 
-int32 GetFrameLimit();  // the frame limit (below)
+int32 GetFrameLimit();  // the frame rate (below)
+void SetFrameLimit(int32 rate);
 
 // The settings are kept in sa.ini (#5664; Core/UserSettings.cpp; the user's decision, 2026-12-13): every setting in one
 // text file in the user folder, which can be edited. PC wrote them to gta_sa.set, a binary file in PC's order (the
@@ -359,10 +360,9 @@ void CMenuManager::SaveSettings()
     MenuSettingsWrite(Settings, UserSettings());
     UserSettingsMarkChanged();
 
-    // the Frame Limiter's limit (gta_sa.set kept PC's on/off, m_PrefsFrameLimiter, and the registry the others)
-    char Limit[16];
-    sprintf(Limit, "%d", (int)GetFrameLimit());
-    UserSettingsSet("Display", "FrameLimit", Limit);
+    char Rate[16];
+    sprintf(Rate, "%d", (int)GetFrameLimit());
+    UserSettingsSet("Display", "FrameRate", Rate);
 
     // the resolution as its size (gta_sa.set kept its number in RenderWare's mode list, which another display or
     // renderer numbers differently): psSelectDevice finds its number again (SavedResolutionMode)
@@ -502,19 +502,6 @@ void CMenuManager::LoadSettings()
     m_PrefsShowLegend = Settings.legend;
     m_PrefsLastUserTrackID = Settings.lastUserTrack;
 
-    // the Frame Limiter: PC's on/off is the limit 30 (GetFrameLimit)
-    int32 Limit;
-    if (ReadRegistryNumber("FrameLimit", &Limit))
-    {
-        if (!IsUserSettingsFrameLimit(Limit))
-        {
-            fprintf(stderr, "sa.ini: [Display] FrameLimit=%d isn't 25, 30, 60, 90, 120, 140, 300 or 0; the default "
-                            "is used\n", (int)Limit);
-            Limit = 30;
-        }
-        m_PrefsFrameLimiter = Limit == 30;
-    }
-
     // the menu's resolution as gta_sa.set had it, a number in the mode list, until psSelectDevice finds its size
     // (an import's: sa.ini keeps the size, SavedResolutionMode)
     int32 ImportedMode;
@@ -565,45 +552,46 @@ void CMenuManager::ResetHelperText()
     DefaultsFadeCounter = HELPER_FADE_START;
 }
 
-// The frame limit (#4932, GTA_FIXES; the user's choice, 2026-12-03): Display Setup's "Frame Limiter" cycles through
-// these, 0 uncapped. gta_sa.set kept PC's on/off byte, m_PrefsFrameLimiter: on is 30 (PC's RsGlobal.maxFPS, what
-// PC's limiter gives), off any other; the other limits were kept beside it in the registry ("FrameLimit"). sa.ini
-// (#5664) keeps the limit itself as [Display] FrameLimit, and LoadSettings sets m_PrefsFrameLimiter from it. A .set
-// PC saved with the limiter on gave 30, with it off the registry's limit (uncapped if none), as the import takes them
-static const int32 FrameLimits[] = {25, 30, 60, 90, 120, 140, 300, 0};
-static int32 ChosenFrameLimit = -1;  // sa.ini's, read once
+// Display Setup's "Frame Rate" row: the pictures a second, 0 as many as can be, kept as sa.ini's [Display] FrameRate. The
+// game runs 30 steps a second at any of them, and the pictures between are worked out (FrameSteps.h). It's in place of
+// PC's Frame Limiter (on, 30, or off), which set the rate the game itself ran at, with all that hangs on it; #4932 had
+// given that more rates (sa.ini's FrameLimit). PC's m_PrefsFrameLimiter stays, unused
+static int32 ChosenFrameRate = -1;  // sa.ini's, read once
 
 int32 GetFrameLimit()
 {
-    if (ChosenFrameLimit < 0)
-        ReadRegistryNumber("FrameLimit", &ChosenFrameLimit);  // 0 (uncapped) if there's none
-    if (FrontEndMenuManager.m_PrefsFrameLimiter)
-        return 30;
-    for (int32 i = 0; i < (int32)(sizeof(FrameLimits) / sizeof(FrameLimits[0])); i++)
+    if (ChosenFrameRate < 0)
     {
-        if (FrameLimits[i] == ChosenFrameLimit && ChosenFrameLimit != 30)
-            return ChosenFrameLimit;
+        int32 rate;
+        if (!ReadRegistryNumber("FrameRate", &rate))
+            rate = USER_SETTINGS_DEFAULT_FRAME_RATE;
+        else if (!IsUserSettingsFrameRate(rate))
+        {
+            fprintf(stderr, "sa.ini: [Display] FrameRate=%d isn't 30, 40, 60, 90, 120, 140, 300 or 0; the default is "
+                            "used\n", (int)rate);
+            rate = USER_SETTINGS_DEFAULT_FRAME_RATE;
+        }
+        ChosenFrameRate = rate;
     }
-    return 0;
+    return ChosenFrameRate;
 }
 
-// the next limit (step 1) or the one before (-1), wrapping
-static void ChangeFrameLimit(int32 step)
+// not kept in sa.ini: the row, Restore Defaults and a test run's (osw_linux.cpp) save it themselves, or don't
+void SetFrameLimit(int32 rate)
 {
-    const int32 count = (int32)(sizeof(FrameLimits) / sizeof(FrameLimits[0]));
-    int32 limit = GetFrameLimit();
+    ChosenFrameRate = rate;
+}
+
+// the next rate (step 1) or the one before (-1), wrapping
+static void ChangeFrameRate(int32 step)
+{
     int32 index = 0;
-    for (int32 i = 0; i < count; i++)
+    for (int32 i = 0; i < NUM_USER_SETTINGS_FRAME_RATES; i++)
     {
-        if (FrameLimits[i] == limit)
+        if (UserSettingsFrameRates[i] == GetFrameLimit())
             index = i;
     }
-    index = (index + step + count) % count;
-    ChosenFrameLimit = FrameLimits[index];
-    FrontEndMenuManager.m_PrefsFrameLimiter = ChosenFrameLimit == 30;
-    char value[16];
-    sprintf(value, "%d", (int)ChosenFrameLimit);
-    WriteRegistryString("FrameLimit", value);
+    SetFrameLimit(UserSettingsFrameRates[(index + step + NUM_USER_SETTINGS_FRAME_RATES) % NUM_USER_SETTINGS_FRAME_RATES]);
 }
 
 // Display Setup's "Vertical Sync" row (the user's request, 2026-12-10; in PC's Widescreen row's place, #5554): on, the
@@ -1029,6 +1017,7 @@ void CMenuManager::SetDisplayPageDefaults(int8 Screen)
     case SCR_DISPLAY:
         // PC's menu: Display Setup's and Advanced's rows, PC's and not
         SetDefaultPreferences(SCR_DISPLAY);
+        SetFrameLimit(USER_SETTINGS_DEFAULT_FRAME_RATE);
         SetVerticalSync(true);
         SetSmoothGradients(true);
         SetFxaaSetting(false);  // before the level: the renderers read it with it
@@ -1036,7 +1025,7 @@ void CMenuManager::SetDisplayPageDefaults(int8 Screen)
         CSettings__SetCurrentVideoMode(m_PrefsResolution);
         break;
     case SCR_DISPLAY_SCREEN:
-        m_PrefsFrameLimiter = true;  // the limit 30 (GetFrameLimit)
+        SetFrameLimit(USER_SETTINGS_DEFAULT_FRAME_RATE);
         m_PrefsResolutionDisp = m_PrefsResolution;
         m_PrefsUseWideScreen = false;  // PC's Widescreen setting, kept and unused (#5554)
         SetVerticalSync(true);
@@ -1139,7 +1128,7 @@ bool8 CMenuManager::ProcessPCMenuOptions(int8 LeftRight, bool8 EnterMenuOption)
         }
         break;
     case MENUOPT_ONOFF_FRAME:
-        ChangeFrameLimit(LeftRight < 0 ? -1 : 1);  // the frame limit (#4932): Enter steps on as the right arrow does
+        ChangeFrameRate(LeftRight < 0 ? -1 : 1);  // Enter steps on as the right arrow does
         SaveSettings();
         break;
     case MENUOPT_ONOFF_VSYNC:

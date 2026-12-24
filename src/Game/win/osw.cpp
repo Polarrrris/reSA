@@ -254,7 +254,7 @@ LONG ReadRegistryValue(const char *name, void *data, DWORD *type, DWORD size)
     return UserSettingsGetNamed(name, (char *)data, size) ? ERROR_SUCCESS : ERROR_FILE_NOT_FOUND;
 }
 
-// the fix's own (#4427): a number setting of ours (FrameLimit, AllowTearing, SkipIntro, MouseSmoothing, FXAA) into
+// the fix's own (#4427): a number setting of ours (FrameRate, AllowTearing, SkipIntro, MouseSmoothing, FXAA) into
 // value, false and 0 if there's none. sa.ini's values are text; a REG_DWORD or REG_QWORD is still read as a number,
 // as a user editing the registry may have made one, for ReadRegistryValue's callers that read the registry itself
 bool ReadRegistryNumber(const char *name, int32 *value)
@@ -559,19 +559,7 @@ RwBool psCameraBeginUpdate(RwCamera *pCamera)
     return TRUE;
 }
 
-int32 GetFrameLimit();  // Frontend_PC.cpp's: the menu's frame limit, 0 uncapped (#4932)
-
-// The frame limit in use (#4932, GTA_FIXES): the menu's, 0 uncapped. A replay's playback and a dance's or lowrider's
-// beat keep PC's 30 at most, as PC's limiter does with the limiter off
-static int32 FrameLimitInUse()
-{
-    int32 limit = GetFrameLimit();
-
-    if ((limit == 0 || limit > RsGlobal.maxFPS) &&
-        (CReplay::Mode == REPLAY_MODE_PLAYBACK || AudioEngine.IsBeatInfoPresent()))
-        limit = RsGlobal.maxFPS;
-    return limit;
-}
+int32 GetFrameLimit();  // Frontend_PC.cpp's: the menu's frame rate, 0 without a limit
 
 // The frame limit's wait (#4932, GTA_FIXES; PC's is the main loop's test of CTimer's time since its last update and
 // Idle's MIN_FRAME_TIME, which together make frames of 33 and 47 ms, or 1 and 15 ms with the limiter off): each frame
@@ -596,7 +584,7 @@ static void WaitForFrameLimit()
     static LARGE_INTEGER frequency;
     static LONGLONG next;
     LARGE_INTEGER now;
-    int32 limit = FrameLimitInUse();
+    int32 limit = GetFrameLimit();
 
     int shown = 0;
 #if defined(GTASA_RENDER_SETS)
@@ -699,7 +687,7 @@ static RwUInt32 PlayFlipFlags()
         forced = vsync && strcmp(vsync, "1") == 0 ? 1 : 0;
     }
     flags = 0;
-    limit = FrameLimitInUse();
+    limit = GetFrameLimit();
     if (forced || GetVerticalSync())
     {
         flags = rwRASTERFLIPWAITVSYNC;
@@ -3248,8 +3236,8 @@ static void DescribeGameForCrash(char *text, unsigned size)
             return;
         length += more;
     }
-    _snprintf(text + length, size - 1 - length, "; %dx%d, frame limiter %s", RsGlobal.screenWidth,
-              RsGlobal.screenHeight, FrontEndMenuManager.m_PrefsFrameLimiter ? "on" : "off");
+    _snprintf(text + length, size - 1 - length, "; %dx%d, frame rate %d", RsGlobal.screenWidth,
+              RsGlobal.screenHeight, (int)GetFrameLimit());
     text[size - 1] = '\0';
 }
 

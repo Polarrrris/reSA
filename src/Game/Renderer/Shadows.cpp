@@ -1,4 +1,5 @@
 #include "Shadows.h"
+#include "../Core/FrameSteps.h"
 
 #include <rwcore.h>
 
@@ -56,6 +57,7 @@ RwTexture *gpShadowHeliTex;
 RwTexture *gpShadowPedTex;
 RwTexture *gpShadowCarTex;
 UInt16 CShadows::ShadowsStoredToBeRendered;
+CEntity *CShadows::apStoredShadowOwners[MAX_STORED_SHADOWS];
 CPolyBunch *CShadows::pEmptyBunchList;
 
 CStoredShadow CShadows::asShadowsStored[MAX_STORED_SHADOWS];
@@ -339,6 +341,7 @@ void CShadows::StoreShadowToBeRendered(UInt8 Type, RwTexture *pTexture, CVector 
         pStoredShadow->OnWater = OnWater;
         pStoredShadow->TextureScale = TextureScale;
         pStoredShadow->pRealTimeShadow = pRealTimeShadow;
+        apStoredShadowOwners[ShadowsStoredToBeRendered] = CFrameSteps::GetStoringEntity();
         ShadowsStoredToBeRendered++;
     }
 }

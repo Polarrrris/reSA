@@ -221,9 +221,7 @@ FileHandle *AsFile(HANDLE object) { return static_cast<FileHandle *>(LiveHandle(
 
 // ResolvePath's answers for paths that needed matching without case (#4427, hitchA): the path as the game gave it (a
 // relative one with the current folder) to the file found. Matching lists each folder on the way (MatchComponent), and
-// the game asks for some paths again and again: with the frame limit off or above 30, FrameLimitInUse's
-// IsBeatInfoPresent reads the playing stream's track header twice a frame (CAETrackLoader::ReadTrackHeader, PC's
-// AUDIO\STREAMS\<pack>: three listings each, 57 us a frame), and CFileMgr::SetDir goes into DATA, TEXT or the decision
+// the game asks for some paths again and again: CFileMgr::SetDir goes into DATA, TEXT or the decision
 // makers' folder for each load. Only a path that was found is kept, and it's checked with access() before it's given
 // out, so a file that's gone is looked for again. The walk takes a component that's on disk as it's spelled before any
 // match (#5508: the user's own names), so a kept match is also dropped once a component the game spelled otherwise is

@@ -290,6 +290,19 @@ void StartTestPads()
 pthread_mutex_t screenshotLock = PTHREAD_MUTEX_INITIALIZER;
 std::string screenshotPath;
 
+// "screenshots <n> <file>": the next n pictures, one after the other, with a %d in the file's name for each one's
+// number, to compare the pictures between two steps of the game with the steps' own (Core/FrameSteps.h)
+int screenshotsWanted, screenshotsTaken;
+std::string screenshotsPath;
+void RequestScreenshots(int number, const char *path)
+{
+    pthread_mutex_lock(&screenshotLock);
+    screenshotsWanted = number;
+    screenshotsTaken = 0;
+    screenshotsPath = path;
+    pthread_mutex_unlock(&screenshotLock);
+}
+
 void RequestScreenshot(const char *path)
 {
     pthread_mutex_lock(&screenshotLock);
@@ -347,6 +360,11 @@ void ReadTestPad()
                 SDL_JoystickSetVirtualButton(testPad, which, (Uint8)value);
             else if (fields >= 1 && !strcmp(what, "screenshot"))
                 RequestScreenshot(line.c_str() + strlen("screenshot "));
+            else if (fields >= 2 && !strcmp(what, "screenshots")) {
+                size_t name = line.find(' ', strlen("screenshots "));
+                if (name != std::string::npos)
+                    RequestScreenshots(which, line.c_str() + name + 1);
+            }
             else if (fields >= 1 && !strcmp(what, "key"))
                 PushTestKey(line.c_str());
             else if (fields >= 2 && !strcmp(what, "mode"))
@@ -1429,6 +1447,9 @@ bool PortTakeScreenshotRequest(char *path, unsigned size)
     if (wanted) {
         snprintf(path, size, "%s", screenshotPath.c_str());
         screenshotPath.clear();
+    } else if (screenshotsTaken < screenshotsWanted) {
+        snprintf(path, size, screenshotsPath.c_str(), screenshotsTaken++);
+        wanted = true;
     }
     pthread_mutex_unlock(&screenshotLock);
     return wanted;

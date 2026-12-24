@@ -1,4 +1,5 @@
 #include "pointlights.h"
+#include "../Core/FrameSteps.h"
 
 #include <rwcore.h>
 
@@ -16,6 +17,7 @@
 #include "../RwStuff/lights.h"
 
 CRegisteredPointLight CPointLights::aLights[NUM_POINTLIGHTS];
+CEntity *CPointLights::apOwners[NUM_POINTLIGHTS];
 CVector CPointLights::aCachedMapReads[NUM_CACHED_MAP_READS];
 Int32 CPointLights::NextCachedValue;
 Int32 CPointLights::NumLights;
@@ -80,6 +82,7 @@ void CPointLights::AddLight(UInt8 Type, CVector Coors, CVector Dir, float Range,
                         aLights[NumLights].Green = Mult * Green;
                         aLights[NumLights].Blue = Mult * Blue;
                     }
+                    apOwners[NumLights] = CFrameSteps::GetStoringEntity();
                     NumLights++;
                 }
             }

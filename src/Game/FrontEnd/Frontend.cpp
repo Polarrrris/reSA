@@ -1109,8 +1109,7 @@ void CMenuManager::DrawStandardMenus(bool8 DrawingCurrentScreen)
                 break;
             case MENUOPT_ONOFF_FRAME:
             {
-                // the frame limit (#4932, Frontend_PC.cpp): its number, or uncapped as PC's limiter off, FEM_OFF (no
-                // new text, so every language has it)
+                // the frame rate (Frontend_PC.cpp): its number, or as many as can be
                 int32 GetFrameLimit();
                 if (GetFrameLimit())
                 {
@@ -1120,7 +1119,7 @@ void CMenuManager::DrawStandardMenus(bool8 DrawingCurrentScreen)
                     pExtraString = PrintString;
                 }
                 else
-                    pExtraString = TheText.Get("FEM_OFF");
+                    pExtraString = TheText.Get("FED_FRU");
                 break;
             }
             case MENUOPT_ONOFF_DISCORD:

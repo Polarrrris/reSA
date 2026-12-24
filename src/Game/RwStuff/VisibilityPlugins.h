@@ -32,6 +32,9 @@ public:
     static void InitAlphaAtomicList();
     static void SetClumpForAllAtomicsFlag(RpClump *pClump, int32 id);
     static void InitAlphaEntityList();
+    // New (FrameSteps.h): what a step put on the lists that drawing empties, and those put back for its next picture
+    static void KeepAlphaLists();
+    static void RestoreAlphaLists();
     static void RenderEntity(void *pObj, float dist);
     static void RenderAtomic(void *pObj, float dist);
     static void RenderAtomicList(CLinkList<CVisibilityPlugins::AlphaObjectInfo> &);

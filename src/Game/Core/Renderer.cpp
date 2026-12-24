@@ -1,4 +1,5 @@
 #include "Renderer.h"
+#include "FrameSteps.h"
 #include "../Renderer/Draw.h"
 #include "../skeleton/skeleton.h"
 #include "Camera.h"
@@ -288,19 +289,51 @@ void CRenderer::ConstructRenderList()
     CStreaming::StartRenderEntities();
 }
 
+// New (FrameSteps.h)
+void CRenderer::ForAllVisibleEntities(void (*pFunction)(CEntity *, bool), bool bParam)
+{
+    for (int32 i = 0; i < ms_nNoOfVisibleLods; i++)
+        pFunction(ms_aVisibleLodPtrs[i], bParam);
+    for (int32 i = 0; i < ms_nNoOfVisibleEntities; i++)
+        pFunction(ms_aVisibleEntityPtrs[i], bParam);
+    for (int32 i = 0; i < ms_nNoOfInVisibleEntities; i++)
+        pFunction(ms_aInVisibleEntityPtrs[i], bParam);
+    if (m_pFirstPersonVehicle)
+        pFunction(m_pFirstPersonVehicle, bParam);
+
+    CLinkList<CVisibilityPlugins::AlphaObjectInfo> *pLists[2] = {&CVisibilityPlugins::GetAlphaList(),
+                                                                 &CVisibilityPlugins::GetAlphaUnderwaterList()};
+    for (int32 i = 0; i < 2; i++)
+    {
+        CLink<CVisibilityPlugins::AlphaObjectInfo> *pLink;
+        for (pLink = pLists[i]->GetFirst()->GetNext(); pLink != pLists[i]->GetLast(); pLink = pLink->GetNext())
+        {
+            if (pLink->item.RenderFn == CVisibilityPlugins::RenderEntity)
+                pFunction((CEntity *)pLink->item.pObj, bParam);
+        }
+    }
+}
+
+// the shadows and lights an entity stores are known as its from step to step (FrameSteps.h)
+static inline void PreRenderEntity(CEntity *pEntity)
+{
+    CFrameSteps::SetStoringEntity(pEntity);
+    pEntity->PreRender();
+}
+
 void CRenderer::PreRender()
 {
     for (int32 i = 0; i < ms_nNoOfVisibleLods; i++)
-        ms_aVisibleLodPtrs[i]->PreRender();
+        PreRenderEntity(ms_aVisibleLodPtrs[i]);
 
     for (int32 i = 0; i < ms_nNoOfVisibleEntities; i++)
-        ms_aVisibleEntityPtrs[i]->PreRender();
+        PreRenderEntity(ms_aVisibleEntityPtrs[i]);
 
     for (int32 i = 0; i < ms_nNoOfVisibleSuperLods; i++)
-        ms_aVisibleSuperLodPtrs[i]->PreRender();
+        PreRenderEntity(ms_aVisibleSuperLodPtrs[i]);
 
     for (int32 i = 0; i < ms_nNoOfInVisibleEntities; i++)
-        ms_aInVisibleEntityPtrs[i]->PreRender();
+        PreRenderEntity(ms_aInVisibleEntityPtrs[i]);
 
     CLink<CVisibilityPlugins::AlphaObjectInfo> *pLink;
 
@@ -310,7 +343,7 @@ void CRenderer::PreRender()
         if (pLink->item.RenderFn == CVisibilityPlugins::RenderEntity)
         {
             ((CEntity *)pLink->item.pObj)->m_nFlags.bOffscreen = false;
-            ((CEntity *)pLink->item.pObj)->PreRender();
+            PreRenderEntity((CEntity *)pLink->item.pObj);
         }
     }
 
@@ -320,9 +353,11 @@ void CRenderer::PreRender()
         if (pLink->item.RenderFn == CVisibilityPlugins::RenderEntity)
         {
             ((CEntity *)pLink->item.pObj)->m_nFlags.bOffscreen = false;
-            ((CEntity *)pLink->item.pObj)->PreRender();
+            PreRenderEntity((CEntity *)pLink->item.pObj);
         }
     }
+
+    CFrameSteps::SetStoringEntity(NULL);
 
     CHeli::SpecialHeliPreRender();
     CShadows::RenderExtraPlayerShadows();
@@ -732,12 +767,14 @@ void CRenderer::ScanWorld()
     static CVector oldCameraView;
     const RwV2d *pVw = RwCameraGetViewWindow(TheCamera.m_pRwCamera);
     float farPlane = RwCameraGetFarClipPlane((RwCamera *)TheCamera);
+    // the pictures drawn from this list also look from the last step's view (FrameSteps.h)
+    const float farX = pVw->x * farPlane * CFrameSteps::GetScanWidth();
     RwV3d frustumPoints[NUM_FRUSTUM_POINTS] = {
         {0.0f, 0.0f, 0.0f},
-        {-pVw->x * farPlane, pVw->y * farPlane, farPlane},
-        {pVw->x * farPlane, pVw->y * farPlane, farPlane},
-        {pVw->x * farPlane, -pVw->y * farPlane, farPlane},
-        {-pVw->x * farPlane, -pVw->y * farPlane, farPlane},
+        {-farX, pVw->y * farPlane, farPlane},
+        {farX, pVw->y * farPlane, farPlane},
+        {farX, -pVw->y * farPlane, farPlane},
+        {-farX, -pVw->y * farPlane, farPlane},
     };
     RwV2d frustumTri[5];
     RwFrame *pFrame = RwCameraGetFrame((RwCamera *)TheCamera);
