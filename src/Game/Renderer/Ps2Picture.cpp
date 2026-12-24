@@ -1,5 +1,6 @@
 #include "Ps2Picture.h"
 #include "Draw.h"
+#include "../Core/TimeCycle.h"
 #include "../skeleton/skeleton.h"
 #include <stdio.h>
 #include <windows.h>
@@ -26,6 +27,7 @@ static Ps2Setting Ps2Settings[PS2_SETTING_COUNT] = {
     {"PS2Colours16Bit", 2, 0, 0, {"FEM_OFF", "FEM_ON", NULL}, -1},
     {"PS2AlphaTest", 2, 1, 1, {"FEM_OFF", "FEM_ON", NULL}, -1},
     {"PS2SharpHUD", 2, 1, 1, {"FEM_OFF", "FEM_ON", NULL}, -1},
+    {"PS2Glow", 2, 1, 1, {"FEM_OFF", "FEM_ON", NULL}, -1},
 };
 
 static void (*gpPicture)(int bBegin);
@@ -52,6 +54,8 @@ void CPs2Picture::SetSetting(int32 Setting, int32 value)
     Ps2Settings[Setting].Chosen = value;
     sprintf(text, "%d", (int)value);
     WriteRegistryString(Ps2Settings[Setting].pName, text);
+    if (Setting == PS2_SETTING_COLOUR_TONE)
+        CTimeCycle::UsePs2Alphas(value != 0);
 }
 
 void CPs2Picture::ChangeSetting(int32 Setting, int8 direction)

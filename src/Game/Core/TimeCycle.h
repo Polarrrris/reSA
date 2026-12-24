@@ -202,6 +202,7 @@ public:
     static UInt8 GetBelowHorizonGreyGreen() { return m_BelowHorizonGrey.green; }
     static UInt8 GetBelowHorizonGreyBlue() { return m_BelowHorizonGrey.blue; }
     static void Initialise(bool bPalFile);
+    static void UsePs2Alphas(bool bPs2);  // not PC's: the second PostFx colour's alphas, PC's or timecycp.dat's
     static void InitForRestart();
     static void Shutdown();
     static void Update();

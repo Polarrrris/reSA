@@ -2282,16 +2282,16 @@ void PortTestPlace(const char *text)
 {
     CVector place;
     float heading;
-    int hour, weather;
+    int hour, weather, minute = 0;
     CPed *player = FindPlayerPed();
-    if (!player || sscanf(text, "%f %f %f %f %d %d", &place.x, &place.y, &place.z, &heading, &hour, &weather) != 6)
+    if (!player || sscanf(text, "%f %f %f %f %d %d %d", &place.x, &place.y, &place.z, &heading, &hour, &weather, &minute) < 6)
         return;
     CGame::currArea = 0;
     CStreaming::LoadScene(place);
     CStreaming::LoadSceneCollision(place);
     player->Teleport(place, true);
     player->SetHeading(heading);
-    CClock::SetGameClock((uint8)hour, 0, 0);
+    CClock::SetGameClock((uint8)hour, (uint8)minute, 0);
     CWeather::ForceWeatherNow((Int16)weather);
     TheCamera.SetCameraDirectlyBehindForFollowPed_CamOnAString();
     TheCamera.RestoreWithJumpCut();

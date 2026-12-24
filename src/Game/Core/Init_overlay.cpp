@@ -166,6 +166,7 @@ static const float CAM_UNUSED_DIST_2_FROM_GROUND = 5.85f - MIN_REAL_GROUND_DIST;
 #include "../RwStuff/handy.h"
 #include "../RwStuff/TexturePool.h"
 #include "../Renderer/PadGlyphs.h"
+#include "../Renderer/Ps2Picture.h"
 RwCamera *CameraCreate(RwInt32 width, RwInt32 height, RwBool zBuffer);
 RpWorld *LightsCreate(RpWorld *world);
 void InitModelIndices();
@@ -1584,6 +1585,45 @@ void CDecisionMakerTypesFileLoader::LoadDefaultDecisionMaker()
 // PC's has no colorcycle.dat part and works the sun's direction out from two angles. The hour is an Int16 here, where
 // Android has an int: that gives the original's two stack counters for it (the hour and twice it), with a third counting
 // down, and its frame
+static UInt8 aPs2Alpha2[NUM_TIMECYCLE_HOURS][NUM_TIMECYCLE_WEATHERS];
+static UInt8 aPcAlpha2[NUM_TIMECYCLE_HOURS][NUM_TIMECYCLE_WEATHERS];
+
+// PC's timecyc.dat has 255 for every PostFx alpha. timecycp.dat, which PC ships and doesn't read, is the PlayStation 2's
+// table (compared with its disc's) and has the original's: 127 but for a few hours, on its scale, where 128 is 1.0.
+// PS2 Colour Tone's formula takes the second colour's (PostEffects.cpp)
+static void LoadPs2Alphas()
+{
+    memset(aPs2Alpha2, 127, sizeof(aPs2Alpha2));
+    CFileMgr::SetDir("DATA");
+    s_native fid = CFileMgr::OpenFile("TIMECYCP.DAT", "rb");
+    CFileMgr::SetDir("");
+    if (!fid)
+        return;
+    for (Int32 i = 0; i < NUM_TIMECYCLE_WEATHERS * NUM_TIMECYCLE_HOURS;)
+    {
+        const char *pLine = CFileLoader::LoadLine(fid);
+        if (!pLine)
+            break;
+        if (pLine[0] == '/' || pLine[0] == '\0')
+            continue;
+        // the eighth value from the end: one line has two too few at its start
+        float last[8] = {};
+        Int32 count = 0, length;
+        for (float value; sscanf(pLine, "%f%n", &value, &length) == 1; pLine += length)
+            last[count++ % 8] = value;
+        if (count > 40)
+            aPs2Alpha2[i % NUM_TIMECYCLE_HOURS][i / NUM_TIMECYCLE_HOURS] = last[count % 8];
+        i++;
+    }
+    CFileMgr::CloseFile(fid);
+}
+
+void CTimeCycle::UsePs2Alphas(bool bPs2)
+{
+    if (aPs2Alpha2[0][0])  // read
+        memcpy(m_fPostFx2Alpha, bPs2 ? aPs2Alpha2 : aPcAlpha2, sizeof(m_fPostFx2Alpha));
+}
+
 void CTimeCycle::Initialise(bool bPalFile)
 {
     int32 nAmbR, nAmbG, nAmbB, nAmbR_Obj, nAmbG_Obj, nAmbB_Obj, nSkyTopR, nSkyTopG, nSkyTopB, nSkyBotR, nSkyBotG,
@@ -1696,6 +1736,10 @@ void CTimeCycle::Initialise(bool bPalFile)
     }
 
     CFileMgr::CloseFile(fid);
+
+    memcpy(aPcAlpha2, m_fPostFx2Alpha, sizeof(aPcAlpha2));
+    LoadPs2Alphas();
+    UsePs2Alphas(CPs2Picture::GetSetting(PS2_SETTING_COLOUR_TONE) != 0);
 
     // A stand-in for text neither binary can recover (was FAKEMATCH #3489's fAzimuth local), accepted as class K by
     // the maintainer (#3296, 2026-11-20), as SpawnFlyingComponent's 0.10666668f (#1075) is. Android writes

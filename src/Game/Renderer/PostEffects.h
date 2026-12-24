@@ -103,6 +103,7 @@ public:
     static void InfraredVisionRestoreLightsForHeatObjects();
     static void HeatHazeFXInit();
     static void HeatHazeFX(float fIntensity, bool bAlphaMaskMode);
+    static void Ps2Glow(Int32 intensityLimit);  // not PC's
     static void Radiosity(Int32 intensityLimit, Int32 filterPasses, Int32 renderPasses, Int32 intensity);
     static void DarknessFilter(Int32 alpha);
     static void CCTV();

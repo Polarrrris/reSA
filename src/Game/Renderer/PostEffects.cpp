@@ -586,6 +586,16 @@ void CPostEffects::ScriptCCTVSwitch(bool n)
     m_bCCTV = n;
 }
 
+// the screen as it is now into a raster, as Render's first copy
+static void CopyScreen(RwRaster *pRaster)
+{
+    RwCameraEndUpdate(Scene.camera);
+    RwRasterPushContext(pRaster);
+    RwRasterRenderFast(RwCameraGetRaster(Scene.camera), 0, 0);
+    RwRasterPopContext();
+    RsCameraBeginUpdate(Scene.camera);
+}
+
 void CPostEffects::Render()
 {
     if (m_bDisableAllPostEffect)
@@ -757,7 +767,10 @@ void CPostEffects::Render()
         Grain(m_InfraredVisionGrainStrength, true);
     }
 
-    if (m_bRadiosity && !m_bDarknessFilter)
+    if (!m_bDarknessFilter && CPs2Picture::GetSetting(PS2_SETTING_COLOUR_TONE) != 0 &&
+        CPs2Picture::GetSetting(PS2_SETTING_GLOW) != 0)
+        Ps2Glow(CTimeCycle::GetHighLightMinIntensity());
+    else if (m_bRadiosity && !m_bDarknessFilter)
     {
         if (!m_bRadiosityBypassTimeCycleIntensityLimit)
             Radiosity(CTimeCycle::GetHighLightMinIntensity(), m_RadiosityFilterPasses, m_RadiosityRenderPasses,
@@ -1830,14 +1843,15 @@ void CPostEffects::SetFilterMainColour(RwRaster *pRaster, RwRGBA colour)
 
 // The menu's PS2 Colour Tone (not PC's, docs/ps2-picture.md): the same two colours at the PlayStation 2's scale, where 128
 // is a colour's 1.0, and in place of the picture. PC, whose 255 is 1.0, adds them to it: as bright, half as tinted.
-// Worked out, not compared with a PlayStation 2 yet. Drawn in as many passes as the strongest channel needs
+// Measured on the original (2026-12-25): picture * (colour1 + colour2 * alpha2 / 128) / 128, colour1's alpha without
+// effect. Drawn in as many passes as the strongest channel needs
 static void Ps2ColourFilter(const RwRGBA &col1, const RwRGBA &col2)
 {
-    const float alpha1 = col1.alpha / 255.0f, alpha2 = col2.alpha / 255.0f;
+    const float alpha2 = col2.alpha / 128.0f;  // CTimeCycle::UsePs2Alphas's
     Int32 left[3];
-    left[0] = (col1.red * alpha1 + col2.red * alpha2) * 255.0f / 128.0f + 0.5f;
-    left[1] = (col1.green * alpha1 + col2.green * alpha2) * 255.0f / 128.0f + 0.5f;
-    left[2] = (col1.blue * alpha1 + col2.blue * alpha2) * 255.0f / 128.0f + 0.5f;
+    left[0] = (col1.red + col2.red * alpha2) * 255.0f / 128.0f + 0.5f;
+    left[1] = (col1.green + col2.green * alpha2) * 255.0f / 128.0f + 0.5f;
+    left[2] = (col1.blue + col2.blue * alpha2) * 255.0f / 128.0f + 0.5f;
 
     RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDZERO);
     do
@@ -1853,6 +1867,70 @@ static void Ps2ColourFilter(const RwRGBA &col1, const RwRGBA &col2)
         RwIm2DRenderIndexedPrimitive(rwPRIMTYPETRILIST, pe_vertex, PE_QUAD_NUM_VERTICES, pe_index, PE_QUAD_NUM_INDICES);
         RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDONE);
     } while (left[0] > 0 || left[1] > 0 || left[2] > 0);
+}
+
+// The PlayStation 2's glow (docs/ps2-picture.md), with PS2 Colour Tone. The original has it always on; PC has it off, and
+// what's left of it (Radiosity below) can't take the threshold away, which needs a blend D3D9 was never asked for.
+// Measured on the original (2026-12-25): the picture at a quarter of its size, stretched back over the screen, adds
+//     clamp(2 * picture - limit, 0, 255) * 35 / 256
+// where the limit is timecyc.dat's, by region, weather and hour. It's drawn in the screen's corner, which is put back
+void CPostEffects::Ps2Glow(Int32 intensityLimit)
+{
+    static RwRaster *pGlowRaster;  // the corner's copy
+    const Int32 width = RsGlobal.screenWidth / 4, height = RsGlobal.screenHeight / 4;
+
+    if (pGlowRaster && (RwRasterGetWidth(pGlowRaster) != width || RwRasterGetHeight(pGlowRaster) != height))
+    {
+        RwRasterDestroy(pGlowRaster);
+        pGlowRaster = NULL;
+    }
+    if (!pGlowRaster)
+        pGlowRaster = RwRasterCreate(width, height, RwRasterGetDepth(RwCameraGetRaster(Scene.camera)),
+                                     rwRASTERTYPECAMERATEXTURE);
+    if (!pGlowRaster || !pRasterFrontBuffer)
+        return;
+
+    CopyScreen(pRasterFrontBuffer);
+    ImmediateModeRenderStatesStore();
+    ImmediateModeRenderStatesSet();
+
+    // the mean of each 4x4 pixels: four times a filtered 2x2, the first whole, then a half, a third and a quarter
+    RwRenderStateSet(rwRENDERSTATETEXTUREFILTER, (void *)rwFILTERLINEAR);
+    for (Int32 i = 0; i < 4; i++)
+    {
+        const float x = i & 1 ? 1.0f : -1.0f, y = i & 2 ? 1.0f : -1.0f;
+        DrawQuadSetPixelUVs(x, y, 4 * width + x, y, 4 * width + x, 4 * height + y, x, 4 * height + y);
+        DrawQuad(0.0f, 0.0f, width, height, 255, 255, 255, 255 / (i + 1), pRasterFrontBuffer);
+    }
+
+    // minus half the limit: inverted, the half added, inverted. Then twice that
+    RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDINVDESTCOLOR);
+    RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDZERO);
+    DrawQuad(0.0f, 0.0f, width, height, 255, 255, 255, 255, NULL);
+    RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDONE);
+    RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDONE);
+    DrawQuad(0.0f, 0.0f, width, height, intensityLimit / 2, intensityLimit / 2, intensityLimit / 2, 255, NULL);
+    RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDINVDESTCOLOR);
+    RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDZERO);
+    DrawQuad(0.0f, 0.0f, width, height, 255, 255, 255, 255, NULL);
+    RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDDESTCOLOR);
+    RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDONE);
+    DrawQuad(0.0f, 0.0f, width, height, 255, 255, 255, 255, NULL);
+    CopyScreen(pGlowRaster);
+
+    // the corner as it was, and the glow over the screen
+    RwRenderStateSet(rwRENDERSTATETEXTUREFILTER, (void *)rwFILTERNEAREST);
+    RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDONE);
+    RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDZERO);
+    DrawQuadSetPixelUVs(0.0f, 0.0f, width, 0.0f, width, height, 0.0f, height);
+    DrawQuad(0.0f, 0.0f, width, height, 255, 255, 255, 255, pRasterFrontBuffer);
+    RwRenderStateSet(rwRENDERSTATETEXTUREFILTER, (void *)rwFILTERLINEAR);
+    RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDONE);
+    DrawQuadSetDefaultUVs();
+    DrawQuad(0.0f, 0.0f, RsGlobal.screenWidth, RsGlobal.screenHeight, m_RadiosityIntensity, m_RadiosityIntensity,
+             m_RadiosityIntensity, 255, pGlowRaster);
+
+    ImmediateModeRenderStatesReStore();
 }
 
 void CPostEffects::ColourFilter(RwRGBA col1, RwRGBA col2)

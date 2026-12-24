@@ -16,6 +16,7 @@ enum ePs2Setting
     PS2_SETTING_COLOURS16,
     PS2_SETTING_ALPHA_TEST,
     PS2_SETTING_SHARP_HUD,
+    PS2_SETTING_GLOW,  // with the colour tone; sa.ini's only, the menu's page is full
     PS2_SETTING_COUNT
 };
 enum
