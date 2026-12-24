@@ -1,4 +1,5 @@
 #include "clouds.h"
+#include "Ps2Picture.h"
 #include <rpworld.h>
 #include <string.h>
 #include "Coronas.h"
@@ -230,6 +231,9 @@ void CClouds::Render()
         }
     }
 
+    // the console draws the stars, the low clouds and the rainbow half as bright (127 in its own CClouds::Render)
+    const Int16 SpriteIntensity = CPs2Picture::IsDrawing() ? 127 : 255;
+
     int32 StarsBrightNess, ThisStarsBrightNess;
     if (CClock::ms_nGameClockHours >= STARS_RISE_HOUR || CClock::ms_nGameClockHours <= STARS_SET_HOUR)
     {
@@ -266,7 +270,7 @@ void CClouds::Render()
                                                         StarSizes[Stars % NUM_STAR_POSITIONS] * 0.8f * ScaleX,
                                                         StarSizes[Stars % NUM_STAR_POSITIONS] * 0.8f * ScaleY,
                                                         ThisStarsBrightNess, ThisStarsBrightNess, ThisStarsBrightNess,
-                                                        255, RecipZ, 255);
+                                                        SpriteIntensity, RecipZ, 255);
                 }
             }
 
@@ -284,8 +288,8 @@ void CClouds::Render()
             {
                 const float RecipZ = 1.0f / ScreenCoors.z;
                 CSprite::RenderOneXLUSprite(ScreenCoors.x, ScreenCoors.y, ScreenCoors.z, ScaleX * 5.0f, ScaleY * 5.0f,
-                                            ThisStarsBrightNess, ThisStarsBrightNess, ThisStarsBrightNess, 255, RecipZ,
-                                            255, 0, 0);
+                                            ThisStarsBrightNess, ThisStarsBrightNess, ThisStarsBrightNess, SpriteIntensity,
+                                            RecipZ, 255, 0, 0);
             }
 
             CSprite::FlushSpriteBuffer();
@@ -310,10 +314,13 @@ void CClouds::Render()
 
         if (CSprite::CalcScreenCoors(Coors, &ScreenCoors, &ScaleX, &ScaleY, false, true))
         {
+            // the console cuts what is past the view distance, which is 450 m in Los Santos: few of these are drawn there
+            if (CPs2Picture::IsDrawing() && ScreenCoors.z > CDraw::GetFarClipZ())
+                continue;
             const float RecipZ = 1.0f / ScreenCoors.z;
             CSprite::RenderBufferedOneXLUSprite_Rotate_Dimension(ScreenCoors.x, ScreenCoors.y, ScreenCoors.z,
                                                                  ScaleX * 320.0f, ScaleY * 40.0f, CloudRed, CloudGreen,
-                                                                 CloudBlue, 255, RecipZ, ms_cameraRoll, 255);
+                                                                 CloudBlue, SpriteIntensity, RecipZ, ms_cameraRoll, 255);
         }
     }
     CSprite::FlushSpriteBuffer();
@@ -334,7 +341,7 @@ void CClouds::Render()
                 CSprite::RenderBufferedOneXLUSprite(ScreenCoors.x, ScreenCoors.y, ScreenCoors.z, ScaleX * 2.0f,
                                                     ScaleY * 50.0f, BowRed[Bit] * CWeather::Rainbow,
                                                     BowGreen[Bit] * CWeather::Rainbow, BowBlue[Bit] * CWeather::Rainbow,
-                                                    255, RecipZ, 255);
+                                                    SpriteIntensity, RecipZ, 255);
             }
         }
         CSprite::FlushSpriteBuffer();
