@@ -52,9 +52,29 @@ can't take the threshold away. Measured, as above, with the limit, the strength 
 The limit is `timecyc.dat`'s, by region, weather and hour. The blurred picture is a quarter of the size. Works on every
 renderer (`CPostEffects::Ps2Glow`).
 
+## The light and the distance (with PS2 Colour Tone)
+
+Measured on the original like the colours, with the filter neutral and the ambient tables set to several values, or read
+from the disc's data files:
+
+| What | PC | Console, and here |
+|---|---|---|
+| The weather's ambient on buildings, roads and ground | added once, and only to models with the light flag | added twice, to all with colours of their own |
+| How bright a surface gets | its texture's colour | up to twice it (Vulkan renderer only) |
+| View distance and haze | `timecyc.dat`'s 800 to 1500 m | no more than 450 m in Los Santos, 450 to 550 in San Fierro, 550 in Las Venturas, 850 to 1000 in some of the country: eight boxes in the disc's `seabed.ipl` that PC's maps don't have. `PS2Haze=0` keeps PC's |
+| The sun's glow | cut off by trees and walls in front of it | over them, while the sun itself can be seen. `PS2Coronas=0` keeps PC's |
+| Brightness following the player from light to shade | 0.5 at 0.0005 a step | 0.4 at 0.0008 (`stream.ini`) |
+| Dark parts | as drawn | a little darker: the 16-bit frame buffer drops 3.5 of 255 on average each time it's written, twice before the glow |
+
+A game installed from PC's own files also had no sunlight on people and cars, in every look: its `timecyc.dat` lacks the
+multiplier's column and it was read as 0. It's 1 now, as on the console, when the column is missing.
+
 ## Compared, and what is left
 
-In the alley where the game starts, at 07:30, the sky, the walls and the ground have the original's tint. Seen there and
-not done: the original's haze in the distance is thicker, and its sun's glow larger. Not compared yet: building light by
-day and night, car reflections, shadows, grass, water. (The names of SkyGFX's options, by aap, served as a list of what
-to look at; no code or value is from it.)
+Ten pairs of pictures at the same place, hour and weather (`place`, `light` and `plain` in a test pad file): the alley
+where the game starts under six weathers, Grove Street, San Fierro, Las Venturas and the country. Walls, roads and people
+in the alley are mostly within a tenth of the original's.
+
+Seen and not done: some buildings' own night colours are brighter on the disc than in PC's models (the hotel in Las
+Venturas), and PC has more trees. Not compared yet: car reflections, shadows, grass, water, rain, interiors. (The names
+of SkyGFX's options, by aap, served as a list of what to look at; no code or value is from it.)

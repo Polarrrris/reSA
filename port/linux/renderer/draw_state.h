@@ -45,6 +45,7 @@ void PortSetInput(RwvkMeshLayout &, RwvkMeshInput, VkFormat, size_t offset);
 void PortSetBones(const float (*rows)[4], uint32_t bones);
 // The variant a draw of these vertices would use now.
 uint32_t PortMeshFlags(const RwvkMeshLayout &);
+extern bool portConsoleLight; // The PlayStation 2's light on prelit meshes.
 // Builds the usual variants before the first scene.
 void PortPrepareMeshes();
 

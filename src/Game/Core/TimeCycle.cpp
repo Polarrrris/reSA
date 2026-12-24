@@ -19,6 +19,7 @@ float ReturnFloat(float f) // real name unknown: named from what it does; nothin
 #include "../Maths/Maths.h"
 #include "../Renderer/Coronas.h"
 #include "../Renderer/PostEffects.h"
+#include "../Renderer/Ps2Picture.h"
 #include "../Renderer/Shadows.h"
 #include "../Renderer/weather.h"
 #include "../Renderer/zonecull.h"
@@ -322,15 +323,50 @@ void CTimeCycle::AddOne(CBox &bBox, Int16 farClip, Int32 index, float percentage
     m_NumBoxes++;
 }
 
+// Not PC's: the console's boxes that end the view, and with it the fog, nearer in the cities (its seabed.ipl's; PC's
+// maps don't have them): the far clip and the distance over which it comes in
+static const struct
+{
+    float MinX, MinY, MinZ, MaxX, MaxY, MaxZ;
+    Int16 FarClip;
+    float Range, LODMult;
+} aPs2HazeAreas[] = {
+    {-2969.91f, -980.713f, -133.391f, -1675.44f, 1555.12f, 140.909f, 550, 250.0f, 1.0f},  // San Fierro
+    {-2836.4f, 860.261f, -92.988f, -2636.4f, 1342.18f, 56.086f, 450, 150.0f, 1.0f},
+    {-2110.79f, -84.827f, -96.4f, -1910.79f, 675.173f, 52.674f, 450, 150.0f, 1.0f},
+    {-1451.74f, -1842.4f, -11.508f, -811.741f, -760.216f, 180.992f, 1000, 100.0f, 0.9f},  // the country
+    {6.248f, -2892.36f, -158.185f, 2997.18f, -766.354f, 141.815f, 450, 350.0f, 1.0f},  // Los Santos
+    {532.768f, 742.559f, -39.325f, 2932.84f, 2803.39f, 260.674f, 550, 350.0f, 1.0f},  // Las Venturas
+    {1029.24f, -23.613f, 0.0f, 1509.34f, 298.388f, 100.0f, 850, 250.0f, 1.0f},  // Montgomery
+    {2103.31f, -12.242f, 0.0f, 2583.41f, 309.758f, 100.0f, 850, 250.0f, 1.0f},  // Palomino Creek
+};
+#define NUM_PS2_HAZE_AREAS ((Int32)(sizeof(aPs2HazeAreas) / sizeof(aPs2HazeAreas[0])))
+static CTimeCycleBox *GetPs2HazeBox(Int32 Area)
+{
+    static CTimeCycleBox aBoxes[NUM_PS2_HAZE_AREAS];
+    CTimeCycleBox *pBox = &aBoxes[Area];
+    if (pBox->m_farClip == 0)
+    {
+        pBox->m_bBox.Set(CVector(aPs2HazeAreas[Area].MinX, aPs2HazeAreas[Area].MinY, aPs2HazeAreas[Area].MinZ),
+                         CVector(aPs2HazeAreas[Area].MaxX, aPs2HazeAreas[Area].MaxY, aPs2HazeAreas[Area].MaxZ));
+        pBox->m_farClip = aPs2HazeAreas[Area].FarClip;
+        pBox->m_range = aPs2HazeAreas[Area].Range;
+        pBox->m_lodMult = aPs2HazeAreas[Area].LODMult * 32.0f;
+    }
+    return pBox;
+}
+
 void CTimeCycle::FindTimeCycleBox(CVector vec, CTimeCycleBox **ppCurrentTCB, float *pBoxStrength, bool bLOD,
                                   bool bFarClip, CTimeCycleBox *pAlreadyFoundBox)
 {
     *ppCurrentTCB = NULL;
     *pBoxStrength = 0.0f;
 
-    for (Int32 i = 0; i < m_NumBoxes; i++)
+    // the console's boxes have no colours, so only the searches for a distance take them
+    const Int32 NumPs2Boxes = (bLOD || bFarClip) && CPs2Picture::UsePs2Haze() ? NUM_PS2_HAZE_AREAS : 0;
+    for (Int32 i = 0; i < m_NumBoxes + NumPs2Boxes; i++)
     {
-        CTimeCycleBox *pTestTCBox = &m_aBoxes[i];
+        CTimeCycleBox *pTestTCBox = i < m_NumBoxes ? &m_aBoxes[i] : GetPs2HazeBox(i - m_NumBoxes);
 
         // the original tests the box's address (cmp r0, #0 at the top of the loop)
         if (pTestTCBox == NULL)

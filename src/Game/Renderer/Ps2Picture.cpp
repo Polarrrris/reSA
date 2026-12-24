@@ -28,6 +28,8 @@ static Ps2Setting Ps2Settings[PS2_SETTING_COUNT] = {
     {"PS2AlphaTest", 2, 1, 1, {"FEM_OFF", "FEM_ON", NULL}, -1},
     {"PS2SharpHUD", 2, 1, 1, {"FEM_OFF", "FEM_ON", NULL}, -1},
     {"PS2Glow", 2, 1, 1, {"FEM_OFF", "FEM_ON", NULL}, -1},
+    {"PS2Coronas", 2, 1, 1, {"FEM_OFF", "FEM_ON", NULL}, -1},
+    {"PS2Haze", 2, 1, 1, {"FEM_OFF", "FEM_ON", NULL}, -1},
 };
 
 static void (*gpPicture)(int bBegin);
@@ -117,5 +119,6 @@ extern "C" void PortGetPs2Options(CPs2PictureOptions *pOptions)
     pOptions->Colours16 = CPs2Picture::GetSetting(PS2_SETTING_COLOURS16) != 0;
     pOptions->SharpScaling = CPs2Picture::GetSetting(PS2_SETTING_SCALING) != 0;
     pOptions->AlphaTest = CPs2Picture::GetSetting(PS2_SETTING_ALPHA_TEST) != 0;
+    pOptions->Light = CPs2Picture::GetSetting(PS2_SETTING_COLOUR_TONE) != 0;
     pOptions->Aspect = CPs2Picture::Is43() ? DEFAULT_ASPECTRATIO : 0.0f;
 }

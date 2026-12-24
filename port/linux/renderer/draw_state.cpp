@@ -10,7 +10,7 @@ static PortDrawState InitialState()
     for (int i = 0; i < 16; i += 5) s.block.projection[i] = s.block.view[i] = s.block.world[i] = 1;
     s.block.ambientLight[0] = s.block.ambientLight[1] = s.block.ambientLight[2] = 1;
     // An unlit mesh without vertex colours is black.
-    s.block.emissive[3] = s.block.ambient[3] = s.block.diffuse[3] = s.block.globalColor[3] = 1;
+    s.block.ambient[3] = s.block.diffuse[3] = s.block.globalColor[3] = 1;
     s.block.textureU[0] = s.block.textureV[1] = 1;
     s.block.env.w[3] = 1;
     s.block.specularDirection[2] = 1;

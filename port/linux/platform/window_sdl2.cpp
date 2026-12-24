@@ -291,6 +291,8 @@ void StartTestPads()
 // pictures of the same place to compare
 }
 void PortTestPlace(const char *text);
+void PortTestLight();
+void PortTestPlain(const char *text);
 namespace {
 
 pthread_mutex_t screenshotLock = PTHREAD_MUTEX_INITIALIZER;
@@ -375,6 +377,10 @@ void ReadTestPad()
                 PushTestKey(line.c_str());
             else if (fields >= 1 && !strcmp(what, "place"))
                 PortTestPlace(line.c_str() + strlen("place"));
+            else if (fields >= 1 && !strcmp(what, "light"))
+                PortTestLight();
+            else if (fields >= 1 && !strcmp(what, "plain"))
+                PortTestPlain(line.c_str() + strlen("plain"));
             else if (fields >= 2 && !strcmp(what, "mode"))
                 testMode = which;
             else if (fields == 3 && !strcmp(what, "mouse")) {

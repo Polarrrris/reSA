@@ -82,6 +82,8 @@ Graphics, Interface, HUD and Other pages, which the table below names.
 | `PS2AlphaTest` | PS2 Graphics' PS2 Alpha Test ([ps2-picture.md](ps2-picture.md)) | `0` PC's, `1` | `1` | |
 | `PS2SharpHUD` | PS2 Graphics' Sharp HUD: the HUD at the screen's resolution ([ps2-picture.md](ps2-picture.md)) | `0` in the picture, `1` | `1` | |
 | `PS2Glow` | the PlayStation 2's glow of bright parts, with PS2 Colour Tone ([ps2-picture.md](ps2-picture.md)); no menu row | `0`, `1` | `1` | |
+| `PS2Coronas` | the sun's glow over what is in front of it, with PS2 Colour Tone; no menu row | `0`, `1` | `1` | |
+| `PS2Haze` | the PlayStation 2's view distance in each city, with PS2 Colour Tone; no menu row | `0`, `1` | `1` | |
 | `PS2Menu` | no row in PC's menu (Interface's Menu Style in the PlayStation 2's) | `0` PC's menu, `1` the PlayStation 2's (tabs) | `0` | none: sa_modern's `MenuStyle`, written as `1` to every file, isn't read |
 | `MipMapping` | Graphics' Mip Mapping | `0`, `1` | `1` | gta_sa.set |
 | `Subtitles` | Subtitles' Subtitles (the cutscenes' subtitles) | `0`, `1` | `0` | gta_sa.set |

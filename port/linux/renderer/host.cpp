@@ -118,6 +118,7 @@ void PortTakePs2Options()
 {
     CPs2PictureOptions options;
     PortGetPs2Options(&options);
+    portConsoleLight = options.Light;
     ps2.enabled = options.Enabled;
     ps2.width = options.Width;
     ps2.height = options.Height;

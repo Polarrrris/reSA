@@ -48,6 +48,9 @@
 #include "Core/Game.h"
 #include "Core/Timer.h"
 #include "Core/Clock.h"
+#include "Core/TimeCycle.h"
+#include "Renderer/Coronas.h"
+#include "Renderer/Draw.h"
 #include "Core/player.h"
 #include "Peds/PlayerPed.h"
 #include "Core/Stats.h"
@@ -2282,9 +2285,9 @@ void PortTestPlace(const char *text)
 {
     CVector place;
     float heading;
-    int hour, weather, minute = 0;
+    int hour, weather, minute = 0, next = -1;
     CPed *player = FindPlayerPed();
-    if (!player || sscanf(text, "%f %f %f %f %d %d %d", &place.x, &place.y, &place.z, &heading, &hour, &weather, &minute) < 6)
+    if (!player || sscanf(text, "%f %f %f %f %d %d %d %d", &place.x, &place.y, &place.z, &heading, &hour, &weather, &minute, &next) < 6)
         return;
     CGame::currArea = 0;
     CStreaming::LoadScene(place);
@@ -2293,6 +2296,58 @@ void PortTestPlace(const char *text)
     player->SetHeading(heading);
     CClock::SetGameClock((uint8)hour, (uint8)minute, 0);
     CWeather::ForceWeatherNow((Int16)weather);
+    if (next >= 0)
+    {
+        CWeather::ReleaseWeather();  // on its way from one to the other, as far as the hour has gone
+        CWeather::NewWeatherType = (Int16)next;
+        CWeather::InterpolationValue = 0.0f;  // or the clock going back would end it
+    }
     TheCamera.SetCameraDirectlyBehindForFollowPed_CamOnAString();
     TheCamera.RestoreWithJumpCut();
+}
+
+// A test pad file's "light": the weather's current colours, to compare with the console's
+void PortTestLight()
+{
+    const CColourSet &c = CTimeCycle::m_CurrentColours;
+    const CVector &camera = TheCamera.GetPosition();
+    const CVector &forward = TheCamera.GetMatrix().GetForward();
+    printf("light %02d:%02d weather %d>%d %.2f\n", CClock::GetGameClockHours(), CClock::GetGameClockMinutes(),
+           CWeather::OldWeatherType, CWeather::NewWeatherType, CWeather::InterpolationValue);
+    printf(" ambient %.3f %.3f %.3f objects %.3f %.3f %.3f\n", c.m_fAmbientRed, c.m_fAmbientGreen, c.m_fAmbientBlue,
+           c.m_fAmbientRed_Obj, c.m_fAmbientGreen_Obj, c.m_fAmbientBlue_Obj);
+    printf(" sky %d %d %d bottom %d %d %d lights %.3f\n", c.m_nSkyTopRed, c.m_nSkyTopGreen, c.m_nSkyTopBlue,
+           c.m_nSkyBottomRed, c.m_nSkyBottomGreen, c.m_nSkyBottomBlue, CCoronas::LightsMult);
+    printf(" sun core %d %d %d corona %d %d %d size %.2f far %.1f fog %.1f\n", c.m_nSunCoreRed, c.m_nSunCoreGreen,
+           c.m_nSunCoreBlue, c.m_nSunCoronaRed, c.m_nSunCoronaGreen, c.m_nSunCoronaBlue, c.m_fSunSize, c.m_fFarClip,
+           c.m_fFogStart);
+    printf(" colours %.1f %.1f %.1f %.1f, %.1f %.1f %.1f %.1f limit %d\n", c.m_fPostFx1Red, c.m_fPostFx1Green,
+           c.m_fPostFx1Blue, c.m_fPostFx1Alpha, c.m_fPostFx2Red, c.m_fPostFx2Green, c.m_fPostFx2Blue,
+           c.m_fPostFx2Alpha, c.m_nHighLightMinIntensity);
+    printf(" camera %.2f %.2f %.2f forward %.3f %.3f %.3f fov %.1f\n", camera.x, camera.y, camera.z, forward.x,
+           forward.y, forward.z, CDraw::GetFOV());
+    fflush(stdout);
+}
+
+// A test pad file's "plain [AMBIENT OBJECTS]": colour filter and glow leave the PS2 Colour Tone's picture as it was
+// drawn, to compare with the console's under the same tables; and all weathers' ambient light
+void PortTestPlain(const char *text)
+{
+    int ambient, objects;
+    memset(CTimeCycle::m_fPostFx1Red, 64, sizeof(CTimeCycle::m_fPostFx1Red));
+    memset(CTimeCycle::m_fPostFx1Green, 64, sizeof(CTimeCycle::m_fPostFx1Green));
+    memset(CTimeCycle::m_fPostFx1Blue, 64, sizeof(CTimeCycle::m_fPostFx1Blue));
+    memset(CTimeCycle::m_fPostFx2Red, 64, sizeof(CTimeCycle::m_fPostFx2Red));
+    memset(CTimeCycle::m_fPostFx2Green, 64, sizeof(CTimeCycle::m_fPostFx2Green));
+    memset(CTimeCycle::m_fPostFx2Blue, 64, sizeof(CTimeCycle::m_fPostFx2Blue));
+    memset(CTimeCycle::m_fPostFx2Alpha, 128, sizeof(CTimeCycle::m_fPostFx2Alpha));
+    memset(CTimeCycle::m_nHighLightMinIntensity, 255, sizeof(CTimeCycle::m_nHighLightMinIntensity));
+    if (sscanf(text, "%d %d", &ambient, &objects) != 2)
+        return;
+    memset(CTimeCycle::m_nAmbientRed, ambient, sizeof(CTimeCycle::m_nAmbientRed));
+    memset(CTimeCycle::m_nAmbientGreen, ambient, sizeof(CTimeCycle::m_nAmbientGreen));
+    memset(CTimeCycle::m_nAmbientBlue, ambient, sizeof(CTimeCycle::m_nAmbientBlue));
+    memset(CTimeCycle::m_nAmbientRed_Obj, objects, sizeof(CTimeCycle::m_nAmbientRed_Obj));
+    memset(CTimeCycle::m_nAmbientGreen_Obj, objects, sizeof(CTimeCycle::m_nAmbientGreen_Obj));
+    memset(CTimeCycle::m_nAmbientBlue_Obj, objects, sizeof(CTimeCycle::m_nAmbientBlue_Obj));
 }

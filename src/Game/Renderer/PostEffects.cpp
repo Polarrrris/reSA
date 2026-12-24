@@ -657,7 +657,9 @@ void CPostEffects::Render()
 
     if (FindPlayerPed())
     {
-        float extraMultiplierChangeRate = SCREEN_EXTRA_MULT_CHANGE_RATE * CTimer::GetTimeStep();
+        const bool bPs2 = CPs2Picture::GetSetting(PS2_SETTING_COLOUR_TONE) != 0;
+        float extraMultiplierChangeRate =
+            (bPs2 ? PS2_EXTRA_MULT_CHANGE_RATE : SCREEN_EXTRA_MULT_CHANGE_RATE) * CTimer::GetTimeStep();
         if (CMaths::Abs(FindPlayerPed()->GetLightingFromCol(false) - extraMultiplierLocal) <
             extraMultiplierChangeRate)
             extraMultiplierLocal = FindPlayerPed()->GetLightingFromCol(false);
@@ -669,7 +671,9 @@ void CPostEffects::Render()
         if (extraMultiplierLocal > SCREEN_EXTRA_MULT_BASE_CAP)
             extraMultiplierLocal = SCREEN_EXTRA_MULT_BASE_CAP;
         extraMultiplier =
-            SCREEN_EXTRA_MULT_BASE_MULT * (1.0f - extraMultiplierLocal / SCREEN_EXTRA_MULT_BASE_CAP) + 1.0f;
+            (bPs2 ? PS2_EXTRA_MULT_BASE_MULT : SCREEN_EXTRA_MULT_BASE_MULT) *
+                (1.0f - extraMultiplierLocal / SCREEN_EXTRA_MULT_BASE_CAP) +
+            1.0f;
     }
 
     multiplier = m_colour1Multiplier * extraMultiplier;
@@ -1845,6 +1849,17 @@ void CPostEffects::SetFilterMainColour(RwRaster *pRaster, RwRGBA colour)
 // is a colour's 1.0, and in place of the picture. PC, whose 255 is 1.0, adds them to it: as bright, half as tinted.
 // Measured on the original (2026-12-25): picture * (colour1 + colour2 * alpha2 / 128) / 128, colour1's alpha without
 // effect. Drawn in as many passes as the strongest channel needs
+// The console's frame buffer has five bits a colour, and what is written to it loses the rest: 3.5 of 255 on average,
+// once as the scene is drawn and again as this filter writes it. That is what makes its dark parts as dark as they are
+#define PS2_FRAME_BUFFER_LOSS 3.5f
+
+static void Ps2FilterQuad(Int32 red, Int32 green, Int32 blue)
+{
+    for (Int32 i = 0; i < PE_QUAD_NUM_VERTICES; i++)
+        RwIm2DVertexSetIntRGBA(&pe_vertex[i], red, green, blue, 255);
+    RwIm2DRenderIndexedPrimitive(rwPRIMTYPETRILIST, pe_vertex, PE_QUAD_NUM_VERTICES, pe_index, PE_QUAD_NUM_INDICES);
+}
+
 static void Ps2ColourFilter(const RwRGBA &col1, const RwRGBA &col2)
 {
     const float alpha2 = col2.alpha / 128.0f;  // CTimeCycle::UsePs2Alphas's
@@ -1852,6 +1867,9 @@ static void Ps2ColourFilter(const RwRGBA &col1, const RwRGBA &col2)
     left[0] = (col1.red + col2.red * alpha2) * 255.0f / 128.0f + 0.5f;
     left[1] = (col1.green + col2.green * alpha2) * 255.0f / 128.0f + 0.5f;
     left[2] = (col1.blue + col2.blue * alpha2) * 255.0f / 128.0f + 0.5f;
+    Int32 loss[3];
+    for (Int32 i = 0; i < 3; i++)
+        loss[i] = PS2_FRAME_BUFFER_LOSS * (left[i] / 255.0f + 1.0f) + 0.5f;
 
     RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDZERO);
     do
@@ -1862,11 +1880,21 @@ static void Ps2ColourFilter(const RwRGBA &col1, const RwRGBA &col2)
             now[i] = MIN(left[i], 255);
             left[i] -= now[i];
         }
-        for (Int32 i = 0; i < PE_QUAD_NUM_VERTICES; i++)
-            RwIm2DVertexSetIntRGBA(&pe_vertex[i], now[0], now[1], now[2], 255);
-        RwIm2DRenderIndexedPrimitive(rwPRIMTYPETRILIST, pe_vertex, PE_QUAD_NUM_VERTICES, pe_index, PE_QUAD_NUM_INDICES);
+        Ps2FilterQuad(now[0], now[1], now[2]);
         RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDONE);
     } while (left[0] > 0 || left[1] > 0 || left[2] > 0);
+
+    // taken away: inverted, added, inverted
+    RwRenderStateSet(rwRENDERSTATETEXTURERASTER, NULL);
+    RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDINVDESTCOLOR);
+    RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDZERO);
+    Ps2FilterQuad(255, 255, 255);
+    RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDONE);
+    RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDONE);
+    Ps2FilterQuad(loss[0], loss[1], loss[2]);
+    RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDINVDESTCOLOR);
+    RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDZERO);
+    Ps2FilterQuad(255, 255, 255);
 }
 
 // The PlayStation 2's glow (docs/ps2-picture.md), with PS2 Colour Tone. The original has it always on; PC has it off, and

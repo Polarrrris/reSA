@@ -4,6 +4,8 @@
 #include "device_abi.h"
 #include <string.h>
 
+bool portConsoleLight; // The options' (host.cpp).
+
 static_assert(PORT_LIGHTS == LIBRW_DEVICE_LIGHT_LIMIT, "Device light slots");
 static RwRGBAReal ambientLight; // The sum of the world's ambient lights.
 
@@ -40,7 +42,9 @@ static bool LightGlobally()
 
 void PortLightAtomic(const RpAtomic *atomic)
 {
-    portDraw.lighting = RpGeometryGetFlags(RpAtomicGetGeometry(atomic)) & rpGEOMETRYLIGHT && LightGlobally();
+    // PC leaves prelit geometry without the light flag as it is; the console adds the weather's light to it too
+    const RwUInt32 flags = RpGeometryGetFlags(RpAtomicGetGeometry(atomic));
+    portDraw.lighting = (flags & rpGEOMETRYLIGHT || (flags & rpGEOMETRYPRELIT && portConsoleLight)) && LightGlobally();
 }
 
 // RwD3D9SetSurfaceProperties (d3d9rendst.c): the diffuse from the surface's (times the colour if it isn't white, with
@@ -66,5 +70,7 @@ void PortSetSurface(const RpMaterial *material, RwUInt32 flags)
         b.emissive[i] = vertexAmbient ? ambient : 0;
     }
     b.diffuse[3] = color[3];
+    // The console's light goes up to twice a texture's colour, where PC's ends at it
+    b.emissive[3] = prelit && portConsoleLight ? 1 : 0;
     portDraw.vertexColor = !prelit ? 0 : tinted ? RWVK_MESH_COLOR_AMBIENT : RWVK_MESH_COLOR_EMISSIVE;
 }

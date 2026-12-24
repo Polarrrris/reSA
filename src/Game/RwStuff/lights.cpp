@@ -8,6 +8,7 @@
 #include "../Core/Timer.h"
 #include "../Maths/Maths.h"
 #include "../Maths/Vector.h"
+#include "../Renderer/Ps2Picture.h"
 #include "../Renderer/Coronas.h"
 #include "../Renderer/PostEffects.h"
 #include "../Renderer/weather.h"
@@ -39,6 +40,13 @@ void SetLightsWithTimeOfDayColour(RpWorld *world)
         AmbientLightColourForFrame.red = CMaths::MultNorm(CTimeCycle::GetAmbientRed(), CCoronas::LightsMult);
         AmbientLightColourForFrame.green = CMaths::MultNorm(CTimeCycle::GetAmbientGreen(), CCoronas::LightsMult);
         AmbientLightColourForFrame.blue = CMaths::MultNorm(CTimeCycle::GetAmbientBlue(), CCoronas::LightsMult);
+        if (CPs2Picture::GetSetting(PS2_SETTING_COLOUR_TONE) != 0)
+        {
+            // measured on the console: the weather's light adds twice as much to buildings' and roads' own colours
+            AmbientLightColourForFrame.red *= PS2_AMBIENT_MULT;
+            AmbientLightColourForFrame.green *= PS2_AMBIENT_MULT;
+            AmbientLightColourForFrame.blue *= PS2_AMBIENT_MULT;
+        }
 
         AmbientLightColourForFrame_PedsCarsAndObjects.red =
             CMaths::MultNorm(CTimeCycle::GetAmbientRed_Obj(), CCoronas::LightsMult);

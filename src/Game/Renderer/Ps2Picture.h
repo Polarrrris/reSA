@@ -17,6 +17,8 @@ enum ePs2Setting
     PS2_SETTING_ALPHA_TEST,
     PS2_SETTING_SHARP_HUD,
     PS2_SETTING_GLOW,  // with the colour tone; sa.ini's only, the menu's page is full
+    PS2_SETTING_CORONAS,  // the same: glows with a line of sight check aren't cut by what is in front
+    PS2_SETTING_HAZE,  // the same: the console's own view distances by area
     PS2_SETTING_COUNT
 };
 enum
@@ -33,12 +35,18 @@ struct CPs2PictureOptions
     bool Enabled;
     UInt32 Width, Height;  // 0: the screen's
     bool Softening, Colours16, SharpScaling, AlphaTest;
+    bool Light;  // enabled or not: buildings' light on all of them, and up to twice a texture's own colour
     float Aspect;  // 0: the whole screen
 };
 // A renderer that can draw the picture gives its function as it opens: 1 begins it, 0 ends it. Without one, only the
 // colour tone works
 extern "C" void PortSetPs2Picture(void (*pPicture)(int bBegin));
 extern "C" void PortGetPs2Options(CPs2PictureOptions *pOptions);
+
+// The console's light, measured or its stream.ini's
+#define PS2_AMBIENT_MULT 2.0f
+#define PS2_EXTRA_MULT_CHANGE_RATE 0.0008f
+#define PS2_EXTRA_MULT_BASE_MULT 0.4f
 
 class CPs2Picture
 {
@@ -48,6 +56,15 @@ public:
     static void ChangeSetting(int32 Setting, int8 direction);
     static void SetLikeOriginal();
     static const char *GetSettingText(int32 Setting);  // the GXT key of its value
+
+    static bool UsePs2Haze()
+    {
+        return GetSetting(PS2_SETTING_COLOUR_TONE) != 0 && GetSetting(PS2_SETTING_HAZE) != 0;
+    }
+    static bool UsePs2Coronas()
+    {
+        return GetSetting(PS2_SETTING_COLOUR_TONE) != 0 && GetSetting(PS2_SETTING_CORONAS) != 0;
+    }
 
     static bool IsAvailable();
     static bool IsOn() { return IsAvailable() && GetSetting(PS2_SETTING_GRAPHICS) != 0; }

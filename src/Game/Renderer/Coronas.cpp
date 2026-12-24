@@ -1,6 +1,7 @@
 #include "Coronas.h"
 #include "2DEffect.h"
 #include "Draw.h"
+#include "Ps2Picture.h"
 #include "Sprite.h"
 #include "pointlights.h"
 #include "Shadows.h"
@@ -369,7 +370,10 @@ void CCoronas::Render()
                             if (aCoronas[Index].Identifier == SPECIALCORONA_SUNCORE)
                                 ShinyDudeScreen.z = RwCameraGetFarClipPlane(Scene.camera) * 0.95f;
 
-                            RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)TRUE);
+                            // PC tests the depth for every corona, whatever LOSCheck asked for above. The console
+                            // doesn't: the sun's glow lies over the trees and walls in front of it
+                            if (!CPs2Picture::UsePs2Coronas())
+                                RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)TRUE);
                             RwRenderStateSet(rwRENDERSTATETEXTURERASTER, RwTextureGetRaster(aCoronas[Index].pTex));
 
                             CVector Coordinates = coronaCoords;
@@ -456,6 +460,7 @@ void CCoronas::Render()
                             }
 
                             RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)TRUE);
+                            bCurrentZTest = true;
 
                             if (aCoronas[Index].FlareType == FLARETYPE_HEADLIGHTS &&
                                 CWeather::HeadLightsSpectrum != 0.0f && CGame::currArea == AREA_MAIN_MAP)
@@ -507,6 +512,7 @@ void CCoronas::Render()
     }
 
     CSprite::FlushSpriteBuffer();
+    RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)TRUE);
 }
 
 void CCoronas::RenderReflections()

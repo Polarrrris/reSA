@@ -1666,7 +1666,20 @@ void CTimeCycle::Initialise(bool bPalFile)
             // has no directional light multiplier (the last value) on any line, and its RAINY_COUNTRYSIDE 8PM line has
             // one value where the ambient colour's three go, which reads the rest of it two slots early (the
             // red-tinted rainy countryside evening). Both were worked around here (from SilentPatch, #5094) until the
-            // fixed file shipped
+            // fixed file shipped. A game installed from PC's own files still has PC's: without the multiplier it's 1,
+            // as on the console, or people and cars had no sunlight at all, and the short line gets its two values
+            char fullLine[512];
+            Int32 values = 0, length;
+            float value;
+            for (const char *pRest = pLine; sscanf(pRest, "%f%n", &value, &length) == 1; pRest += length)
+                values++;
+            if (values == 49 && sscanf(pLine, "%d%n", &nAmbR, &length) == 1 &&
+                strlen(pLine) + 2 * length + 2 < sizeof(fullLine))
+            {
+                sprintf(fullLine, "%d %d %s", (int)nAmbR, (int)nAmbR, pLine);
+                pLine = fullLine;
+            }
+            fDirLightMult = 1.0f;
             sscanf(pLine,
                    "%d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %f %f %f %d %d %d %f %f %f %d %d %d "
                    "%d %d %d %f %f %f %f  %f %f %f %f  %f %f %f %f %f %d %d %f",

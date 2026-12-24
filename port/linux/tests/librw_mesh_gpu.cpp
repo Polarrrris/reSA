@@ -95,6 +95,7 @@ static void randomize(Block &k, uint32_t flags)
     b.view[14] -= 3;
     fill(b.ambientLight, 3, 0, 1); b.alphaRef = rnd(0, .4f);
     fill(b.emissive, 4, 0, .3f); fill(b.ambient, 4, 0, .5f); fill(b.diffuse, 4, 0, 1);
+    b.emissive[3] = 0; // The light's limit stays at 1, as in the generated shaders; only the PS2 look raises it.
     for (int i = 0; i < 7; ++i) { fill(b.lightDirection[i], 3, -1, 1); fill(b.lightColor[i], 3, 0, .6f); }
     b.fogStart = 1.5f; b.fogScale = rnd(.1f, .6f);
     fill(b.fogColor, 3, 0, 1); fill(b.materialColor, 4, .2f, 1); fill(b.globalColor, 4, 0, 1);

@@ -318,6 +318,8 @@ const UserSettingsKey UserSettingsKeys[] = {
     {"Display", "PS2AlphaTest", "1 the PlayStation 2's soft edges of leaves and fences (the default), 0 PC's"},
     {"Display", "PS2SharpHUD", "1 draws the HUD at the screen's resolution (the default), 0 in the PS2 picture"},
     {"Display", "PS2Glow", "1 adds the PS2's glow of bright parts with PS2ColourTone (the default), 0 leaves it out"},
+    {"Display", "PS2Coronas", "1 draws the sun's glow over what is in front of it with PS2ColourTone, as the PS2 did (the default), 0 behind it"},
+    {"Display", "PS2Haze", "1 ends the view in haze where each city's did on the PS2, with PS2ColourTone (the default), 0 keeps PC's distance"},
     {"Display", "PS2Menu", "0 PC's menu (the default), 1 the PlayStation 2's (tabs)"},
     {"Display", "MipMapping", "0 or 1"},
     {"Display", "Subtitles", "0 or 1"},
@@ -1172,6 +1174,8 @@ const NamedKey NamedKeys[] = {
     {"PS2AlphaTest", "Display", "PS2AlphaTest", false, NamedKey::BOOL, 0, 1, "1"},
     {"PS2SharpHUD", "Display", "PS2SharpHUD", false, NamedKey::BOOL, 0, 1, "1"},
     {"PS2Glow", "Display", "PS2Glow", false, NamedKey::BOOL, 0, 1, "1"},
+    {"PS2Coronas", "Display", "PS2Coronas", false, NamedKey::BOOL, 0, 1, "1"},
+    {"PS2Haze", "Display", "PS2Haze", false, NamedKey::BOOL, 0, 1, "1"},
     {"HudWidescreen", "Display", "HudWidescreen", false, NamedKey::BOOL, 0, 1, "1"},  // Display's HUD page
     {"HudScale", "Display", "HudScale", false, NamedKey::NUMBER, 50, 150, "100"},
     {"SubtitleSize", "Display", "SubtitleSize", false, NamedKey::NUMBER, 50, 200, "100"},
