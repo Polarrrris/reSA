@@ -1,7 +1,6 @@
 // The order of a frame's end against a recording queue. No window or GPU required.
 #include "glue/renderer_glue.h"
-#include "vulkan/queue.h"
-#include "vulkan/texture.h"
+#include "vkrenderer.h"
 #include <cassert>
 #include <cstdio>
 #include <string>
@@ -11,7 +10,7 @@ static std::string trace;
 static bool smooth;
 static int flags;
 
-void PortSelectTarget(PortTarget *target, bool force)
+void rwvkSelectTarget(RwvkTarget *target, bool force)
 {
     assert(!target && force);
     trace += 'D';
@@ -19,8 +18,8 @@ void PortSelectTarget(PortTarget *target, bool force)
 void PortRendererSetSwapFlags(RwInt32 value) { assert(value == flags); trace += 'F'; }
 extern "C" int PortSmoothGradients() { trace += 'G'; return smooth ? 2 : 0; }
 void PortRendererSetSmoothGradients(bool value) { assert(value == smooth); trace += 'S'; }
-void PortFinish() { trace += '|'; }
-void PortSend(RwvkOp op, const void *data, uint32_t bytes)
+void rwvkFinish() { trace += '|'; }
+void rwvkSend(RwvkOp op, const void *data, uint32_t bytes)
 {
     assert(op == RWVK_PRESENT && bytes == sizeof(unsigned) && *static_cast<const unsigned *>(data) == 0);
     trace += 'V';

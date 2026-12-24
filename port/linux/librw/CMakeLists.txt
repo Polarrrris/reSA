@@ -23,10 +23,15 @@ if(use_rwvk)
   set(reader_root "${GTASA_RWVK_DIR}")
   file(GLOB reader_sources ${reader_root}/src/*.cpp ${reader_root}/src/d3d/*.cpp ${reader_root}/src/ps2/*.cpp
        ${reader_root}/src/gl/*.cpp ${reader_root}/src/lodepng/*.cpp)
-  foreach(unit IN ITEMS host world bcastc material frame stream worker pass screen mesh post vma)
+  foreach(unit IN ITEMS core warm host world bcastc material frame stream worker pass screen mesh post vma)
     list(APPEND host_units "${reader_root}/src/vulkan/vk${unit}.cpp")
   endforeach()
-  set_source_files_properties(${host_units} PROPERTIES INCLUDE_DIRECTORIES "${reader_root}/src/vulkan/ext/include")
+  foreach(unit IN ITEMS device queue texture pipelines cache draw)
+    list(APPEND host_units "${reader_root}/src/vulkan/hosted/${unit}.cpp")
+  endforeach()
+  # The system's Vulkan headers come first: they may know extensions that the fork's don't (VK_EXT_present_timing),
+  # and all units must agree on those.
+  set_source_files_properties(${host_units} PROPERTIES COMPILE_OPTIONS "-idirafter;${reader_root}/src/vulkan/ext/include")
   list(APPEND reader_sources ${host_units})
 else()
   set(reader_root "${GTASA_LIBRW_DIR}")

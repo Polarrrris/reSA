@@ -24,7 +24,7 @@ bool HasRaster(const RwTexture *texture) { return texture && RwTextureGetRaster(
 RwUInt32 Shininess(const MatFXEnvMapData &env) { return RwUInt8(RwFastRealToUInt32(env.coef * 255.0f)); }
 const RwMatrix *Moving(const RwMatrix *m) { return m && !rwMatrixTestFlags(m, rwMATRIXINTERNALIDENTITY) ? m : NULL; }
 
-PortTexture *DeviceTexture(const RwTexture *texture)
+RwvkTexture *DeviceTexture(const RwTexture *texture)
 {
     RwRaster *raster = texture ? RwTextureGetRaster(texture) : NULL;
     return raster ? LibrwRasterData(raster)->tex : NULL;
@@ -73,7 +73,7 @@ public:
 bool SetEnvironment(const MatFXEnvMapData &env, RwvkMeshStage op, float weight)
 {
     static const RwMatrix half = {{0.5f, 0, 0}, 0, {0, -0.5f, 0}, 0, {0, 0, 1}, 0, {0.5f, 0.5f, 0}, 0};
-    PortTexture *texture = DeviceTexture(env.texture);
+    RwvkTexture *texture = DeviceTexture(env.texture);
     if (!texture) return false;
     RwMatrix placed;
     const RwMatrix *m = &half;
@@ -95,7 +95,7 @@ bool SetEnvironment(const MatFXEnvMapData &env, RwvkMeshStage op, float weight)
 // A texture at the second coordinates, through a UV animation's matrix.
 bool SetSecond(const RwTexture *texture, const RwMatrix *m, RwvkMeshStage op, float diffuseWeight)
 {
-    PortTexture *second = DeviceTexture(texture);
+    RwvkTexture *second = DeviceTexture(texture);
     if (!second) return false;
     m = Moving(m);
     const float u[4] = {m ? m->right.x : 1, m ? m->up.x : 0, m ? m->pos.x : 0, 0};

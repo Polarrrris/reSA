@@ -3,8 +3,7 @@
 #include "mesh_pipe.h"
 #include "render_state.h"
 #include "screen.h"
-#include "vulkan/queue.h"
-#include "vulkan/texture.h"
+#include "vkrenderer.h"
 #include "glue/renderer_glue.h"
 #include <cstdlib>
 
@@ -21,20 +20,20 @@ static void Stop()
     PortCloseRenderState();
 }
 
-static PortTexture *Copy(PortTarget *target, PortTexture *texture, RwInt32 w, RwInt32 h, const RwInt32 rect[8])
+static RwvkTexture *Copy(RwvkTarget *target, RwvkTexture *texture, RwInt32 w, RwInt32 h, const RwInt32 rect[8])
 {
     if (target)
         texture = &target->color;
-    else if (!texture || texture->format != PORT_RGBA8 || texture->width != (unsigned)w || texture->height != (unsigned)h) {
+    else if (!texture || texture->format != RWVK_RGBA8 || texture->width != (unsigned)w || texture->height != (unsigned)h) {
         if ((unsigned)w > UINT32_MAX / 4 / (unsigned)h) return NULL;
         void *pixels = calloc((size_t)w * h, 4);
         if (!pixels) return NULL;
-        texture = PortCreateTexture(PORT_RGBA8, w, h, false);
-        PortSetWrap(texture, true, true);
-        PortUploadMip(texture, 0, pixels);
+        texture = rwvkCreateTexture(RWVK_RGBA8, w, h, false);
+        rwvkSetWrap(texture, true, true);
+        rwvkUploadMip(texture, 0, pixels);
         free(pixels);
     }
-    PortCopyBackBuffer(texture, rect);
+    rwvkCopyBackBuffer(texture, rect);
     return texture;
 }
 

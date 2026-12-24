@@ -4,7 +4,7 @@
 
 namespace {
 const LibrwCameraBackend &gpu() { return LibrwActiveDevice()->camera; }
-PortTarget *previous; // Selected before the update.
+RwvkTarget *previous; // Selected before the update.
 bool inverted;
 
 void fill(RwReal *p, RwReal *v, const RwCamera *c, const RwMatrix *m)
@@ -56,7 +56,7 @@ void begin(rw::Camera *camera)
     view.shiftY = -1.0f / buffer->height;
     view.inverted = inverted = buffer->cType == rwRASTERTYPECAMERATEXTURE;
     previous = gpu().selected();
-    if (PortTarget *target = LibrwRasterData(buffer->parent)->rt) gpu().select(target, buffer->width, buffer->height);
+    if (RwvkTarget *target = LibrwRasterData(buffer->parent)->rt) gpu().select(target, buffer->width, buffer->height);
     gpu().view(&view);
 }
 void end(rw::Camera *)
@@ -72,7 +72,7 @@ void clear(rw::Camera *camera, rw::RGBA *color, rw::uint32 mode)
     const RwRaster *root = buffer->parent;
     const RwRect clip = {buffer->nOffsetX, buffer->nOffsetY, buffer->width, buffer->height};
     const bool sub = root->width != clip.w || root->height != clip.h || root->nOffsetX != clip.x || root->nOffsetY != clip.y;
-    PortTarget *before = gpu().selected(), *target = LibrwRasterData(root)->rt;
+    RwvkTarget *before = gpu().selected(), *target = LibrwRasterData(root)->rt;
     if (target && before != target) gpu().select(target, 0, 0);
     gpu().clear(game(color), mode, sub ? &clip : NULL);
     gpu().select(before, 0, 0);

@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-struct PortTexture;
+struct RwvkTexture;
 
 struct PortLight {
     bool on;
@@ -53,7 +53,7 @@ void PortSetView(const float projection[16], const float view[16]);
 void PortSetWorld(const RwMatrix *);
 
 // Texture stage 1: coordinates from the rows u, v and w (the divisor), joined as RwvkMeshStage says.
-void PortSetStage(PortTexture *, uint32_t source, const float u[4], const float v[4], const float w[4], RwvkMeshStage op,
+void PortSetStage(RwvkTexture *, uint32_t source, const float u[4], const float v[4], const float w[4], RwvkMeshStage op,
                   float weight, float diffuseWeight, float blend);
 inline void PortResetStage() { portDraw.stage = 0; }
 // D3D9's TFACTOR times an unlit mesh. NULL: none.

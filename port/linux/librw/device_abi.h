@@ -14,8 +14,8 @@ typedef struct LibrwView {
 } LibrwView;
 
 typedef struct LibrwCameraBackend {
-    PortTarget *(*selected)(void);
-    void (*select)(PortTarget *, RwInt32 width, RwInt32 height);
+    RwvkTarget *(*selected)(void);
+    void (*select)(RwvkTarget *, RwInt32 width, RwInt32 height);
     void (*view)(const LibrwView *);
     void (*resetWinding)(void);
     void (*clear)(const RwRGBA *, RwInt32 mask, const RwRect *clip);
@@ -29,7 +29,7 @@ typedef struct LibrwDisplay {
     void (*stop)(void);
     RwStandardFunc show;
     /* The back buffer into a texture: the old one, its replacement or NULL. */
-    PortTexture *(*copy)(PortTarget *, PortTexture *, RwInt32, RwInt32, const RwInt32 rect[8]);
+    RwvkTexture *(*copy)(RwvkTarget *, RwvkTexture *, RwInt32, RwInt32, const RwInt32 rect[8]);
 } LibrwDisplay;
 
 typedef struct LibrwDevice {

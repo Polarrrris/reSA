@@ -1,7 +1,7 @@
 // Exercise the device callbacks with a recording stream.
 // The emulator's matrix stack is only the oracle for the transform.
 #include "screen.h"
-#include "vulkan/queue.h"
+#include "vkrenderer.h"
 #include "RWMBR/SDK/gl2toes2/emuinternal.h"
 #include "RWMBR/SDK/rq/RQMatrix.h"
 #include <cassert>
@@ -25,7 +25,7 @@ unsigned PortScreenMaterial(float fog[4], float *alphaRef)
     *alphaRef = .25f;
     return material;
 }
-RwvkStreamResult PortTrySend(RwvkOp op, const void *record, uint32_t bytes)
+RwvkStreamResult rwvkTrySend(RwvkOp op, const void *record, uint32_t bytes)
 {
     assert(op == RWVK_SCREEN && bytes == sizeof(last));
     memcpy(&last, record, bytes);

@@ -1,6 +1,6 @@
 // Diagnostic link only. Exercise the real reader, queues, target selection and GPU readback.
 #include "raster_state.h"
-#include "vulkan/texture.h"
+#include "vkrenderer.h"
 #include <cstdio>
 #include <cstdlib>
 
@@ -21,7 +21,7 @@ const RwRect view = {2, 1, 5, 3};
 int verify(const char *name, const RwRect *rect)
 {
     unsigned char pixels[H][W][4] = {};
-    PortReadPixels(0, 0, W, H, pixels);
+    rwvkReadTarget(0, 0, W, H, pixels);
     int differences = 0;
     char image[W * H + 1] = {};
     for (int y = 0; y < H; ++y) {
@@ -41,7 +41,7 @@ int verify(const char *name, const RwRect *rect)
 
 void checkClear()
 {
-    PortTarget *saved = PortSelectedTarget();
+    RwvkTarget *saved = rwvkSelectedTarget();
     RwCamera *camera = RwCameraCreate();
     RwRaster *rt = RwRasterCreate(W, H, 0, rwRASTERTYPECAMERATEXTURE);
     CHECK(camera && rt && LibrwRasterData(rt)->rt);
@@ -59,8 +59,8 @@ void checkClear()
     CHECK(__real_RwCameraClear(camera, &blue, rwCAMERACLEARIMAGE));
     camera->frameBuffer = sub;
     CHECK(__real_RwCameraClear(camera, &red, rwCAMERACLEARIMAGE | rwCAMERACLEARZ));
-    CHECK(PortSelectedTarget() == saved);
-    PortSelectTarget(LibrwRasterData(rt)->rt);
+    CHECK(rwvkSelectedTarget() == saved);
+    rwvkSelectTarget(LibrwRasterData(rt)->rt);
     int errors = verify("camera", &view);
     camera->frameBuffer = rt;
     // A leaked scissor would leave blue pixels outside the view.
@@ -74,8 +74,8 @@ void checkClear()
     // must not be interpreted as the protocol's full-target sentinel.
     const float rgba[] = {1, 0, 0, 1};
     auto clear = [&](int x, int y, int w, int h) {
-        const PortRect rect = {x, y, w, h};
-        PortClear(PORT_CLEAR_COLOR, rgba, 1, 0, &rect);
+        const RwvkClearRect rect = {x, y, w, h};
+        rwvkClear(RWVK_CLEAR_COLOR, rgba, 1, 0, &rect);
     };
     CHECK(__real_RwCameraClear(camera, &blue, rwCAMERACLEARIMAGE));
     clear(W, 0, 1, H);
@@ -83,7 +83,7 @@ void checkClear()
     errors += verify("empty", nullptr);
     clear(corner.x, corner.y, W, H);
     errors += verify("edge", &corner);
-    PortSelectTarget(saved);
+    rwvkSelectTarget(saved);
     camera->frameBuffer = nullptr;
     CHECK(RwRasterDestroy(sub) && RwRasterDestroy(rt) && RwCameraDestroy(camera));
     CHECK(!errors);

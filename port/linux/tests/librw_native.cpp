@@ -21,18 +21,18 @@ static bool near(float a, float b) { return fabsf(a - b) < 1e-4f; }
 static void start()
 {
     static RxPipeline pipes[3];
-    static PortTarget *none;
+    static RwvkTarget *none;
     for (int i = 0; i < 3; ++i) {
         pipes[i].pluginId = i;
         pipes[i].instance = [](RxPipeline *, RpAtomic *) { ++instanced; };
         pipes[i].render = [](RxPipeline *p, RpAtomic *) { drawn = p->pluginId; };
     }
     LibrwDevice d = {};
-    d.raster.createTarget = [](RwInt32, RwInt32, PortTexture **) { return none; };
-    d.raster.deleteTarget = [](PortTarget *) {};
-    d.raster.deleteTexture = [](PortTexture *) {};
+    d.raster.createTarget = [](RwInt32, RwInt32, RwvkTexture **) { return none; };
+    d.raster.deleteTarget = [](RwvkTarget *) {};
+    d.raster.deleteTexture = [](RwvkTexture *) {};
     d.camera.selected = [] { return none; };
-    d.camera.select = [](PortTarget *, RwInt32, RwInt32) {};
+    d.camera.select = [](RwvkTarget *, RwInt32, RwInt32) {};
     d.display.window = [](RwInt32, void *, void *, RwInt32) -> RwBool { return FALSE; };
     d.display.open = [] { return RwBool(TRUE); };
     d.display.close = d.display.start = d.display.stop = [] {};

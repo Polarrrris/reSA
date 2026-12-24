@@ -1,14 +1,14 @@
 // Im2D: the driver's functions the game's macros call.
 // Each draw carries its own transform, fog and alpha test to the Vulkan stream.
 #include "screen.h"
-#include "vulkan/queue.h"
+#include "vkrenderer.h"
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
 
 static bool Send(const RwvkScreen &draw)
 {
-    if (PortTrySend(RWVK_SCREEN, &draw, sizeof(draw)) == RWVK_STREAM_OK) return true;
+    if (rwvkTrySend(RWVK_SCREEN, &draw, sizeof(draw)) == RWVK_STREAM_OK) return true;
     fprintf(stderr, "rwvk: rejected 2D draw (%u vertices, %u indices)\n", draw.vertexCount, draw.indexCount);
     return false;
 }

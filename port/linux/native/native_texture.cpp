@@ -38,7 +38,7 @@ bool uploadLevel(RwRaster *r, LibrwNativeMip mip, bool bgra)
         }
         mip.pixels = rgba;
     }
-    PortTexture *texture = LibrwActiveDevice()->raster.uploadNative(LibrwRasterData(r)->tex, &mip);
+    RwvkTexture *texture = LibrwActiveDevice()->raster.uploadNative(LibrwRasterData(r)->tex, &mip);
     rwFree(rgba);
     if (texture) LibrwRasterSetTexture(r, texture);
     return texture != NULL;

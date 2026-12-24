@@ -479,8 +479,7 @@ if(GL_BACKEND_FOUND OR METAL_FOUND)
     set(RENDERER_SOURCES ${RENDERER_DIR}/glue/renderer_settings.cpp)
     set(RQ_BACKEND_OBJECTS)
     set(display_sources renderer/device.cpp renderer/present.cpp renderer/screen.cpp renderer/raster_backend.cpp)
-    set(host_sources renderer/host.cpp renderer/vulkan/queue.cpp renderer/vulkan/device.cpp renderer/vulkan/texture.cpp
-                     renderer/vulkan/pipelines.cpp renderer/vulkan/cache.cpp renderer/vulkan/draw.cpp)
+    set(host_sources renderer/host.cpp)
     set(mesh_sources renderer/draw_state.cpp renderer/render_state.cpp renderer/mesh_pipe.cpp
                      renderer/mesh_lights.cpp renderer/mesh_skin.cpp renderer/mesh_matfx.cpp renderer/custom_pipes.cpp)
   endif()

@@ -46,5 +46,6 @@ vertices are built at its first draw, again after a lock, and released with it.
 
 ## Drawing
 
-`renderer/vulkan/` owns the queue, the worker, textures and presentation, and draws with the fork's host units
-(`rwvk/src/vulkan/`). `docs/journal/2026-12-22-1657-linux-vulkan-host.md` and the entries it follows describe them.
+The fork's `vkrenderer.h` (`rwvk/src/vulkan/hosted/`) owns the queue, the worker, textures and presentation.
+`renderer/host.cpp` opens it with the port's settings and callbacks, and `renderer/pipeline_defaults.h` is its first list of
+pipelines. `docs/journal/2026-12-22-1657-linux-vulkan-host.md` and the entries it follows describe them.

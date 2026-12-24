@@ -4,8 +4,7 @@
 #include "mesh_pipe.h"
 #include "render_state.h"
 #include "raster_state.h"
-#include "vulkan/queue.h"
-#include "vulkan/texture.h"
+#include "vkrenderer.h"
 #include "RWMBR/SDK/gl2toes2/emuinternal.h"
 #include "RWMBR/SDK/rq/RQMatrix.h"
 #include <cassert>
@@ -63,7 +62,7 @@ RwBool PortGetRenderState(RwRenderState state, void *value)
 }
 RwUInt32 RwOpenGLGetStencilClear() { return stencil; }
 
-void PortSend(RwvkOp op, const void *record, uint32_t)
+void rwvkSend(RwvkOp op, const void *record, uint32_t)
 {
     assert(op == RWVK_STATE);
     const RwvkStateChange &c = *static_cast<const RwvkStateChange *>(record);
@@ -71,7 +70,7 @@ void PortSend(RwvkOp op, const void *record, uint32_t)
     else if (c.key == RWVK_DEPTH_WRITE) trace += c.a ? "z1 " : "z0 ";
     else assert(false);
 }
-void PortReadPixels(int32_t x, int32_t y, int32_t w, int32_t h, void *pixels)
+void rwvkReadTarget(int32_t x, int32_t y, int32_t w, int32_t h, void *pixels)
 {
     assert(!x && y == 7 && w == 3 && h == 1 && pixels);
     trace += "read ";
@@ -86,33 +85,33 @@ void PortSetView(const float projection[16], const float view[16])
 }
 
 // Sizes only have to tell levels and formats apart here.
-uint32_t PortTextureBytes(PortFormat f, uint32_t w, uint32_t h) { return w * h * (f == PORT_RGBA8 ? 4 : 1); }
+uint32_t rwvkTextureBytes(RwvkTextureFormat f, uint32_t w, uint32_t h) { return w * h * (f == RWVK_RGBA8 ? 4 : 1); }
 static int live;
 static uint32_t levels; // Of the last texture made.
-PortTexture *PortCreateTexture(PortFormat f, uint32_t w, uint32_t h, bool mips)
+RwvkTexture *rwvkCreateTexture(RwvkTextureFormat f, uint32_t w, uint32_t h, bool mips)
 {
-    PortTexture *t = new PortTexture();
+    RwvkTexture *t = new RwvkTexture();
     t->format = f; t->width = w; t->height = h; t->mips = mips;
     ++live;
     levels = 0;
     return t;
 }
-void PortDeleteTexture(PortTexture *t) { --live; delete t; }
-void PortUploadMip(PortTexture *, uint32_t level, const void *pixels) { assert(pixels); levels |= 1u << level; }
-void PortSetWrap(PortTexture *t, bool u, bool v) { t->repeatU = u; t->repeatV = v; }
-void PortSetFilter(PortTexture *t, PortFilter filter) { t->filter = filter; }
-void PortSetAniso(PortTexture *t, PortAniso aniso) { t->aniso = aniso; }
+void rwvkDeleteTexture(RwvkTexture *t) { --live; delete t; }
+void rwvkUploadMip(RwvkTexture *, uint32_t level, const void *pixels) { assert(pixels); levels |= 1u << level; }
+void rwvkSetWrap(RwvkTexture *t, bool u, bool v) { t->repeatU = u; t->repeatV = v; }
+void rwvkSetFilter(RwvkTexture *t, RwvkTextureFilter filter) { t->filter = filter; }
+void rwvkSetAniso(RwvkTexture *t, RwvkTextureAniso aniso) { t->aniso = aniso; }
 
-PortTarget *PortCreateTarget(uint32_t w, uint32_t h) { assert(w == 8 && h == 8); return new PortTarget(); }
-void PortDeleteTarget(PortTarget *t) { delete t; }
-PortTarget *PortSelectedTarget() { return NULL; }
-void PortSelectTarget(PortTarget *t, bool force) { assert(!t && !force); trace += "select "; }
-void PortSetViewport(int32_t x, int32_t y, uint32_t w, uint32_t h)
+RwvkTarget *rwvkCreateTarget(uint32_t w, uint32_t h) { assert(w == 8 && h == 8); return new RwvkTarget(); }
+void rwvkDeleteTarget(RwvkTarget *t) { delete t; }
+RwvkTarget *rwvkSelectedTarget() { return NULL; }
+void rwvkSelectTarget(RwvkTarget *t, bool force) { assert(!t && !force); trace += "select "; }
+void rwvkSetViewport(int32_t x, int32_t y, uint32_t w, uint32_t h)
 {
     assert(!x && !y && ((w == 64 && h == 32) || (w == 640 && h == 448)));
     trace += "view ";
 }
-void PortClear(uint32_t flags, const float *color, float depth, int32_t value, const PortRect *clip)
+void rwvkClear(uint32_t flags, const float *color, float depth, int32_t value, const RwvkClearRect *clip)
 {
     assert(depth == 1.0f && value == int(stencil));
     clearFlags = flags;
@@ -216,8 +215,8 @@ static void clears()
                 device.camera.clear((mask & 1) ? &color : NULL, bits, part ? &clip : NULL);
                 assert(trace == expected);
                 if (!mask) continue;
-                assert(clearFlags == unsigned(((mask & 1) ? PORT_CLEAR_COLOR : 0) | ((mask & 2) ? PORT_CLEAR_DEPTH : 0) |
-                                              ((mask & 6) ? PORT_CLEAR_STENCIL : 0)));
+                assert(clearFlags == unsigned(((mask & 1) ? RWVK_CLEAR_COLOR : 0) | ((mask & 2) ? RWVK_CLEAR_DEPTH : 0) |
+                                              ((mask & 6) ? RWVK_CLEAR_STENCIL : 0)));
                 if (mask & 1) assert(clearColor[0] == 1.0f && clearColor[1] == 51 * (1.0f / 255) && !clearColor[2]);
                 if (part) assert(area[0] == 5 && area[1] == 6 && area[2] == 7 && area[3] == 8);
             }
@@ -226,29 +225,29 @@ static void clears()
 static void textures()
 {
     const RwRGBA pixels[64] = {};
-    PortTexture *first = device.raster.upload(NULL, 8, 8, TRUE, 0, pixels);
+    RwvkTexture *first = device.raster.upload(NULL, 8, 8, TRUE, 0, pixels);
     assert(first && live == 1 && first->repeatU && first->repeatV && first->mips);
     assert(device.raster.upload(first, 8, 8, TRUE, 1, pixels) == first && levels == 3);
     // A changed size hands back a second texture. The reader deletes the first.
-    PortTexture *second = device.raster.upload(first, 4, 8, FALSE, 0, pixels);
+    RwvkTexture *second = device.raster.upload(first, 4, 8, FALSE, 0, pixels);
     assert(second != first && live == 2);
     device.raster.deleteTexture(first);
     device.raster.deleteTexture(second);
     // A target's color is never uploaded to.
-    PortTexture *borrowed = NULL;
-    PortTarget *target = device.raster.createTarget(8, 8, &borrowed);
+    RwvkTexture *borrowed = NULL;
+    RwvkTarget *target = device.raster.createTarget(8, 8, &borrowed);
     assert(target && borrowed == &target->color);
-    borrowed->format = PORT_TARGET_COLOR;
+    borrowed->format = RWVK_TARGET_COLOR;
     borrowed->width = borrowed->height = 8;
-    PortTexture *own = device.raster.upload(borrowed, 8, 8, FALSE, 0, pixels);
+    RwvkTexture *own = device.raster.upload(borrowed, 8, 8, FALSE, 0, pixels);
     assert(own != borrowed && live == 1);
     device.raster.deleteTexture(own);
     device.raster.deleteTarget(target);
     assert(!live);
 
     LibrwNativeMip mip = {LIBRW_DXT5, 8, 8, 0, 2, 64, pixels};
-    PortTexture *native = device.raster.uploadNative(NULL, &mip);
-    assert(native && native->format == PORT_DXT5 && native->mips && !native->filter);
+    RwvkTexture *native = device.raster.uploadNative(NULL, &mip);
+    assert(native && native->format == RWVK_DXT5 && native->mips && !native->filter);
     mip.level = 1; mip.width = mip.height = 4; mip.bytes = 16;
     assert(!device.raster.uploadNative(NULL, &mip));
     mip.format = LIBRW_DXT1;
@@ -260,13 +259,13 @@ static void textures()
     assert(!device.raster.uploadNative(native, &mip) && levels == 1);
     mip.width = 4; mip.bytes = 16;
     assert(device.raster.uploadNative(native, &mip) == native);
-    assert(levels == 3 && native->filter == PORT_LINEAR_LEVELS);
+    assert(levels == 3 && native->filter == RWVK_LINEAR_LEVELS);
     mip.format = LibrwNativeFormat(LIBRW_DXT5 + 1);
     assert(!device.raster.uploadNative(native, &mip) && live == 1);
 
     RwRaster raster = {};
     rasterState.tex = native;
-    const struct { int level; PortAniso mode; } aniso[] = {{1, PORT_ANISO_OFF}, {2, PORT_ANISO_2}, {3, PORT_ANISO_2}, {4, PORT_ANISO_4}};
+    const struct { int level; RwvkTextureAniso mode; } aniso[] = {{1, RWVK_ANISO_OFF}, {2, RWVK_ANISO_2}, {3, RWVK_ANISO_2}, {4, RWVK_ANISO_4}};
     for (auto &a : aniso) {
         PortLibrwTextureAniso(&raster, a.level);
         assert(native->aniso == a.mode);

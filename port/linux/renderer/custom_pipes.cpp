@@ -32,7 +32,7 @@ void PortPipeSetEnvMap(RwTexture *texture, RwBool fromTexCoords1, const RwReal *
                        RwReal coefficient, RwReal diffuseWeight, RwReal blend)
 {
     RwRaster *raster = texture ? RwTextureGetRaster(texture) : NULL;
-    PortTexture *map = raster ? LibrwRasterData(raster)->tex : NULL;
+    RwvkTexture *map = raster ? LibrwRasterData(raster)->tex : NULL;
     if (!map) return PortResetStage();
     PortSetStage(map, fromTexCoords1 ? RWVK_MESH_ENV_TEXCOORD : RWVK_MESH_ENV_NORMAL, u, v, w, RWVK_STAGE_ENV,
                  coefficient, diffuseWeight, blend);

@@ -7,7 +7,7 @@ namespace {
 rw::int32 recordOffset;
 struct Record {
     LibrwRasterState data;
-    PortTexture *borrowed; // The render target's own color texture.
+    RwvkTexture *borrowed; // The render target's own color texture.
 };
 Record &record(const RwRaster *r) { return *PLUGINOFFSET(Record, const_cast<RwRaster *>(r), recordOffset); }
 const LibrwRasterBackend &gpu() { return LibrwActiveDevice()->raster; }
@@ -109,7 +109,7 @@ bool upload(RwRaster *r)
     if (!rgba) return fail(E_RW_NOMEM);
     native::readRGBA(r, rgba, w, h, w * 4);
     for (;;) {
-        PortTexture *texture = gpu().upload(record(r).data.tex, r->originalWidth, r->originalHeight,
+        RwvkTexture *texture = gpu().upload(record(r).data.tex, r->originalWidth, r->originalHeight,
                                             (format & (rwRASTERFORMATMIPMAP | rwRASTERFORMATAUTOMIPMAP)) != 0, level, rgba);
         if (texture) LibrwRasterSetTexture(r, texture);
         if (!texture || record(r).data.lockedMipLevel || !(format & rwRASTERFORMATAUTOMIPMAP) || (w == 1 && h == 1)) break;
@@ -278,7 +278,7 @@ rw::bool32 renderFast(rw::Raster *raster, rw::int32, rw::int32)
     if (!to || from->cType != rwRASTERTYPECAMERA || !plain(from) || !plain(to) || to->cpPixels) return FALSE;
     const int w = from->width < to->width ? from->width : to->width, h = from->height < to->height ? from->height : to->height;
     const RwInt32 area[8] = {0, from->height - h, w, from->height, 0, h, w, 0};
-    PortTexture *texture = LibrwActiveDevice()->display.copy(record(to).data.rt, record(to).data.tex, to->width, to->height, area);
+    RwvkTexture *texture = LibrwActiveDevice()->display.copy(record(to).data.rt, record(to).data.tex, to->width, to->height, area);
     if (texture) LibrwRasterSetTexture(to, texture);
     return texture != NULL;
 }
@@ -323,9 +323,9 @@ void native::bindRasters()
 }
 
 NATIVE LibrwRasterState *LibrwRasterData(const RwRaster *r) { return r ? &record(r).data : NULL; }
-NATIVE void LibrwRasterSetTexture(RwRaster *r, PortTexture *texture)
+NATIVE void LibrwRasterSetTexture(RwRaster *r, RwvkTexture *texture)
 {
-    PortTexture *old = record(r).data.tex;
+    RwvkTexture *old = record(r).data.tex;
     record(r).data.tex = texture;
     if (old && old != texture && old != record(r).borrowed) gpu().deleteTexture(old);
 }

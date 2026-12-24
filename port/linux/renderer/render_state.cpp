@@ -4,8 +4,7 @@
 #include "draw_state.h"
 #include "screen.h"
 #include "raster_state.h"
-#include "vulkan/queue.h"
-#include "vulkan/texture.h"
+#include "vkrenderer.h"
 
 bool AllowDistanceFog(); // the game's
 
@@ -48,7 +47,7 @@ int DestinationFactor(RwUInt32 f)
 }
 void SendBlendFunction()
 {
-    PortState(RWVK_BLEND_FUNC, SourceFactor(now.source), DestinationFactor(now.destination));
+    rwvkState(RWVK_BLEND_FUNC, SourceFactor(now.source), DestinationFactor(now.destination));
 }
 
 // The faces dropped: none, front or back.
@@ -98,11 +97,11 @@ void SetRaster(RwRaster *raster)
     portDraw.textured = raster != NULL;
     now.textureAlpha = raster && LibrwRasterData(raster)->alpha;
     UpdateAlpha();
-    PortTexture *texture = raster ? LibrwRasterData(raster)->tex : NULL;
+    RwvkTexture *texture = raster ? LibrwRasterData(raster)->tex : NULL;
     if (texture) {
         const bool repeat = now.address != rwTEXTUREADDRESSCLAMP;
-        PortSelectTexture(texture, 0);
-        PortSetWrap(texture, repeat, repeat);
+        rwvkSelectTexture(texture, 0);
+        rwvkSetWrap(texture, repeat, repeat);
     }
 }
 
@@ -116,9 +115,9 @@ RwBool SetFilter(RwTextureFilterMode filter)
         else if (filter == rwFILTERLINEARMIPNEAREST || filter == rwFILTERLINEARMIPLINEAR) filter = rwFILTERLINEAR;
     }
     if (filter < rwFILTERNEAREST || filter > rwFILTERLINEARMIPLINEAR) return FALSE;
-    static const PortFilter filters[] = {PORT_BASE_LEVEL, PORT_BASE_LEVEL, PORT_BASE_LEVEL, PORT_NEAREST_LEVEL,
-                                         PORT_NEAREST_LEVEL, PORT_LINEAR_LEVELS, PORT_LINEAR_LEVELS};
-    PortSetFilter(ext->tex, filters[filter]);
+    static const RwvkTextureFilter filters[] = {RWVK_BASE_LEVEL, RWVK_BASE_LEVEL, RWVK_BASE_LEVEL, RWVK_NEAREST_LEVEL,
+                                         RWVK_NEAREST_LEVEL, RWVK_LINEAR_LEVELS, RWVK_LINEAR_LEVELS};
+    rwvkSetFilter(ext->tex, filters[filter]);
     ext->filterMode = filter;
     now.filter = filter;
     return TRUE;
@@ -130,7 +129,7 @@ RwBool SetStencilOperation(RwStencilOperation &slot, RwStencilOperation op)
     if (slot == op) return TRUE;
     slot = op;
     // Both orders are D3D9's, RenderWare's from one.
-    PortState(RWVK_STENCIL_OP, now.stencilFail - rwSTENCILOPERATIONKEEP, now.stencilZFail - rwSTENCILOPERATIONKEEP,
+    rwvkState(RWVK_STENCIL_OP, now.stencilFail - rwSTENCILOPERATIONKEEP, now.stencilZFail - rwSTENCILOPERATIONKEEP,
               now.stencilPass - rwSTENCILOPERATIONKEEP);
     return TRUE;
 }
@@ -141,7 +140,7 @@ void SetStencilFunction(RwStencilFunction function, RwInt32 reference, RwUInt32 
     now.stencilFunction = function;
     now.stencilReference = reference;
     now.stencilMask = mask;
-    PortState(RWVK_STENCIL_FUNC, function - rwSTENCILFUNCTIONNEVER, reference, mask);
+    rwvkState(RWVK_STENCIL_FUNC, function - rwSTENCILFUNCTIONNEVER, reference, mask);
 }
 
 // Stores a switch; true if it changed.
@@ -156,7 +155,7 @@ bool Switch(RwBool &slot, RwUInt32 value)
 bool PortSetBlending(bool on)
 {
     const bool old = blending;
-    if (on != old) PortState(RWVK_BLEND, on);
+    if (on != old) rwvkState(RWVK_BLEND, on);
     blending = on;
     return old;
 }
@@ -201,16 +200,16 @@ RwBool PortSetRenderState(RwRenderState state, void *param)
         }
         break;
     case rwRENDERSTATEZWRITEENABLE:
-        if (Switch(now.depthWrite, value)) PortState(RWVK_DEPTH_WRITE, value);
+        if (Switch(now.depthWrite, value)) rwvkState(RWVK_DEPTH_WRITE, value);
         break;
     case rwRENDERSTATEZTESTENABLE:
         // The test stays on: without it there would be no depth writes either.
-        if (Switch(now.depthTest, value)) PortState(RWVK_DEPTH_FUNC, value ? DEPTH_LESS_EQUAL : DEPTH_ALWAYS);
+        if (Switch(now.depthTest, value)) rwvkState(RWVK_DEPTH_FUNC, value ? DEPTH_LESS_EQUAL : DEPTH_ALWAYS);
         break;
     case rwRENDERSTATECULLMODE:
         if (now.cull != RwCullMode(value)) {
             now.cull = RwCullMode(value);
-            PortState(RWVK_CULL, CulledFaces(now.cull));
+            rwvkState(RWVK_CULL, CulledFaces(now.cull));
         }
         break;
     case rwRENDERSTATEFOGENABLE:
@@ -239,7 +238,7 @@ RwBool PortSetRenderState(RwRenderState state, void *param)
         portDraw.block.alphaRef = AlphaThreshold();
         break;
     case rwRENDERSTATESTENCILENABLE:
-        if (Switch(now.stencil, value)) PortState(RWVK_STENCIL, value != 0);
+        if (Switch(now.stencil, value)) rwvkState(RWVK_STENCIL, value != 0);
         break;
     case rwRENDERSTATESTENCILFAIL: return SetStencilOperation(now.stencilFail, RwStencilOperation(value));
     case rwRENDERSTATESTENCILZFAIL: return SetStencilOperation(now.stencilZFail, RwStencilOperation(value));
@@ -257,7 +256,7 @@ RwBool PortSetRenderState(RwRenderState state, void *param)
     case rwRENDERSTATESTENCILFUNCTIONWRITEMASK:
         if (now.stencilWriteMask != value) {
             now.stencilWriteMask = value;
-            PortState(RWVK_STENCIL_WRITE_MASK, value);
+            rwvkState(RWVK_STENCIL_WRITE_MASK, value);
         }
         break;
     default: return FALSE;
@@ -327,13 +326,13 @@ void PortOpenRenderState()
     for (PortLight &light : portDraw.lights) light = PortLight();
     PortSetWorld(NULL);
 
-    PortState(RWVK_DEPTH_TEST, TRUE);
-    PortState(RWVK_DEPTH_WRITE, TRUE);
-    PortState(RWVK_DEPTH_FUNC, DEPTH_LESS_EQUAL);
+    rwvkState(RWVK_DEPTH_TEST, TRUE);
+    rwvkState(RWVK_DEPTH_WRITE, TRUE);
+    rwvkState(RWVK_DEPTH_FUNC, DEPTH_LESS_EQUAL);
     SendBlendFunction();
-    PortState(RWVK_BLEND, FALSE);
+    rwvkState(RWVK_BLEND, FALSE);
     blending = false;
-    PortState(RWVK_CULL, CulledFaces(now.cull));
+    rwvkState(RWVK_CULL, CulledFaces(now.cull));
 }
 
 void PortCloseRenderState()
@@ -345,9 +344,9 @@ void PortCloseRenderState()
 
 void PortRestoreRasterState(bool blend)
 {
-    PortState(RWVK_DEPTH_WRITE, now.depthWrite);
+    rwvkState(RWVK_DEPTH_WRITE, now.depthWrite);
     if (!blend) return;
-    PortState(RWVK_BLEND, blending);
+    rwvkState(RWVK_BLEND, blending);
     SendBlendFunction();
 }
 
@@ -375,5 +374,5 @@ void RwOpenGLSetColorWriteMask(RwUInt32 mask)
     mask &= 0xf;
     if (now.colorWriteMask == mask) return;
     now.colorWriteMask = mask;
-    PortState(RWVK_COLOR_MASK, mask);
+    rwvkState(RWVK_COLOR_MASK, mask);
 }

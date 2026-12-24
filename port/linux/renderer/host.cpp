@@ -1,8 +1,12 @@
-// Opening and closing the renderer, and what the port asks of whichever one is linked.
+// Opening and closing the renderer (the librw fork's vkrenderer.h), what it needs from the port, and what the port asks
+// of whichever renderer is linked.
 #include "draw_state.h"
 #include "glue/renderer_glue.h"
-#include "vulkan/host.h"
-#include "vulkan/queue.h"
+#include "pipeline_defaults.h"
+#include "vkrenderer.h"
+#include "../platform/platform.h"
+#include <stdlib.h>
+#include <string>
 #include <string.h>
 
 // Frames not to swap. PC never skips one.
@@ -10,18 +14,110 @@ extern "C" { int skipFrame; }
 // Android turns it off at its lowest quality setting.
 bool AllowDistanceFog() { return true; }
 
+namespace {
+void Settings(RwvkSettings *now)
+{
+    now->width = PortRendererBackBufferWidth();
+    now->height = PortRendererBackBufferHeight();
+    now->samples = PortRendererSamples();
+    now->fxaa = PortRendererFxaa();
+    now->smoothGradients = PortRendererSmoothGradients();
+    now->vsync = PortRendererSwapVsync();
+    now->mailbox = PortRendererSwapMailbox();
+    now->paced = PortRendererSwapPaced();
+    now->limit = PortRendererSwapLimit();
+    now->lag = PortRendererSwapLag() > 0;
+}
+
+bool CreateSurface(VkInstance instance, VkSurfaceKHR *surface) { return PortWindowCreateVulkanSurface(instance, surface); }
+void KeepAlive() { PortWindowKeepAlive("a wait on the render thread"); }
+void Failed(const char *reason) { PortRendererFailed("%s", reason); }
+void Description(const char *text) { PortRendererSetDescription("%s", text); }
+void Waiting(const char *what) { PortWaitNote(what); }
+
+// $GTASA_PORT_VULKAN_CACHE=0 keeps nothing on disk.
+const char *CacheFolder()
+{
+    static std::string folder;
+    const char *setting = getenv("GTASA_PORT_VULKAN_CACHE");
+    if (setting && !atoi(setting)) return NULL;
+    folder = std::string(PortCacheDirectory()) + "/vulkan";
+    return folder.c_str();
+}
+
+// $GTASA_PORT_RATE's counters.
+void Waited(RwvkWait what, unsigned long long nanoseconds)
+{
+    if (what == RWVK_WAIT_PIPELINE) {
+        PortRateAdd(portRatePipelines, 1u);
+        PortRateAdd(portRatePipelineTime, nanoseconds);
+        return;
+    }
+    (what == RWVK_WAIT_FLUSH ? portRateQueueFlushes : portRateQueueFinishes)++;
+    portRateQueueWait += nanoseconds;
+}
+
+int Number(const char *name)
+{
+    const char *setting = getenv(name);
+    return setting ? atoi(setting) : -1;
+}
+
+bool OpenRenderer()
+{
+    const char *worker = getenv("GTASA_LIBRW_WORKER");
+    RwvkHost host = {};
+    host.application = "gta_sa";
+    host.trace = getenv("GTASA_PORT_TRACE") != NULL;
+    host.rate = getenv("GTASA_PORT_RATE") != NULL;
+    host.worker = !worker || strcmp(worker, "0") != 0;
+    host.windowScreenshots = getenv("GTASA_PORT_SCREENSHOT_WINDOW") != NULL;
+    host.device = Number("GTASA_PORT_VULKAN_DEVICE");
+    host.staging = Number("GTASA_PORT_VULKAN_STAGING");
+    host.missing = getenv("GTASA_PORT_VULKAN_TEST_MASK");
+    host.softwareHelp = " (docs/linux-port.md#troubleshooting)";
+    // In every player's programs.txt: another text throws the lists away.
+    host.listHeader = "gtasa-pc rwvk pipelines 1";
+    host.pipelines = defaultPipelines;
+    host.pipelineCount = sizeof(defaultPipelines) / sizeof(*defaultPipelines);
+    host.instanceExtensions = PortWindowVulkanInstanceExtensions;
+    host.createSurface = CreateSurface;
+    host.windowSize = PortWindowGetDrawableSize;
+    host.deviceExtension = PortWindowVulkanDeviceExtension;
+    host.swapchainNext = PortWindowVulkanSwapchainNext;
+    host.keepAlive = KeepAlive;
+    host.cacheFolder = CacheFolder;
+    host.failed = Failed;
+    host.description = Description;
+    host.waiting = Waiting;
+    host.waited = Waited;
+    host.settings = Settings;
+    host.sampleCounts = PortRendererSetSampleCounts;
+    host.smoothGradients = PortRendererSetSmoothGradientsSupport;
+    host.presentWait = PortRendererSetPresentWait;
+    host.presentShown = PortRendererPresentShown;
+    host.gammaRamp = PortRendererGetGammaRamp;
+    host.gammaRamp16 = PortRendererGetGammaRamp16;
+    host.screenshotName = PortRendererScreenshotName;
+    host.writeScreenshot = PortRendererWriteScreenshot;
+    return rwvkRendererOpen(&host);
+}
+} // namespace
+
 bool PortRendererOpen()
 {
     // Opened again after a close: the commands already run on this thread.
-    if (PortQueueIsOpen()) return true;
+    if (rwvkRendererIsOpen()) return true;
     PortRendererReadSettings();
-    if (!vk::Open()) return false;
+    if (!OpenRenderer()) return false;
     PortPrepareMeshes();
     return true;
 }
 
 // The device lives on until the window goes (PortVulkanReleaseWindow): RenderWare still deletes textures.
-void PortRendererClose() { PortQueueClose(); }
+void PortRendererClose() { rwvkRendererClose(); }
+void PortVulkanReleaseWindow() { rwvkRendererRelease(); }
+extern "C" int PortLibrwAnisoLimit() { return rwvkRendererAniso(); }
 
 // The selection window's list of renderers.
 bool RQHasBackend(const char *name) { return !strcmp(name, "vulkan"); }

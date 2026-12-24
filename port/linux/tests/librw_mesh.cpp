@@ -5,8 +5,7 @@
 #include "skin_pose.h"
 #include "glue/custompipes.h"
 #include "raster_state.h"
-#include "vulkan/queue.h"
-#include "vulkan/texture.h"
+#include "vkrenderer.h"
 #include <rphanim.h>
 #include <rpskin.h>
 extern "C" {
@@ -20,16 +19,16 @@ extern "C" {
 #include <vector>
 
 // ---- the stream: what the render thread would get
-struct Draw { RwvkMesh mesh; RwvkMeshBlock block; std::vector<unsigned char> vertices; PortTexture *textures[2]; bool blend; };
+struct Draw { RwvkMesh mesh; RwvkMeshBlock block; std::vector<unsigned char> vertices; RwvkTexture *textures[2]; bool blend; };
 static std::vector<Draw> draws;
 static std::string states;
 static bool blending, full;
-static PortTexture *bound[2];
+static RwvkTexture *bound[2];
 struct Stored { std::vector<unsigned char> vertices; };
 static int stored;
-void *vk::NewGeometry() { return new Stored(); }
-void vk::ReleaseGeometry(void *h) { delete static_cast<Stored *>(h); }
-RwvkStreamResult PortTrySend(RwvkOp op, const void *record, uint32_t)
+void *rwvkNewGeometry() { return new Stored(); }
+void rwvkReleaseGeometry(void *h) { delete static_cast<Stored *>(h); }
+RwvkStreamResult rwvkTrySend(RwvkOp op, const void *record, uint32_t)
 {
     switch (op) {
     case RWVK_MESH: {
@@ -52,7 +51,7 @@ RwvkStreamResult PortTrySend(RwvkOp op, const void *record, uint32_t)
     }
     case RWVK_RELEASE_GEOMETRY:
         --stored;
-        vk::ReleaseGeometry(*static_cast<void *const *>(record));
+        rwvkReleaseGeometry(*static_cast<void *const *>(record));
         break;
     case RWVK_STATE: {
         const RwvkStateChange &c = *static_cast<const RwvkStateChange *>(record);
@@ -66,13 +65,13 @@ RwvkStreamResult PortTrySend(RwvkOp op, const void *record, uint32_t)
     }
     return RWVK_STREAM_OK;
 }
-void PortSend(RwvkOp op, const void *record, uint32_t bytes) { assert(PortTrySend(op, record, bytes) == RWVK_STREAM_OK); }
+void rwvkSend(RwvkOp op, const void *record, uint32_t bytes) { assert(rwvkTrySend(op, record, bytes) == RWVK_STREAM_OK); }
 
 // ---- textures: the raster's fake address is its record's
-void PortSelectTexture(PortTexture *t, uint32_t slot) { bound[slot] = t; }
-void PortSetWrap(PortTexture *t, bool u, bool v) { t->repeatU = u; t->repeatV = v; }
-void PortSetFilter(PortTexture *t, PortFilter filter) { t->filter = filter; }
-struct Map { RwRaster raster; LibrwRasterState state; RwTexture texture; PortTexture device; };
+void rwvkSelectTexture(RwvkTexture *t, uint32_t slot) { bound[slot] = t; }
+void rwvkSetWrap(RwvkTexture *t, bool u, bool v) { t->repeatU = u; t->repeatV = v; }
+void rwvkSetFilter(RwvkTexture *t, RwvkTextureFilter filter) { t->filter = filter; }
+struct Map { RwRaster raster; LibrwRasterState state; RwTexture texture; RwvkTexture device; };
 extern "C" LibrwRasterState *LibrwRasterData(const RwRaster *r) { return &reinterpret_cast<Map *>(const_cast<RwRaster *>(r))->state; }
 static void open(Map &m, bool alpha)
 {
