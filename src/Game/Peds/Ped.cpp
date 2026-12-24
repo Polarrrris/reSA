@@ -72,6 +72,7 @@
 #include "../Renderer/specialfx.h"
 #include "../Task/TaskJumpFall.h"
 #include "../Control/cheat.h"
+#include "../Renderer/Ps2Picture.h"
 #include "../Renderer/RealTimeShadow.h"
 #include "../Renderer/windmodifiers.h"
 #include "../Core/KeyGen.h"
@@ -3750,9 +3751,10 @@ void CPed::PreRenderAfterTest()
                 enteringCar = true;
         }
 
+        // the PlayStation 2 has no real-time shadows: everybody has the dark spot of the lower qualities
         bool8 shouldUseRealTimeShadow =
-            g_fx.GetFxQuality() == FX_QUALITY_VERY_HIGH ||
-            (g_fx.GetFxQuality() == FX_QUALITY_HIGH && GetPedType() == PEDTYPE_PLAYER1);
+            !CPs2Picture::IsOn() && (g_fx.GetFxQuality() == FX_QUALITY_VERY_HIGH ||
+                                     (g_fx.GetFxQuality() == FX_QUALITY_HIGH && GetPedType() == PEDTYPE_PLAYER1));
         bool8 realTimeShadowFailed = false;
 
         if (shouldUseRealTimeShadow)

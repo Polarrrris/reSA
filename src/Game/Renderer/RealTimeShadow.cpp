@@ -1,4 +1,5 @@
 #include "RealTimeShadow.h"
+#include "Ps2Picture.h"
 #include "color.h"
 #include "Shadows.h"
 #include "../Core/Camera.h"
@@ -1077,6 +1078,8 @@ void CRealTimeShadowManager::DoShadowThisFrame(CPhysical *pPhysical)
     if (pPhysical->GetIsTypePed())
         isPlayer = ((CPed *)pPhysical)->GetPedType() == PEDTYPE_PLAYER1;
 
+    if (CPs2Picture::IsOn())  // the PlayStation 2 has none
+        return;
     if (g_fx.GetFxQuality() == FX_QUALITY_VERY_HIGH || (g_fx.GetFxQuality() == FX_QUALITY_HIGH && isPlayer))
     {
         if (pPhysical->m_pRealTimeShadow)

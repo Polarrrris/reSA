@@ -46,6 +46,7 @@
 
 // LittleTest
 #include "../Core/Pad.h"
+#include "Ps2Picture.h"
 
 // The numbers left bare in this file (#4452) are the shadow volumes' geometry: a triangle's 3 corners and 3 edges, a
 // quad's 6 vertices (two triangles) and its 4 corners as subscripts, and the colours' components and alphas, written as
@@ -181,8 +182,9 @@ inline bool AreStencilShadowsEnabled()
 {
     bool bEnabled = false;
 
+    // the PlayStation 2 has none: a dark spot lies under a vehicle and a pole's shadow is a texture (Shadows.cpp)
     if (g_fx.GetFxQuality() >= FX_QUALITY_MEDIUM &&
-        RwRasterGetDepth(RwCameraGetRaster(Scene.camera)) >= STENCIL_SHADOW_MIN_RASTER_DEPTH)
+        RwRasterGetDepth(RwCameraGetRaster(Scene.camera)) >= STENCIL_SHADOW_MIN_RASTER_DEPTH && !CPs2Picture::IsOn())
         bEnabled = true;
     return bEnabled;
 }
