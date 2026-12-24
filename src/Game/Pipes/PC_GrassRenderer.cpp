@@ -3,6 +3,7 @@
 #include "../Core/General.h"
 #include "../Effects/fx.h"
 #include "../Maths/Maths.h"
+#include "../Renderer/Ps2Picture.h"
 // the original's file works out Camera.h and handlingMgr.h's constants at startup (850800-8508a0, #383)
 #include "../Core/Camera.h"
 #include "../Vehicles/handlingMgr.h"
@@ -103,6 +104,23 @@ static void SetMaterialColourAndTexture(RpAtomic *pAtomic, RwRGBA color, RwTextu
     RpGeometryForAllMaterials(pGeom, setMatColourAndTextureCB, &color);
 }
 
+// The console's grass (its VU program's sums, from what it sends its GS and CPlantMgr's constants there): every plant has
+// an intensity of its own and fades by the square of its distance, 128 is a whole colour and alpha, and there is no
+// limit by quality
+static bool GetConsolePlantColour(const PPTriPlant *pPlant, float dist, RwRGBA *pColour)
+{
+    const float fade = (GRASS_CONSOLE_FAR_DIST * GRASS_CONSOLE_FAR_DIST - dist * dist) /
+                       (GRASS_CONSOLE_FAR_DIST * GRASS_CONSOLE_FAR_DIST - GRASS_CONSOLE_CLOSE_DIST * GRASS_CONSOLE_CLOSE_DIST);
+    pColour->alpha = pPlant->color.alpha * CMaths::Min(CMaths::Max(fade, 0.0f), 1.0f);
+
+    const float random = CGeneral::GetRandomNumberInRange(0.0f, 1.0f);
+    const uint32 intensity = CMaths::Min(pPlant->intensity + pPlant->intensity_var * random, 255.0f);
+    pColour->red = pPlant->color.red * intensity >> 8;
+    pColour->green = pPlant->color.green * intensity >> 8;
+    pColour->blue = pPlant->color.blue * intensity >> 8;
+    return pColour->alpha != 0;
+}
+
 // Android's body. The alpha is an if/else, as libGTASA's rows have it (the test at 291, the fade at 297; Android stores
 // srcAlpha first and then overwrites it, reported as gtasa-android-matching#2423). The history is in the journals,
 // 2026-11-07 to 2026-11-18, and the symptoms they cite.
@@ -116,6 +134,9 @@ RwBool CGrassRenderer::DrawTriPlants(PPTriPlant *triPlants, RwInt32 numTriPlants
     // Android's file the header's `TriIdx++` keeps its `++` column and a single step at the end of the body its own
     // line; only two steps, merged into one, take the keyword's column (a step-less `for` gives the same rows). On PC
     // the two steps keep the three induction pointers apart, as the original's; Android's `for` merges them
+    const bool bConsole = CPs2Picture::IsDrawing();
+    CPs2Picture::ConsoleColours(bConsole);
+
     TriIdx = 0;
     while (TriIdx < numTriPlants)
     {
@@ -140,7 +161,7 @@ RwBool CGrassRenderer::DrawTriPlants(PPTriPlant *triPlants, RwInt32 numTriPlants
 
         const float farFadeLimit = farDist + GRASS_FAR_FADE_DIST;
 
-        if (dist > farFadeLimit)
+        if (dist > farFadeLimit && !bConsole)
         {
             TriIdx++;
             continue;
@@ -197,6 +218,18 @@ RwBool CGrassRenderer::DrawTriPlants(PPTriPlant *triPlants, RwInt32 numTriPlants
                 continue;
             }
 
+            if (bConsole)
+            {
+                if (!GetConsolePlantColour(pCurrTriPlant, dist, &PCcolour))
+                {
+                    CGeneral::GetRandomNumberInRange(0.0f, 1.0f);
+                    CGeneral::GetRandomNumberInRange(0.0f, 1.0f);
+                    CGeneral::GetRandomNumberInRange(0.0f, 1.0f);
+                    continue;
+                }
+                SetMaterialColourAndTexture(pAtomic, PCcolour, pCurrTriPlant->texture_ptr);
+            }
+
             RwFrameTranslate(pFrame, &posPlant, rwCOMBINEREPLACE);
 
             const float variationXY = pCurrTriPlant->scale_var_xy;
@@ -223,6 +256,8 @@ RwBool CGrassRenderer::DrawTriPlants(PPTriPlant *triPlants, RwInt32 numTriPlants
         }
         TriIdx++;
     }
+
+    CPs2Picture::ConsoleColours(false);
 
     return TRUE;
 }

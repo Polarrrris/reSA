@@ -148,7 +148,7 @@ bool PortRendererOpen()
     // Opened again after a close: the commands already run on this thread.
     if (rwvkRendererIsOpen()) return true;
     PortRendererReadSettings();
-    PortSetPs2Picture(Picture, Pass);
+    PortSetPs2Picture(Picture, Pass, [](int console) { portConsoleColors = console != 0; });
     PortTakePs2Options();
     if (!OpenRenderer()) return false;
     PortPrepareMeshes();

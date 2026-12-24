@@ -175,7 +175,8 @@ void PortSetMaterialColor(const RwRGBA *color)
 {
     portDraw.materialColor = color != NULL;
     if (!color) return;
-    const float value[4] = {color->red / 255.0f, color->green / 255.0f, color->blue / 255.0f, color->alpha / 255.0f};
+    const float whole = portConsoleColors ? 128.0f : 255.0f;
+    const float value[4] = {color->red / whole, color->green / whole, color->blue / whole, color->alpha / whole};
     memcpy(portDraw.block.materialColor, value, sizeof(value));
 }
 

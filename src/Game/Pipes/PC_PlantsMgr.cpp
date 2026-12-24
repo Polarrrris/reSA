@@ -25,6 +25,7 @@
 #include "../Maths/Maths.h"
 #include "../ModelInfo/ModelInfo.h"
 #include "../Objects/ProcObjects.h"
+#include "../Renderer/Ps2Picture.h"
 #include "../Renderer/Streaming.h"
 #include "../Renderer/weather.h"
 #include "../RwStuff/MemoryMgr.h"
@@ -201,6 +202,10 @@ float CPlantMgr::CalculateWindBending()
     static uint32 RandomSeed = CGeneral::GetRandomNumber();
     float bending = 0.0f;
 
+    // the console's grass sways evenly, the more the windier it is
+    if (CPs2Picture::IsOn())
+        return (0.005f + 0.01f * CWeather::Wind) * CMaths::Sin((CTimer::GetTimeInMilliseconds() & 4095) * (6.28f / 4096.0f));
+
     if (CWeather::Wind < 0.5f)
     {
         if (CWeather::Wind < 0.2f)
@@ -303,6 +308,14 @@ void CPlantMgr::Render()
                         plant.color.red = (uint32)plant.color.red * light >> 8;
                         plant.color.green = (uint32)plant.color.green * light >> 8;
                         plant.color.blue = (uint32)plant.color.blue * light >> 8;
+
+                        // the console adds the weather's ambient light, which PC works out and leaves out
+                        if (CPs2Picture::IsDrawing())
+                        {
+                            plant.color.red = CMaths::Min(plant.color.red + (int32)(CTimeCycle::GetAmbientRed() * 255.0f), 255);
+                            plant.color.green = CMaths::Min(plant.color.green + (int32)(CTimeCycle::GetAmbientGreen() * 255.0f), 255);
+                            plant.color.blue = CMaths::Min(plant.color.blue + (int32)(CTimeCycle::GetAmbientBlue() * 255.0f), 255);
+                        }
 
                         plant.intensity = pPlantData->m_nIntensity;
                         plant.intensity_var = pPlantData->m_nIntensityVar;

@@ -56,6 +56,9 @@ enum
 #define GRASS_CLOSE_ALPHA_DIST 3.0f  // real name unknown
 #define GRASS_FAR_ALPHA_DIST 60.0f  // real name unknown
 #define GRASS_FAR_FADE_DIST 20.0f  // real name unknown
+// the console's, whose squares it fades between
+#define GRASS_CONSOLE_CLOSE_DIST 5.0f
+#define GRASS_CONSOLE_FAR_DIST 78.0f
 
 class CPPTriPlantBuffer
 {

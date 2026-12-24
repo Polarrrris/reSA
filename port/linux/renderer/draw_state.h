@@ -46,6 +46,7 @@ void PortSetBones(const float (*rows)[4], uint32_t bones);
 // The variant a draw of these vertices would use now.
 uint32_t PortMeshFlags(const RwvkMeshLayout &);
 extern bool portConsoleLight; // The PlayStation 2's light on prelit meshes.
+extern bool portConsoleColors; // Material colours are the GS's, 128 the whole one, and nothing lights them.
 // Builds the usual variants before the first scene.
 void PortPrepareMeshes();
 

@@ -19,6 +19,7 @@ enum ePs2Setting
     PS2_SETTING_GLOW,  // with the colour tone; sa.ini's only, the menu's page is full
     PS2_SETTING_CORONAS,  // the same: glows with a line of sight check aren't cut by what is in front
     PS2_SETTING_HAZE,  // the same: the console's own view distances by area
+    PS2_SETTING_DRAW_DISTANCE,  // with the graphics; the same: how far away the map's models are drawn
     PS2_SETTING_COUNT
 };
 enum
@@ -61,11 +62,15 @@ struct CPs2Pass
 };
 // A renderer that can draw the picture gives its functions as it opens: 1 begins it, 0 ends it, and the passes in between.
 // Without them, only the colour tone works
-extern "C" void PortSetPs2Picture(void (*pPicture)(int bBegin), void (*pPass)(const CPs2Pass *pPass));
+// pColours: whether the models drawn next carry the console's own colours (CPs2Picture::ConsoleColours)
+extern "C" void PortSetPs2Picture(void (*pPicture)(int bBegin), void (*pPass)(const CPs2Pass *pPass),
+                                  void (*pColours)(int bConsole));
 extern "C" void PortGetPs2Options(CPs2PictureOptions *pOptions);
 
 // The console's light, measured or its stream.ini's
 #define PS2_AMBIENT_MULT 2.0f
+// the Draw Distance setting's on the console (PC starts with 1.2)
+#define PS2_LOD_DIST_SCALE 1.0f
 #define PS2_EXTRA_MULT_CHANGE_RATE 0.0008f
 #define PS2_EXTRA_MULT_BASE_MULT 0.4f
 // what makes PC's gamma ramp the identity at the brightness slider's middle: 1.2 - 0.7 * 0.5 there
@@ -91,6 +96,7 @@ public:
 
     static bool IsAvailable();
     static bool IsOn() { return IsAvailable() && GetSetting(PS2_SETTING_GRAPHICS) != 0; }
+    static bool UsePs2DrawDistance() { return IsOn() && GetSetting(PS2_SETTING_DRAW_DISTANCE) != 0; }
     // the picture has black at its sides: on a screen wider than 4:3 only
     static bool Is43();
     // and is being drawn, on the whole of the screen's coordinates: the renderer narrows it
@@ -101,6 +107,9 @@ public:
     static void ColourFilter(const RwRGBA &col1, const RwRGBA &col2);
     static void Glow(int32 limit);
     static void HeatHaze(float intensity);
+    // and between the two calls a prelit model's material colour is what the console's GS gets: 128 is a whole colour and
+    // a whole alpha, up to 255, and no light is added to it
+    static void ConsoleColours(bool bConsole);
 
     static void Begin();
     static void EndScene();  // the end, if the HUD is drawn sharp

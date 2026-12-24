@@ -83,6 +83,7 @@ Graphics, Interface, HUD and Other pages, which the table below names.
 | `PS2SharpHUD` | PS2 Graphics' Sharp HUD: the HUD at the screen's resolution ([ps2-picture.md](ps2-picture.md)) | `0` in the picture, `1` | `1` | |
 | `PS2Glow` | the PlayStation 2's glow of bright parts, with PS2 Colour Tone ([ps2-picture.md](ps2-picture.md)); no menu row | `0`, `1` | `1` | |
 | `PS2Coronas` | the sun's glow over what is in front of it, with PS2 Colour Tone; no menu row | `0`, `1` | `1` | |
+| `PS2DrawDistance` | the map's models drawn as far away as on the PlayStation 2, with PS2 Graphics: the Draw Distance setting and `DrawDistanceToFog` then don't count; no menu row | `0`, `1` | `1` | |
 | `PS2Haze` | the PlayStation 2's view distance in each city, with PS2 Colour Tone; no menu row | `0`, `1` | `1` | |
 | `PS2Menu` | no row in PC's menu (Interface's Menu Style in the PlayStation 2's) | `0` PC's menu, `1` the PlayStation 2's (tabs) | `0` | none: sa_modern's `MenuStyle`, written as `1` to every file, isn't read |
 | `MipMapping` | Graphics' Mip Mapping | `0`, `1` | `1` | gta_sa.set |

@@ -25,6 +25,7 @@
 #include "../Peds/PlayerPed.h"
 #include "../Pipes/CarFXRenderer.h"
 #include "../Renderer/PostEffects.h"
+#include "../Renderer/Ps2Picture.h"
 #include "../Renderer/glass.h"
 #include "../Renderer/Shadows.h"
 #include "../Renderer/Streaming.h"
@@ -146,7 +147,7 @@ static bool GetDrawToFog()
         char value[16];
         ChosenDrawToFog = UserSettingsGetNamed("DrawDistanceToFog", value, sizeof(value)) ? atoi(value) : 1;
     }
-    return ChosenDrawToFog != 0;
+    return ChosenDrawToFog != 0 && !CPs2Picture::UsePs2DrawDistance();
 }
 
 // New (#5729): the distances ConstructRenderList draws to, from the Draw Distance setting and the far clip.
@@ -212,7 +213,7 @@ void CRenderer::SetupDrawDistances()
     ms_fFogPixelScale = RsGlobal.screenHeight * 0.5f / CMaths::Tan(DEGTORAD(CDraw::GetFOV() * 0.5f) * 0.75f);
 
     float scan = SECTOR_SCAN_DIST;
-    if (ms_lodDistScale > PC_LOD_DIST_SCALE_MAX)
+    if (ms_lodDistScale > PC_LOD_DIST_SCALE_MAX && !CPs2Picture::UsePs2DrawDistance())
         scan *= ms_lodDistScale / PC_LOD_DIST_SCALE_MAX;
     scan = CMaths::Max(scan, ms_fFogDrawDist);
     ms_fSectorScanDist = CMaths::Min(scan, CMaths::Max(SECTOR_SCAN_DIST, ms_fFarClipPlane));

@@ -34,10 +34,12 @@ static Ps2Setting Ps2Settings[PS2_SETTING_COUNT] = {
     {"PS2Glow", 2, 1, 1, {"FEM_OFF", "FEM_ON", NULL}, -1},
     {"PS2Coronas", 2, 1, 1, {"FEM_OFF", "FEM_ON", NULL}, -1},
     {"PS2Haze", 2, 1, 1, {"FEM_OFF", "FEM_ON", NULL}, -1},
+    {"PS2DrawDistance", 2, 1, 1, {"FEM_OFF", "FEM_ON", NULL}, -1},
 };
 
 static void (*gpPicture)(int bBegin);
 static void (*gpPass)(const CPs2Pass *pPass);
+static void (*gpColours)(int bConsole);
 bool CPs2Picture::ms_bDrawing;
 bool CPs2Picture::ms_bDrawing43;
 
@@ -187,10 +189,18 @@ void CPs2Picture::HeatHaze(float intensity)
     gpPass(&pass);
 }
 
-extern "C" void PortSetPs2Picture(void (*pPicture)(int bBegin), void (*pPass)(const CPs2Pass *pPass))
+void CPs2Picture::ConsoleColours(bool bConsole)
+{
+    if (gpColours)
+        gpColours(bConsole);
+}
+
+extern "C" void PortSetPs2Picture(void (*pPicture)(int bBegin), void (*pPass)(const CPs2Pass *pPass),
+                                  void (*pColours)(int bConsole))
 {
     gpPicture = pPicture;
     gpPass = pPass;
+    gpColours = pColours;
 }
 
 extern "C" void PortGetPs2Options(CPs2PictureOptions *pOptions)

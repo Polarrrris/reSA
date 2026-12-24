@@ -55,6 +55,7 @@
 #include "../Peds/copped.h"
 #include "../Ragdoll/IKChain.h"
 #include "../Renderer/PostEffects.h"
+#include "../Renderer/Ps2Picture.h"
 #include "../Animation/CutsceneMgr.h"
 #include "../Renderer/Shadows.h"
 #include "../Renderer/color.h"
@@ -15268,7 +15269,7 @@ void CCamera::Process()
     else
         LODDistMultiplier = DEFAULT_FOV / CDraw::GetFOV();
     GenerationDistMultiplier = LODDistMultiplier;
-    LODDistMultiplier *= CRenderer::GetLodDistanceScale();
+    LODDistMultiplier *= CPs2Picture::UsePs2DrawDistance() ? PS2_LOD_DIST_SCALE : CRenderer::GetLodDistanceScale();
 
     float farclip = Scene.camera->farPlane;
     farclip *= 100.0f;

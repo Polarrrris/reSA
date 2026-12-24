@@ -5,6 +5,7 @@
 #include <string.h>
 
 bool portConsoleLight; // The options' (host.cpp).
+bool portConsoleColors;
 
 static_assert(PORT_LIGHTS == LIBRW_DEVICE_LIGHT_LIMIT, "Device light slots");
 static RwRGBAReal ambientLight; // The sum of the world's ambient lights.
@@ -44,7 +45,7 @@ void PortLightAtomic(const RpAtomic *atomic)
 {
     // PC leaves prelit geometry without the light flag as it is; the console adds the weather's light to it too
     const RwUInt32 flags = RpGeometryGetFlags(RpAtomicGetGeometry(atomic));
-    portDraw.lighting = (flags & rpGEOMETRYLIGHT || (flags & rpGEOMETRYPRELIT && portConsoleLight)) && LightGlobally();
+    portDraw.lighting = !portConsoleColors && (flags & rpGEOMETRYLIGHT || (flags & rpGEOMETRYPRELIT && portConsoleLight)) && LightGlobally();
 }
 
 // RwD3D9SetSurfaceProperties (d3d9rendst.c): the diffuse from the surface's (times the colour if it isn't white, with
