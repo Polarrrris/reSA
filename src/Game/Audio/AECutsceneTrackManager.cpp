@@ -203,6 +203,8 @@ void CAECutsceneTrackManager::PreloadCutsceneTrack(Int16 TrackID, Bool8 bWaitFor
             if (m_nCutsceneStatus == CUTSCENE_WAITING_TO_PLAY && m_ActiveSettings.PlayTime == STREAM_STATUS_NO_TRACK &&
                 m_ActiveSettings.PlayingTrackID == TrackID)
                 break;
+            if (m_nCutsceneStatus != CUTSCENE_READY_TO_PLAY)
+                Sleep(1);  // let the stream thread have the core and the locks
         }
     }
 }

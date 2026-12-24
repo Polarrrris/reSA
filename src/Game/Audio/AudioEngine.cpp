@@ -158,6 +158,7 @@ void CAudioEngine::Reset()
         {
             AERadioTrackManager.Service(AEAudioHardware.GetTrackPlayTime());
             AEAudioHardware.Service();
+            Sleep(1);  // let the stream thread have the core and the locks
         }
     }
     else if (IsAmbienceTrackActive())
@@ -173,6 +174,7 @@ void CAudioEngine::Reset()
         {
             AECutsceneTrackManager.Service(AEAudioHardware.GetTrackPlayTime());
             AEAudioHardware.Service();
+            Sleep(1);  // let the stream thread have the core and the locks
         }
     }
 
@@ -474,6 +476,7 @@ void CAudioEngine::PreloadCutsceneTrack(Int16 TrackID, Bool8 bWaitForPreload)
         {
             AERadioTrackManager.Service(AEAudioHardware.GetTrackPlayTime());
             AEAudioHardware.Service();
+            Sleep(1);  // let the stream thread have the core and the locks
         }
     }
     else if (IsAmbienceTrackActive())
@@ -489,6 +492,7 @@ void CAudioEngine::PreloadCutsceneTrack(Int16 TrackID, Bool8 bWaitForPreload)
         {
             AECutsceneTrackManager.Service(AEAudioHardware.GetTrackPlayTime());
             AEAudioHardware.Service();
+            Sleep(1);  // let the stream thread have the core and the locks
         }
     }
 
@@ -510,6 +514,7 @@ void CAudioEngine::StopCutsceneTrack(Bool8 bWaitForFinish)
         {
             AECutsceneTrackManager.Service(AEAudioHardware.GetTrackPlayTime());
             AEAudioHardware.Service();
+            Sleep(1);  // let the stream thread have the core and the locks
         }
 
         if (m_nActiveRadioStationBeforeCutscene >= 0)
@@ -556,6 +561,7 @@ void CAudioEngine::PreloadBeatTrack(Int16 BeatTrack)
         {
             AERadioTrackManager.Service(AEAudioHardware.GetTrackPlayTime());
             AEAudioHardware.Service();
+            Sleep(1);  // let the stream thread have the core and the locks
         }
     }
     else if (IsAmbienceTrackActive())
@@ -571,6 +577,7 @@ void CAudioEngine::PreloadBeatTrack(Int16 BeatTrack)
         {
             AECutsceneTrackManager.Service(AEAudioHardware.GetTrackPlayTime());
             AEAudioHardware.Service();
+            Sleep(1);  // let the stream thread have the core and the locks
         }
     }
 
@@ -627,6 +634,7 @@ void CAudioEngine::StopAmbienceTrack(Bool8 bWaitForFinish)
         {
             AEAmbienceTrackManager.Service(AEAudioHardware.GetTrackPlayTime());
             AEAudioHardware.Service();
+            Sleep(1);  // let the stream thread have the core and the locks
         }
     }
 }

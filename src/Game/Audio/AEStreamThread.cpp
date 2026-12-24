@@ -12,6 +12,18 @@
 
 // The numbers left bare in this file (#4452): the thread's 5 ms service period and its 100 ms sleep a loop
 
+// A fix of PC's own stall. PC's stream thread sleeps 100 ms after every pass, so a track asked for or stopped waited up
+// to 105 ms before the thread even looked at it, and a stop took two passes. The game's thread spins for those in
+// LOAD_CUTSCENE and when a cutscene is skipped or ends (PreloadCutsceneTrack, StopCutsceneTrack): a frame of 50 to
+// 110 ms each time. The sleep is now a wait on this semaphore, which a request (PlayTrack, StopTrack) and the thread's
+// end (Stop) release; a pass that leaves the stream stopping is followed after STREAM_STOPPING_WAIT, to see its fade's
+// end soon. With nothing asked for, the thread's period is PC's
+static HANDLE StreamThreadWake;
+
+#define STREAM_IDLE_WAIT 100
+// with the 5 ms service period, the channel's 7 passes (m_lStoppingFrameCount) still outlast the 35 ms fade
+#define STREAM_STOPPING_WAIT 5
+
 CAEStreamThread::CAEStreamThread()
 {
 }
@@ -38,6 +50,8 @@ bool CAEStreamThread::Initialise(CAEStreamingChannel *pStreamingChannel)
     m_thread = CreateThread(NULL, 0, MainLoop, this, CREATE_SUSPENDED, &field_4);
     SetThreadPriority(m_thread, THREAD_PRIORITY_NORMAL);
     InitializeCriticalSection(&m_mutex);
+    if (!StreamThreadWake)
+        StreamThreadWake = CreateSemaphore(NULL, 0, 0x7fffffff, NULL);
 
     m_pStreamingChannel = pStreamingChannel;
 
@@ -57,6 +71,7 @@ void CAEStreamThread::Start()
 void CAEStreamThread::Stop()
 {
     m_bActive = false;
+    ReleaseSemaphore(StreamThreadWake, 1, NULL);
 
     // A fix of PC's own bug (#4427): PC deleted the track loader here, and CAEAudioHardware::Terminate waited for the
     // thread only after. A game quit while a track was loading (Service's GetDataStream, on this thread) read the
@@ -122,7 +137,15 @@ DWORD WINAPI CAEStreamThread::MainLoop(void *pData)
         }
 
         wasForeground = Foreground;
-        Sleep(100);
+
+        bool stopping = _this->m_pStreamingChannel->GetPlayTime() == STREAM_STATUS_STOPPING;
+        if (WaitForSingleObject(StreamThreadWake, stopping ? STREAM_STOPPING_WAIT : STREAM_IDLE_WAIT) == WAIT_OBJECT_0)
+        {
+            // one pass answers every request made so far
+            while (WaitForSingleObject(StreamThreadWake, 0) == WAIT_OBJECT_0)
+                ;
+        }
+        Sleep(0);  // where the ports' SuspendThread stops this thread (Pause)
     }
 
     return 0;
@@ -147,6 +170,8 @@ void CAEStreamThread::PlayTrack(unsigned int TrackID, int NextTrackID, unsigned 
     m_bNeedService = true;
 
     LeaveCriticalSection(&m_mutex);
+
+    ReleaseSemaphore(StreamThreadWake, 1, NULL);
 }
 
 // unlike Android's, it decodes Ogg Vorbis or a user track, only holds the mutex while it services, and doesn't test
@@ -304,4 +329,5 @@ int CAEStreamThread::GetPlayingTrackID()
 void CAEStreamThread::StopTrack()
 {
     m_bShouldStop = true;
+    ReleaseSemaphore(StreamThreadWake, 1, NULL);
 }
