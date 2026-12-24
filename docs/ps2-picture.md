@@ -102,7 +102,7 @@ PC's map isn't the console's (35,408 streamed objects, the disc has 26,006), nor
     build/linux/ps2import DISC GAME OUT
 
 DISC is a folder with the disc's files, GAME the PC version's. OUT gets the console's map, models, textures and vertex
-colours in PC's file formats, about 2 GB, and links to GAME for sounds, scripts, texts and menus. Then start the game
+colours in PC's file formats, 0.9 GB with the textures in 256 colours as they are (the Vulkan renderer reads those), and links to GAME for sounds, scripts, texts and menus. Then start the game
 with OUT as its data folder. Neither the disc's files nor OUT may be passed on.
 
 The disc's own mark of which of the game's pipelines a model has decides about its light, and is taken over: a building's

@@ -5,6 +5,7 @@ extern "C" {
 #include "../librw/txd_abi.h"
 }
 #include <cstring>
+#include <vector>
 
 namespace {
 // The chunk's STRUCT, before the palette and the levels.
@@ -16,7 +17,7 @@ struct Header {
     RwUInt8 depth, levels, type, flags; // flags: D3D9 1 alpha, 2 cube; D3D8 the DXT number.
 };
 static_assert(sizeof(Header) == 88, "PC's native texture");
-enum { A8R8G8B8 = 21, X8R8G8B8 = 22, DXT1 = 0x31545844, DXT3 = 0x33545844, DXT5 = 0x35545844 };
+enum { A8R8G8B8 = 21, X8R8G8B8 = 22, P8 = 41, DXT1 = 0x31545844, DXT3 = 0x33545844, DXT5 = 0x35545844 };
 
 RwUInt32 levelSize(LibrwNativeFormat format, unsigned w, unsigned h)
 {
@@ -103,6 +104,34 @@ RwRaster *decode(const Header &h, const RwUInt8 *data, RwUInt32 length)
     return r;
 }
 
+// 256 colours, red first, and each level's numbers: how ps2import keeps the console's textures (docs/ps2-picture.md).
+RwRaster *decodePaletted(Header h, const RwUInt8 *data, RwUInt32 length)
+{
+    RwUInt32 palette[256];
+    if (h.flags & ~1 || length < sizeof(palette)) return NULL;
+    memcpy(palette, data, sizeof(palette));
+    for (RwUInt32 &c : palette) c = (c & 0xff00ff00) | (c >> 16 & 0xff) | (c & 0xff) << 16;
+    const RwUInt8 *in = data + sizeof(palette), *end = data + length;
+    std::vector<RwUInt8> levels;
+    for (unsigned level = 0; level < h.levels; ++level) {
+        const RwUInt32 size = (h.width >> level ? h.width >> level : 1) * (h.height >> level ? h.height >> level : 1);
+        RwUInt32 stored;
+        if (end - in < 4) return NULL;
+        memcpy(&stored, in, 4);
+        in += 4;
+        if (stored != size || size > RwUInt32(end - in)) return NULL;
+        size_t to = levels.size();
+        levels.resize(to + 4 + size * 4);
+        const RwUInt32 bytes = size * 4;
+        memcpy(&levels[to], &bytes, 4);
+        for (RwUInt32 i = 0; i < size; ++i) memcpy(&levels[to + 4 + i * 4], &palette[in[i]], 4);
+        in += size;
+    }
+    h.d3dFormat = h.flags & 1 ? A8R8G8B8 : X8R8G8B8;
+    h.depth = 32;
+    return decode(h, levels.data(), RwUInt32(levels.size()));
+}
+
 RwTexture *read(const RwUInt8 *chunk, RwUInt32 size)
 {
     RwUInt32 type, length;
@@ -113,7 +142,9 @@ RwTexture *read(const RwUInt8 *chunk, RwUInt32 size)
     memcpy(&h, chunk + rwCHUNKHEADERSIZE, sizeof(h));
     if (type != rwID_STRUCT || length < sizeof(h) || length > size - rwCHUNKHEADERSIZE || !h.width || !h.height ||
         !h.levels || h.levels > 16 || (h.platform != rwID_PCD3D9 && h.platform != rwID_PCD3D8)) return NULL;
-    RwRaster *r = decode(h, chunk + rwCHUNKHEADERSIZE + sizeof(h), length - sizeof(h));
+    const bool paletted = h.platform == rwID_PCD3D9 && h.d3dFormat == P8;
+    const RwUInt8 *data = chunk + rwCHUNKHEADERSIZE + sizeof(h);
+    RwRaster *r = paletted ? decodePaletted(h, data, length - sizeof(h)) : decode(h, data, length - sizeof(h));
     if (!r) return NULL;
     h.name[31] = h.mask[31] = 0;
     RwTexture *t = RwTextureCreate(r);

@@ -138,7 +138,7 @@ void nativeTexture(Out &out, const Chunk &texture)
         }
     }
     // Each level is a packet: three registers, one of which holds its size, and the pixels.
-    std::vector<std::vector<uint32_t>> levels;
+    std::vector<std::vector<uint32_t>> levels; // Colours, or their numbers
     const View pixels = data.part(0, pixelBytes);
     bool alpha = false;
     uint32_t w = width, h = height;
@@ -161,9 +161,9 @@ void nativeTexture(Out &out, const Chunk &texture)
                 }
                 const size_t s = (size_t(y & ~3u) << logw) + (swizzle(x, y, logw) & mask);
                 const uint8_t c = from.get<uint8_t>(depth == 4 ? s / 2 : s);
-                to = palette[depth == 4 ? (s & 1 ? c >> 4 : c & 15) : c];
+                to = depth == 4 ? (s & 1 ? c >> 4 : c & 15) : c;
             }
-        for (uint32_t c : level) alpha |= (c >> 24) != 255;
+        for (uint32_t c : level) alpha |= (depth == 32 ? c : palette[c]) >> 24 != 255;
         levels.push_back(level);
         if (!(format & 0x8000)) break;
     }
@@ -177,11 +177,19 @@ void nativeTexture(Out &out, const Chunk &texture)
         memcpy(name, parts[i].body.data, std::min<size_t>(parts[i].body.size, 31));
         out.put(name);
     }
-    out.put(uint32_t((alpha ? 0x500 : 0x600) | (levels.size() > 1 ? 0x8000 : 0)));
-    out.put(uint32_t(alpha ? 21 : 22)); // D3DFMT_A8R8G8B8 or X8R8G8B8
+    const bool indexed = depth != 32;
+    out.put(uint32_t((alpha ? 0x500 : 0x600) | (levels.size() > 1 ? 0x8000 : 0) | (indexed ? 0x2000 : 0)));
+    out.put(uint32_t(indexed ? 41 : alpha ? 21 : 22)); // D3DFMT_P8, A8R8G8B8 or X8R8G8B8
     out.put(uint16_t(width)), out.put(uint16_t(height));
-    out.put(uint8_t(32)), out.put(uint8_t(levels.size())), out.put(uint8_t(4)), out.put(uint8_t(alpha));
+    out.put(uint8_t(indexed ? 8 : 32)), out.put(uint8_t(levels.size())), out.put(uint8_t(4)), out.put(uint8_t(alpha));
+    if (indexed) // Red first
+        for (uint32_t c : palette) out.put((c & 0xff00ff00) | (c >> 16 & 0xff) | (c & 0xff) << 16);
     for (const auto &level : levels) {
+        if (indexed) {
+            out.put(uint32_t(level.size()));
+            for (uint32_t c : level) out.put(uint8_t(c));
+            continue;
+        }
         out.put(uint32_t(level.size() * 4));
         out.raw(level.data(), level.size() * 4);
     }
