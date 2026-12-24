@@ -48,11 +48,12 @@ alone keeps its number as `[Port] ImportedVideoMode` until the first start finds
 
 ### `[Display]`
 
-The menu's places: PC's menu (the default) has PC's pages. Options > Display Setup has PC's rows, **Advanced** (PC's, with
-Vertical Sync in the Widescreen row's place, and Monitor and Smooth Gradients after Resolution) and **Other**, for the
-settings PC hasn't: HUD Aspect, HUD Scale, Subtitles (size, colour, background, opacity), Frame Pacing, Skip Intro,
-Discord Presence and Start-up Window. Display Setup's Restore Defaults resets its rows and Advanced's, as PC's; Other and
-its Subtitles page have their own. `PS2Menu=1` brings sa_modern's PlayStation 2 style, tabs with #5683's Screen,
+The menu's places: PC's menu (the default) has PC's pages. Options has PC's pages
+and two not PC's: **Graphics**, which is PC's Display Setup > Advanced (with Vertical Sync in the Widescreen row's place,
+and Monitor, Smooth Gradients and PS2 Graphics after Resolution), and **Other**, for the settings PC hasn't: HUD Aspect,
+HUD Scale, Subtitles (size, colour, background, opacity), Frame Pacing, Skip Intro, Discord Presence and Start-up Window.
+Each page's Restore Defaults resets its own rows (PC's Display Setup's reset Advanced's too). On a pad, B or Y goes back
+(the original has Y alone), and X puts the map's target, which was on B. `PS2Menu=1` brings sa_modern's PlayStation 2 style, tabs with #5683's Screen,
 Graphics, Interface, HUD and Other pages, which the table below names.
 
 | key | meaning | values | default | was |

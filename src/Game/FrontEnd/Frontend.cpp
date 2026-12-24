@@ -1554,7 +1554,8 @@ void CMenuManager::DrawStandardMenus(bool8 DrawingCurrentScreen)
                 }
                 break;
             case MENUOPT_SLIDER_LOD:
-                y_pos = SLIDER_Y;
+                // by its row on Options > Graphics, which is higher up than PC's Advanced was (127, SLIDER_Y's row)
+                y_pos = GetMenuStylePS2() ? SLIDER_Y : aScreens[CurrentScreen].m_aEntries[OptionLoop].m_nY - 2;
                 xbound = DisplaySlider(StretchX(SLIDER_X), StretchY(y_pos), StretchY(SLIDER_START_HEIGHT), StretchY(SLIDER_END_HEIGHT),
                                        StretchX(SLIDER_LENGTH), LodSliderPosition(m_PrefsLOD), StretchX(SLIDER_SEGMENT_WIDTH));
                 if (OptionLoop == CurrentOption && OptionHighlighted)
@@ -2440,6 +2441,22 @@ static bool PadStartJustDown()
 // the same for the PlayStation 2 menu style's tabs and pages (#5680, Frontend_PS2.cpp), where Start resumes the game
 bool PadStartJustDownForMenu() { return PadStartJustDown(); }
 
+// The pad's back buttons in the menus: PC's Triangle (Y), and Circle (B), as pads' menus have it today (the user's
+// request, 2026-12-25). On release, so play doesn't resume with the button held (leaving a car, firing). The release of
+// a button just bound to a control (bPadBackBound) doesn't leave the controls' list
+bool bPadBackBound;
+
+bool PadBackJustUp()
+{
+    CPad *pPad = CPad::GetPad(0);
+    const bool bUp = pPad->ButtonTriangleJustUp() || (!pPad->NewState.ButtonCircle && pPad->OldState.ButtonCircle);
+    if (!bPadBackBound)
+        return bUp;
+    if (!pPad->NewState.ButtonTriangle && !pPad->NewState.ButtonCircle)
+        bPadBackBound = false;
+    return false;
+}
+
 // PC only: Android's is empty. PC's test is the keyboard's Escape alone; with SDL's pads (the ports, and the Windows
 // exes since #5638) the pad's Start works as it does (#5547)
 void CMenuManager::SwitchMenuOnAndOff()
@@ -3042,8 +3059,8 @@ void CMenuManager::AdditionalOptionInput(bool8 *pGoUpMenu, bool8 *pGoDownMenu)
 
             if (m_field30 < 0)
             {
-                // the waypoint
-                if (CPad::GetPad(CurrentPadInUse)->ButtonCircleJustDown() ||
+                // the waypoint: Square (the pad's X), where PC had Circle, which goes back now (PadBackJustUp)
+                if (CPad::GetPad(CurrentPadInUse)->ButtonSquareJustDown() ||
                     (CPad::GetPad(CurrentPadInUse)->GetRightMouseButtonJustDown() &&
                      !CPad::GetPad(CurrentPadInUse)->GetLeftMouseButtonOn()) ||
                     (CPad::GetPad(CurrentPadInUse)->NewKeyState.kAscii['T'] &&

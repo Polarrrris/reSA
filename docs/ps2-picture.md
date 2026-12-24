@@ -1,6 +1,6 @@
 # The PlayStation 2's picture
 
-Not PC's: Display Setup > Advanced > **PS2 Graphics** (Graphics in the PlayStation 2 menu style). All of it is off by
+Not PC's: Options > Graphics > **PS2 Graphics** (Graphics in the PlayStation 2 menu style). All of it is off by
 default. The settings are in `sa.ini`'s `[Display]` ([settings.md](settings.md)); the code is
 `src/Game/Renderer/Ps2Picture.h` and librw-vulkan's `hosted/picture.cpp`.
 

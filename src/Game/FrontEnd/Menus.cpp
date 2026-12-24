@@ -52,9 +52,8 @@ sMenuScreen aScreensPC[NUM_MENU_SCREENS] = {
          {MENUOPT_JUMP, "FET_DEF", TI_ENTER, SCR_DEFAULT_AUDIO, 0, 320, 367, {MENU_ALIGN_CENTRE, 0}},
          {MENUOPT_BACK, "FEDS_TB", TI_ENTER, SCR_MAIN, 0, 0, 0, {MENU_ALIGN_CENTRE, 0}},
      }},
-    // 4: Display Setup. PC's rows and places, and not PC's, Other (47), between Advanced and Restore Defaults: the
-    // settings PC hasn't. (sa_modern's #5683 has its settings on five pages instead, which are the PlayStation 2 menu
-    // style's here: Frontend_PS2.cpp)
+    // 4: Display Setup. PC's rows, less Advanced, which is the Options page's Graphics (27) here. (sa_modern's #5683
+    // has its settings on five pages instead, which are the PlayStation 2 menu style's here: Frontend_PS2.cpp)
     {"FEH_DIS",
      SCR_OPTIONS,
      2,
@@ -65,9 +64,7 @@ sMenuScreen aScreensPC[NUM_MENU_SCREENS] = {
          {MENUOPT_HUD_MODE, "FED_HUD", TI_OPTION, SCR_DISPLAY, 0, 0, 0, {MENU_ALIGN_LEFT, 0}},
          {MENUOPT_ONOFF_SUBTITLES, "FED_SUB", TI_OPTION, SCR_DISPLAY, 0, 0, 0, {MENU_ALIGN_LEFT, 0}},
          {MENUOPT_ONOFF_GALLERY, "FED_GLS", TI_OPTION, SCR_DISPLAY, 0, 0, 0, {MENU_ALIGN_LEFT, 0}},
-         {MENUOPT_JUMP, "FED_ADV", TI_ENTER, SCR_DISPLAY_ADVANCED, 0, 320, 307, {MENU_ALIGN_CENTRE, 0}},
-         {MENUOPT_JUMP, "FED_BL4", TI_ENTER, SCR_DISPLAY_OTHER, 0, 0, 0, {MENU_ALIGN_CENTRE, 0}},
-         {MENUOPT_JUMP, "FET_DEF", TI_ENTER, SCR_DEFAULT_DISPLAY, 0, 0, 0, {MENU_ALIGN_CENTRE, 0}},
+         {MENUOPT_JUMP, "FET_DEF", TI_ENTER, SCR_DEFAULT_DISPLAY, 0, 320, 337, {MENU_ALIGN_CENTRE, 0}},
          {MENUOPT_BACK, "FEDS_TB", TI_ENTER, SCR_OPTIONS, 0, 0, 0, {MENU_ALIGN_CENTRE, 0}},
      }},
     // 5
@@ -278,29 +275,32 @@ sMenuScreen aScreensPC[NUM_MENU_SCREENS] = {
          {MENUOPT_SCAN, "FEA_SCN", TI_ENTER, SCR_AUDIO_MP3, 0, 0, 0, {MENU_ALIGN_LEFT, 0}},
          {MENUOPT_BACK, "FEDS_TB", TI_ENTER, SCR_AUDIO, 0, 320, 360, {MENU_ALIGN_CENTRE, 0}},
      }},
-    // 27: Display Setup > Advanced, PC's rows in PC's order, with Vertical Sync in the Widescreen row's place (#5554:
-    // widescreen is always on) and Frame Rate in the Frame Limiter's (FrameSteps.h). Not PC's: Monitor, Smooth Gradients (#5614) and
-    // PS2 Graphics (55) after Resolution, and so the rows 28 apart (PC's are 30) and Back lower than PC's 360
-    {"FEH_DIS",
-     SCR_DISPLAY,
-     6,
+    // 27: Options > Graphics, PC's Display Setup > Advanced (the user's request, 2026-12-25): PC's rows in PC's order,
+    // with Vertical Sync in the Widescreen row's place (#5554: widescreen is always on) and Frame Rate in the Frame
+    // Limiter's (FrameSteps.h). Not PC's: Monitor, Smooth Gradients (#5614) and PS2 Graphics (55) after Resolution, and
+    // Restore Defaults (48). Twelve entries, so the rows are 26 apart (PC's are 30), from higher up, and Back is lower
+    // than PC's 360
+    {"FED_GFX",
+     SCR_OPTIONS,
+     3,
      {
-         {MENUOPT_SLIDER_LOD, "FEM_LOD", TI_OPTION, SCR_DISPLAY_ADVANCED, 0, 57, 127, {MENU_ALIGN_LEFT, 0}},
-         {MENUOPT_ONOFF_FRAME, "FED_FRR", TI_OPTION, SCR_DISPLAY_ADVANCED, 0, 57, 155, {MENU_ALIGN_LEFT, 0}},
-         {MENUOPT_ONOFF_VSYNC, "FED_VSY", TI_OPTION, SCR_DISPLAY_ADVANCED, 0, 57, 183, {MENU_ALIGN_LEFT, 0}},
-         {MENUOPT_FX_QUALITY, "FED_FXQ", TI_OPTION, SCR_DISPLAY_ADVANCED, 0, 57, 211, {MENU_ALIGN_LEFT, 0}},
-         {MENUOPT_ONOFF_MIPMAP, "FED_MIP", TI_OPTION, SCR_DISPLAY_ADVANCED, 0, 57, 239, {MENU_ALIGN_LEFT, 0}},
-         {MENUOPT_ANTIALIASING, "FED_AAS", TI_OPTION, SCR_DISPLAY_ADVANCED, 0, 57, 267, {MENU_ALIGN_LEFT, 0}},
-         {MENUOPT_RESOLUTION, "FED_RES", TI_OPTION, SCR_DISPLAY_ADVANCED, 0, 57, 295, {MENU_ALIGN_LEFT, 0}},
-         {MENUOPT_DISPLAY_MONITOR, "FED_MON", TI_OPTION, SCR_DISPLAY_ADVANCED, 0, 57, 323, {MENU_ALIGN_LEFT, 0}},
-         {MENUOPT_ONOFF_SMOOTH_GRADIENTS, "FED_SMG", TI_OPTION, SCR_DISPLAY_ADVANCED, 0, 57, 351, {MENU_ALIGN_LEFT, 0}},
-         {MENUOPT_JUMP, "PS2_TIT", TI_ENTER, SCR_DISPLAY_PS2, 0, 57, 379, {MENU_ALIGN_LEFT, 0}},
-         {MENUOPT_BACK, "FEDS_TB", TI_ENTER, SCR_DISPLAY, 0, 320, 407, {MENU_ALIGN_CENTRE, 0}},
+         {MENUOPT_SLIDER_LOD, "FEM_LOD", TI_OPTION, SCR_DISPLAY_ADVANCED, 0, 57, 100, {MENU_ALIGN_LEFT, 0}},
+         {MENUOPT_ONOFF_FRAME, "FED_FRR", TI_OPTION, SCR_DISPLAY_ADVANCED, 0, 57, 126, {MENU_ALIGN_LEFT, 0}},
+         {MENUOPT_ONOFF_VSYNC, "FED_VSY", TI_OPTION, SCR_DISPLAY_ADVANCED, 0, 57, 152, {MENU_ALIGN_LEFT, 0}},
+         {MENUOPT_FX_QUALITY, "FED_FXQ", TI_OPTION, SCR_DISPLAY_ADVANCED, 0, 57, 178, {MENU_ALIGN_LEFT, 0}},
+         {MENUOPT_ONOFF_MIPMAP, "FED_MIP", TI_OPTION, SCR_DISPLAY_ADVANCED, 0, 57, 204, {MENU_ALIGN_LEFT, 0}},
+         {MENUOPT_ANTIALIASING, "FED_AAS", TI_OPTION, SCR_DISPLAY_ADVANCED, 0, 57, 230, {MENU_ALIGN_LEFT, 0}},
+         {MENUOPT_RESOLUTION, "FED_RES", TI_OPTION, SCR_DISPLAY_ADVANCED, 0, 57, 256, {MENU_ALIGN_LEFT, 0}},
+         {MENUOPT_DISPLAY_MONITOR, "FED_MON", TI_OPTION, SCR_DISPLAY_ADVANCED, 0, 57, 282, {MENU_ALIGN_LEFT, 0}},
+         {MENUOPT_ONOFF_SMOOTH_GRADIENTS, "FED_SMG", TI_OPTION, SCR_DISPLAY_ADVANCED, 0, 57, 308, {MENU_ALIGN_LEFT, 0}},
+         {MENUOPT_JUMP, "PS2_TIT", TI_ENTER, SCR_DISPLAY_PS2, 0, 57, 334, {MENU_ALIGN_LEFT, 0}},
+         {MENUOPT_JUMP, "FET_DEF", TI_ENTER, SCR_DEFAULT_GRAPHICS, 0, 320, 366, {MENU_ALIGN_CENTRE, 0}},
+         {MENUOPT_BACK, "FEDS_TB", TI_ENTER, SCR_OPTIONS, 0, 320, 392, {MENU_ALIGN_CENTRE, 0}},
      }},
     // 28
     {"FEH_LAN",
      SCR_OPTIONS,
-     3,
+     5,
      {
          {MENUOPT_LANGUAGE_ENGLISH, "FEL_ENG", TI_ENTER, SCR_LANGUAGE, 0, 320, 132, {MENU_ALIGN_CENTRE, 0}},
          {MENUOPT_LANGUAGE_SPANISH, "FEL_SPA", TI_ENTER, SCR_LANGUAGE, 0, 0, 0, {MENU_ALIGN_CENTRE, 0}},
@@ -338,7 +338,7 @@ sMenuScreen aScreensPC[NUM_MENU_SCREENS] = {
          {MENU_SUBTITLE, "FEC_LUN", TI_STRING, 0, 0, 0, 0, {0, 0}},
          {MENUOPT_BACK, "FEDS_TB", TI_ENTER, SCR_GAME, 0, 0, 0, {0, 0}},
      }},
-    // 33
+    // 33: Options. PC's rows, and not PC's, Graphics and Other (the user's request, 2026-12-25)
     {"FET_OPT",
      SCR_MAIN,
      5,
@@ -346,6 +346,8 @@ sMenuScreen aScreensPC[NUM_MENU_SCREENS] = {
          {MENUOPT_JUMP, "FEO_CON", TI_ENTER, SCR_CONTROLLER_CONFIG_PC, 0, 210, 152, {MENU_ALIGN_CENTRE, 0}},
          {MENUOPT_JUMP, "FEO_AUD", TI_ENTER, SCR_AUDIO, 0, 0, 0, {MENU_ALIGN_CENTRE, 0}},
          {MENUOPT_JUMP, "FEO_DIS", TI_ENTER, SCR_DISPLAY, 0, 0, 0, {MENU_ALIGN_CENTRE, 0}},
+         {MENUOPT_JUMP, "FED_GFX", TI_ENTER, SCR_DISPLAY_ADVANCED, 0, 0, 0, {MENU_ALIGN_CENTRE, 0}},
+         {MENUOPT_JUMP, "FED_BL4", TI_ENTER, SCR_DISPLAY_OTHER, 0, 0, 0, {MENU_ALIGN_CENTRE, 0}},
          {MENUOPT_JUMP, "FEH_LAN", TI_ENTER, SCR_LANGUAGE, 0, 0, 0, {MENU_ALIGN_CENTRE, 0}},
          {MENUOPT_BACK, "FEDS_TB", TI_ENTER, 0, 0, 490, 380, {MENU_ALIGN_LEFT, 0}},
      }},
@@ -490,10 +492,10 @@ sMenuScreen aScreensPC[NUM_MENU_SCREENS] = {
          {MENUOPT_JUMP, "FET_DEF", TI_ENTER, SCR_DEFAULT_INTERFACE, 0, 320, 265, {MENU_ALIGN_CENTRE, 0}},
          {MENUOPT_BACK, "FEDS_TB", TI_ENTER, SCR_DISPLAY, 0, 0, 0, {MENU_ALIGN_CENTRE, 0}},
      }},
-    // 47: Display Setup's Other page (FED_BL4, PC's own "Other"): the rest of the settings PC hasn't
+    // 47: Options' Other page (FED_BL4, PC's own "Other"): the rest of the settings PC hasn't
     {"FED_BL4",
-     SCR_DISPLAY,
-     7,
+     SCR_OPTIONS,
+     4,
      {
          {MENUOPT_HUD_ASPECT, "FED_HAS", TI_OPTION, SCR_DISPLAY_OTHER, 0, 57, 127, {MENU_ALIGN_LEFT, 0}},
          {MENUOPT_HUD_SCALE, "FED_HSC", TI_OPTION, SCR_DISPLAY_OTHER, 0, 0, 0, {MENU_ALIGN_LEFT, 0}},
@@ -505,12 +507,12 @@ sMenuScreen aScreensPC[NUM_MENU_SCREENS] = {
          {MENUOPT_STARTUP_WINDOW, "FED_SUW", TI_OPTION, SCR_DISPLAY_OTHER, 0, 0, 0, {MENU_ALIGN_LEFT, 0}},
 #endif
          {MENUOPT_JUMP, "FET_DEF", TI_ENTER, SCR_DEFAULT_OTHER, 0, 320, 345, {MENU_ALIGN_CENTRE, 0}},
-         {MENUOPT_BACK, "FEDS_TB", TI_ENTER, SCR_DISPLAY, 0, 0, 0, {MENU_ALIGN_CENTRE, 0}},
+         {MENUOPT_BACK, "FEDS_TB", TI_ENTER, SCR_OPTIONS, 0, 0, 0, {MENU_ALIGN_CENTRE, 0}},
      }},
     // 48, 49, 50: the Graphics, Interface and Other pages' Restore Defaults, as the Screen page's (23)
     {"FED_GFX",
      SCR_DISPLAY_ADVANCED,
-     5,
+     10,
      {
          {MENU_SUBTITLE, "FED_RDP", TI_STRING, 0, 0, 0, 0, {0, 0}},
          {MENUOPT_JUMP, "FEM_NO", TI_ENTER, SCR_DISPLAY_ADVANCED, 0, 320, 215, {MENU_ALIGN_CENTRE, 0}},

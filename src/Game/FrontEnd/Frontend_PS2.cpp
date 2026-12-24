@@ -49,6 +49,7 @@
 bool ReadRegistryNumber(const char *name, int32 *value);  // osw.cpp's (osw_linux.cpp's): a REG_SZ or a REG_DWORD
 LONG WriteRegistryString(const char *name, const char *value);
 bool PadStartJustDownForMenu();  // Frontend.cpp's: the pad's Start, as PC's pause menu takes it (#5547)
+bool PadBackJustUp();  // Frontend.cpp's: the pad's Triangle or Circle let go
 // Frontend_PC.cpp's: Controller Setup's lists of actions, on foot or in a vehicle, and each action's text there
 const int *GetRedefineActions(bool8 bOnFoot, Int32 *pCount);
 const char *GetControllerActionTextKey(Int32 Action, bool8 bOnFoot);
@@ -575,17 +576,17 @@ bool8 CMenuManager::PS2UserInput()
             return true;
         }
 
-        // Escape or Triangle (the pad's Y) on the tabs leaves the menu in a game, as the PS2's Start and PC's Escape
-        // on its pause menu; at start-up there's nothing to go back to. Wait for Triangle's release: closing on its
+        // Escape, Triangle (the pad's Y) or Circle (B) on the tabs leaves the menu in a game, as the PS2's Start and PC's Escape
+        // on its pause menu; at start-up there's nothing to go back to. Wait for the release: closing on its
         // press left it held when play resumed, where GetExitVehicle made the player leave the vehicle.
-        if ((CPad::GetPad(0)->GetEscapeJustDown() || CPad::GetPad(0)->ButtonTriangleJustUp()) && !m_MainMenu)
+        if ((CPad::GetPad(0)->GetEscapeJustDown() || PadBackJustUp()) && !m_MainMenu)
             m_field32 = true;
         return true;
     }
 
-    // in a page: Escape or Triangle goes back to the tabs, closing the map's blip menu if it's open (the PS2's).
+    // in a page: Escape, Triangle or Circle goes back to the tabs, closing the map's blip menu if it's open (the PS2's).
     // Use release here too, so pressing in a page and releasing on the tabs cannot also resume the game.
-    if (CPad::GetPad(0)->GetEscapeJustDown() || CPad::GetPad(0)->ButtonTriangleJustUp())
+    if (CPad::GetPad(0)->GetEscapeJustDown() || PadBackJustUp())
     {
         if (AudioEngine.IsRadioRetuneInProgress())
         {

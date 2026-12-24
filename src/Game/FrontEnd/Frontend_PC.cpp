@@ -50,6 +50,8 @@ const int32 SETTINGS_FILE_VERSION = 6;
 #include <windows.h>
 
 static bool8 GetFxaaSetting();  // the port's FXAA setting, for the Antialiasing setting (below)
+bool PadBackJustUp();  // Frontend.cpp's: the pad's Triangle or Circle let go
+extern bool bPadBackBound;
 int32 AntiAliasingInUse();  // the Antialiasing row's value in use (below)
 bool ReadRegistryNumber(const char *name, int32 *value);  // osw.cpp's (osw_linux.cpp's): sa.ini's, by the registry's name
 LONG WriteRegistryString(const char *name, const char *value);
@@ -1018,14 +1020,16 @@ void CMenuManager::SetDisplayPageDefaults(int8 Screen)
     switch (Screen)
     {
     case SCR_DISPLAY:
-        // PC's menu: Display Setup's and Advanced's rows, PC's and not
-        SetDefaultPreferences(SCR_DISPLAY);
-        SetFrameLimit(USER_SETTINGS_DEFAULT_FRAME_RATE);
-        SetVerticalSync(true);
-        SetSmoothGradients(true);
-        SetFxaaSetting(false);  // before the level: the renderers read it with it
-        RwD3D9ChangeMultiSamplingLevels(m_PrefsAntiAliasing);
-        CSettings__SetCurrentVideoMode(m_PrefsResolution);
+        // PC's menu: Display Setup's rows. Graphics (PC's Advanced, which this reset too) and Other have their own
+        m_field3c = BRIGHTNESS_DEFAULT;
+        gamma.setGamma(GAMMA_DEFAULT, true);
+        m_PrefsShowLegend = false;
+        for (int32 i = 0; i < NUM_MAP_LEGEND_GROUPS; i++)
+            m_field45[i] = true;
+        m_field24 = 0;
+        m_PrefsDisplayHud = true;
+        m_PrefsShowSubtitles = false;
+        m_PrefsSavePhotosToGallery = true;
         break;
     case SCR_DISPLAY_SCREEN:
         SetFrameLimit(USER_SETTINGS_DEFAULT_FRAME_RATE);
@@ -1046,6 +1050,12 @@ void CMenuManager::SetDisplayPageDefaults(int8 Screen)
         RwD3D9ChangeMultiSamplingLevels(m_PrefsAntiAliasing);
         CSettings__SetCurrentVideoMode(m_PrefsResolution);
         SetSmoothGradients(true);
+        if (!GetMenuStylePS2())
+        {
+            // PC's menu's Graphics has these rows, the PlayStation 2 style's Screen page there
+            SetFrameLimit(USER_SETTINGS_DEFAULT_FRAME_RATE);
+            SetVerticalSync(true);
+        }
         break;
     case SCR_DISPLAY_INTERFACE:
         m_field3c = BRIGHTNESS_DEFAULT;
@@ -2273,7 +2283,10 @@ bool8 CMenuManager::CheckRedefineControlInput()
                 else
                 {
                     if (*pControlEdit != rsNULL || MouseButtonJustClicked || JoyButtonJustClicked)
+                    {
                         CheckCodesForControls(ControllerTypeJustUsed);
+                        bPadBackBound = ControllerTypeJustUsed == JOY_STICK;
+                    }
 
                     JustExitedRedefine = true;
                 }
@@ -2831,9 +2844,9 @@ void CMenuManager::RedefineScreenUserInput(bool8 *EnterMenuOption, bool8 *GoBack
     else
         key_pressed[MENU_KEY_DOWN] = false;
 
-    // Triangle goes back on release throughout the menus, including the control list: a press must not return to
+    // The pad's back buttons (PadBackJustUp) go back on release throughout the menus, including the control list: a press must not return to
     // another page whose release would back out a second time (or resume play with the vehicle-exit button held).
-    if (CPad::GetPad(0)->GetEscapeJustDown() || CPad::GetPad(0)->ButtonTriangleJustUp())
+    if (CPad::GetPad(0)->GetEscapeJustDown() || PadBackJustUp())
     {
         DisplayTheMouse = false;
         *GoBackOneMenu = true;
@@ -3267,8 +3280,8 @@ void CMenuManager::UserInput()
             }
         }
 
-        // Match the PS2 tabs' Back action: consume Triangle on release, before gameplay can see it held.
-        if (CPad::GetPad(0)->ButtonTriangleJustUp() || CPad::GetPad(0)->GetEscapeJustDown())
+        // Match the PS2 tabs' Back action: consume the button on release, before gameplay can see it held.
+        if (PadBackJustUp() || CPad::GetPad(0)->GetEscapeJustDown())
         {
             if (CurrentScreen != SCR_MAINMENU && CurrentScreen != SCR_PAUSEMENU && CurrentScreen != SCR_SAVEGAMELIST &&
                 CurrentScreen != SCR_SAVE_AND_CHEAT_SCR && CurrentScreen != SCR_SAVE_WARNING_SCR &&
@@ -3277,6 +3290,9 @@ void CMenuManager::UserInput()
                 DisplayTheMouse = false;
                 GoBackOneMenu = true;
             }
+            // from the pause menu itself, back to the game, as Escape and Start (SwitchMenuOnAndOff) do
+            else if (CurrentScreen == SCR_PAUSEMENU && PadBackJustUp())
+                m_field32 = true;
         }
 
         if (GoDownMenu || GoUpMenu || EnterMenuOption)
