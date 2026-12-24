@@ -172,6 +172,7 @@ static const PS2Page PS2Pages[] = {
           {MENUOPT_ANTIALIASING, "FED_AAS", TI_OPTION, SCR_DISPLAY_ADVANCED, 0, 0, 0, {MENU_ALIGN_LEFT, 0}},
           {MENUOPT_ONOFF_MIPMAP, "FED_MIP", TI_OPTION, SCR_DISPLAY_ADVANCED, 0, 0, 0, {MENU_ALIGN_LEFT, 0}},
           {MENUOPT_ONOFF_SMOOTH_GRADIENTS, "FED_SMG", TI_OPTION, SCR_DISPLAY_ADVANCED, 0, 0, 0, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_JUMP, "PS2_TIT", TI_ENTER, SCR_DISPLAY_PS2, 0, 0, 0, {MENU_ALIGN_LEFT, 0}},
           {MENUOPT_JUMP, "FET_DEF", TI_ENTER, SCR_DEFAULT_GRAPHICS, 0, 320, 330, {MENU_ALIGN_CENTRE, 0}},
           {MENUOPT_BACK, "FEDS_TB", TI_ENTER, SCR_DISPLAY, 0, 0, 0, {MENU_ALIGN_CENTRE, 0}},
       }}},
@@ -204,7 +205,8 @@ static bool8 bScreensPS2Built;
 // Display's pages and their Restore Defaults (#5683): PC's screens, drawn as the Display tab's page (PS2IsSubPage)
 static const int8 PS2SubPages[] = {SCR_DISPLAY_SCREEN,  SCR_DISPLAY_ADVANCED, SCR_DISPLAY_INTERFACE, SCR_DISPLAY_OTHER,
                                    SCR_DEFAULT_DISPLAY, SCR_DEFAULT_GRAPHICS, SCR_DEFAULT_INTERFACE, SCR_DEFAULT_OTHER,
-                                   SCR_DISPLAY_HUD,     SCR_DEFAULT_HUD,      SCR_DISPLAY_SUBTITLES, SCR_DEFAULT_SUBTITLES};
+                                   SCR_DISPLAY_HUD,     SCR_DEFAULT_HUD,      SCR_DISPLAY_SUBTITLES, SCR_DEFAULT_SUBTITLES,
+                                   SCR_DISPLAY_PS2};
 
 // a Display page's rows in the PS2's places: its settings 25 apart from 130, as the Display page's were, then Restore
 // Defaults and Back below them (PC's are 30 apart from 127, with Back at 360, where the PS2's tabs are). Restore
@@ -212,7 +214,9 @@ static const int8 PS2SubPages[] = {SCR_DISPLAY_SCREEN,  SCR_DISPLAY_ADVANCED, SC
 static void PS2Respace(int8 Screen)
 {
     sMenuEntry *pEntries = aScreensPS2[Screen].m_aEntries;
-    int16 y = 130;
+    // PS2 Graphics' page is full: its rows are closer together, from higher up
+    const bool8 bFull = pEntries[NUM_MENU_ENTRIES - 1].m_nAction != MENUOPT_NONE;
+    int16 y = bFull ? 95 : 130;
     bool8 bGap = false;
     if (pEntries[0].m_nAction == MENU_SUBTITLE)
         return;  // a Restore Defaults question: PC's places
@@ -227,12 +231,12 @@ static void PS2Respace(int8 Screen)
         else
         {
             if (!bGap)
-                y += 15;
+                y += bFull ? 5 : 15;
             bGap = true;
             pEntries[i].m_nX = 320;
             pEntries[i].m_nY = y;
         }
-        y += 25;
+        y += bFull ? 22 : 25;
     }
 }
 
@@ -257,6 +261,8 @@ static void BuildScreensPS2()
     SetParent(SCR_LANGUAGE, SCR_DISPLAY_INTERFACE, 3);
     SetParent(SCR_DISPLAY_SUBTITLES, SCR_DISPLAY_INTERFACE, 1);
     SetParent(SCR_DEFAULT_OTHER, SCR_DISPLAY_OTHER, 3);
+    SetParent(SCR_DISPLAY_PS2, SCR_DISPLAY_ADVANCED, 5);
+    SetParent(SCR_DEFAULT_GRAPHICS, SCR_DISPLAY_ADVANCED, 6);
     // Display's pages (#5683) go back to the Display page's rows, as PC's go back to Display Setup's
     for (Int32 i = 0; i < (Int32)(sizeof(PS2SubPages) / sizeof(PS2SubPages[0])); i++)
         PS2Respace(PS2SubPages[i]);
@@ -475,9 +481,9 @@ bool8 CMenuManager::PS2UserInput()
     Int32 lastX = MousePosX, lastY = MousePosY;
     MousePosX = WinMousePosX;
     MousePosY = WinMousePosY;
-    if (CDraw::GetWideScreenScale() > 1.0f)
-        MousePosX = (Int32)((WinMousePosX - RsGlobal.screenWidth * (1.0f - 1.0f / CDraw::GetWideScreenScale()) * 0.5f) *
-                            CDraw::GetWideScreenScale());
+    if (CDraw::GetScreenScale() > 1.0f)
+        MousePosX = (Int32)((WinMousePosX - RsGlobal.screenWidth * (1.0f - 1.0f / CDraw::GetScreenScale()) * 0.5f) *
+                            CDraw::GetScreenScale());
     bool8 bMouseMoved = oldMousePosX && oldMousePosY && (lastX != MousePosX || lastY != MousePosY);
     if (bMouseMoved)
         DisplayTheMouse = true;

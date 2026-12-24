@@ -71,6 +71,15 @@ Graphics, Interface, HUD and Other pages, which the table below names.
 | `Antialiasing` | Graphics' Anti Aliasing's multisampling: the row's entries Off, FXAA, MSAA 2X, 4X, 8X and 4X + FXAA set it and `FXAA` (#5683); a level with no entry shows as the one below it | `1` none, `2` to `4` (PC's), `8`, `16` (as far as the card has them) | `1` | gta_sa.set |
 | `FXAA` | Graphics' Anti Aliasing's FXAA (its FXAA entries) | `0`, `1` | `0` | `FXAA` |
 | `SmoothGradients` | Graphics' Smooth Gradients | `1` on, `0` PC's 8-bit frame | `1` | `SmoothGradients` |
+| `PS2Graphics` | PS2 Graphics' PS2 Graphics: the 3D scene drawn as the PlayStation 2 did ([ps2-picture.md](ps2-picture.md)) | `0`, `1` | `0` | |
+| `PS2ColourTone` | PS2 Graphics' PS2 Colour Tone, on any renderer and without the others ([ps2-picture.md](ps2-picture.md)) | `0` PC's, `1` | `0` | |
+| `PS2Resolution` | PS2 Graphics' Resolution ([ps2-picture.md](ps2-picture.md)) | `0` 640x448, `1` 1280x896, `2` the screen's | `0` | |
+| `PS2Shape` | PS2 Graphics' Screen Shape ([ps2-picture.md](ps2-picture.md)) | `0` the full screen, `1` 4:3 | `1` | |
+| `PS2Softening` | PS2 Graphics' TV Softening ([ps2-picture.md](ps2-picture.md)) | `0`, `1` | `1` | |
+| `PS2SharpScaling` | PS2 Graphics' Scaling ([ps2-picture.md](ps2-picture.md)) | `0` smooth, `1` sharp | `0` | |
+| `PS2Colours16Bit` | PS2 Graphics' 16 Bit Colours ([ps2-picture.md](ps2-picture.md)) | `0`, `1` | `0` | |
+| `PS2AlphaTest` | PS2 Graphics' PS2 Alpha Test ([ps2-picture.md](ps2-picture.md)) | `0` PC's, `1` | `1` | |
+| `PS2SharpHUD` | PS2 Graphics' Sharp HUD: the HUD at the screen's resolution ([ps2-picture.md](ps2-picture.md)) | `0` in the picture, `1` | `1` | |
 | `PS2Menu` | no row in PC's menu (Interface's Menu Style in the PlayStation 2's) | `0` PC's menu, `1` the PlayStation 2's (tabs) | `0` | none: sa_modern's `MenuStyle`, written as `1` to every file, isn't read |
 | `MipMapping` | Graphics' Mip Mapping | `0`, `1` | `1` | gta_sa.set |
 | `Subtitles` | Subtitles' Subtitles (the cutscenes' subtitles) | `0`, `1` | `0` | gta_sa.set |

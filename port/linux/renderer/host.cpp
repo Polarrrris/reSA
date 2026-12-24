@@ -4,6 +4,7 @@
 #include "glue/renderer_glue.h"
 #include "pipeline_defaults.h"
 #include "vkrenderer.h"
+#include "Renderer/Ps2Picture.h"
 #include "../platform/platform.h"
 #include <stdlib.h>
 #include <string>
@@ -15,8 +16,16 @@ extern "C" { int skipFrame; }
 bool AllowDistanceFog() { return true; }
 
 namespace {
+RwvkPs2 ps2; // Written on the main thread while the render thread has nothing to do.
+void Picture(int begin)
+{
+    if (begin) rwvkBeginPicture();
+    else rwvkEndPicture();
+}
+
 void Settings(RwvkSettings *now)
 {
+    now->ps2 = ps2;
     now->width = PortRendererBackBufferWidth();
     now->height = PortRendererBackBufferHeight();
     now->samples = PortRendererSamples();
@@ -104,11 +113,28 @@ bool OpenRenderer()
 }
 } // namespace
 
+// The menu's PS2 Graphics page.
+void PortTakePs2Options()
+{
+    CPs2PictureOptions options;
+    PortGetPs2Options(&options);
+    ps2.enabled = options.Enabled;
+    ps2.width = options.Width;
+    ps2.height = options.Height;
+    ps2.flicker = options.Softening;
+    ps2.colors16 = options.Colours16;
+    ps2.hard = options.SharpScaling;
+    ps2.alphaTest = options.AlphaTest;
+    ps2.aspect = options.Aspect;
+}
+
 bool PortRendererOpen()
 {
     // Opened again after a close: the commands already run on this thread.
     if (rwvkRendererIsOpen()) return true;
     PortRendererReadSettings();
+    PortSetPs2Picture(Picture);
+    PortTakePs2Options();
     if (!OpenRenderer()) return false;
     PortPrepareMeshes();
     return true;

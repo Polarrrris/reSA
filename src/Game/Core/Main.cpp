@@ -93,6 +93,7 @@ class CWorldPeds { public: };
 #include "../RwStuff/RwCam.h"
 #include "../win/protCheck.h"
 #include "../Renderer/StencilShadows.h"
+#include "../Renderer/Ps2Picture.h"
 
 // Main.cpp's own values. Real names unknown: Android has the literals (PC's Idle and scope borders aren't Android's).
 // RenderScene's black borders around the sniper's and the rocket launcher's first-person scopes, in 640x448 units from
@@ -805,8 +806,14 @@ void Render2dStuff()
     // gets the font settings PC printed it with (above), and the settings the HUD left are back for what follows
     const CFontDetails HudFont = CFont::GetDetails();
     CFont::SetDetails(PickUpTextFont);
+    // the PlayStation 2's 4:3 picture is in the box: so is its text
+    const bool b43 = CPs2Picture::Is43();
+    if (b43)
+        CSprite2d::BeginCentred43();
     CPickups::RenderPickUpText();
     RenderFontBuffer();
+    if (b43)
+        CSprite2d::EndCentred43();
     CFont::SetDetails(HudFont);
 }
 
@@ -817,7 +824,7 @@ void drawMenu()
         // Widescreen (#5554): the front end is laid out on PC's stretched 640 x 448 screen, and is drawn
         // as a 4:3 screen in the middle, black at the sides (CSprite2d::ScreenX; the mouse is taken back through it in
         // CMenuManager::UserInput). Its text is drawn before the transform ends, so ahead of the fade
-        const float scale = CDraw::GetWideScreenScale();
+        const float scale = CDraw::GetScreenScale();
         if (scale > 1.0f)
             CSprite2d::DrawRect(CRect(-5.0f, -5.0f, RsGlobal.screenWidth + 5, RsGlobal.screenHeight + 5),
                                 CRGBA(0, 0, 0, 255));
@@ -1042,6 +1049,8 @@ void Idle(void *param)
     {
         CMirrors::BeforeMainRender();
 
+        CPs2Picture::Begin();
+
         if (CWeather::LightningFlash)
         {
             CTimeCycle::SetFogRed(255);
@@ -1078,7 +1087,9 @@ void Idle(void *param)
 
         TheCamera.RenderMotionBlur();
 
+        CPs2Picture::EndScene();
         Render2dStuff();
+        CPs2Picture::EndHud();
     }
     else
     {

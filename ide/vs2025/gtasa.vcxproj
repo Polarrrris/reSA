@@ -448,6 +448,7 @@
     <ClCompile Include="..\..\src\Game\Renderer\Draw.cpp" />
     <ClCompile Include="..\..\src\Game\Renderer\fluff.cpp" />
     <ClCompile Include="..\..\src\Game\Renderer\font.cpp" />
+    <ClCompile Include="..\..\src\Game\Renderer\Ps2Picture.cpp" />
     <ClCompile Include="..\..\src\Game\Renderer\PadGlyphs.cpp" />
     <ClCompile Include="..\..\src\Game\Renderer\glass.cpp" />
     <ClCompile Include="..\..\src\Game\Renderer\gridref.cpp" />
@@ -864,6 +865,7 @@
     <ClInclude Include="..\..\src\Game\Renderer\Draw.h" />
     <ClInclude Include="..\..\src\Game\Renderer\fluff.h" />
     <ClInclude Include="..\..\src\Game\Renderer\font.h" />
+    <ClInclude Include="..\..\src\Game\Renderer\Ps2Picture.h" />
     <ClInclude Include="..\..\src\Game\Renderer\PadGlyphs.h" />
     <ClInclude Include="..\..\src\Game\Renderer\glass.h" />
     <ClInclude Include="..\..\src\Game\Renderer\gridref.h" />

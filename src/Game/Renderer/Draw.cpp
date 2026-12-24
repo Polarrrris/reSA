@@ -7,6 +7,7 @@
 // screen aspect ratios (Draw.h)
 #include "../skeleton/skeleton.h"
 #include "sprite2d.h"
+#include "Ps2Picture.h"
 
 int32 CDraw::Drawn;
 int32 CDraw::NotDrawn;
@@ -41,8 +42,17 @@ float CDraw::CalculateAspectRatio()
     return ms_fAspectRatio;
 }
 
+// The 3D picture's extra width; the PlayStation 2's picture has none when it's 4:3 (Ps2Picture.h)
 float CDraw::GetWideScreenScale()
 {
+    return CPs2Picture::Is43() ? 1.0f : GetScreenScale();
+}
+
+// The screen's, for what's drawn in 2D. While a 4:3 PlayStation 2 picture is drawn, the renderer narrows all of it
+float CDraw::GetScreenScale()
+{
+    if (CPs2Picture::IsDrawing43())
+        return 1.0f;
     if (RsGlobal.screenWidth <= 0 || RsGlobal.screenHeight <= 0)
         return 1.0f;
 
@@ -56,6 +66,6 @@ float HudWideScreenScale()
     if (CSprite2d::ms_bCentred43)
         return 1.0f;
 
-    const float scale = CDraw::GetWideScreenScale();
+    const float scale = CDraw::GetScreenScale();
     return scale > 1.0f ? scale : 1.0f;
 }

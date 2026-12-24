@@ -981,6 +981,9 @@
     <ClCompile Include="..\..\src\Game\Renderer\font.cpp">
       <Filter>src\Game\Renderer</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\src\Game\Renderer\Ps2Picture.cpp">
+      <Filter>src\Game\Renderer</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\src\Game\Renderer\PadGlyphs.cpp">
       <Filter>src\Game\Renderer</Filter>
     </ClCompile>
@@ -2174,6 +2177,9 @@
       <Filter>src\Game\Renderer</Filter>
     </ClInclude>
     <ClInclude Include="..\..\src\Game\Renderer\font.h">
+      <Filter>src\Game\Renderer</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\src\Game\Renderer\Ps2Picture.h">
       <Filter>src\Game\Renderer</Filter>
     </ClInclude>
     <ClInclude Include="..\..\src\Game\Renderer\PadGlyphs.h">

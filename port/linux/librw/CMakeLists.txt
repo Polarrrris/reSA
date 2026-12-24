@@ -26,7 +26,7 @@ if(use_rwvk)
   foreach(unit IN ITEMS core warm host world bcastc material frame stream worker pass screen mesh post vma)
     list(APPEND host_units "${reader_root}/src/vulkan/vk${unit}.cpp")
   endforeach()
-  foreach(unit IN ITEMS device queue texture pipelines cache draw)
+  foreach(unit IN ITEMS device queue texture pipelines cache draw picture)
     list(APPEND host_units "${reader_root}/src/vulkan/hosted/${unit}.cpp")
   endforeach()
   # The system's Vulkan headers come first: they may know extensions that the fork's don't (VK_EXT_present_timing),

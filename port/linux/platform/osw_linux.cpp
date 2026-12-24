@@ -63,6 +63,8 @@
 #include "Control/replay.h"
 #include "Audio/AudioEngine.h"
 #include "Renderer/PostEffects.h"
+#include "Renderer/Streaming.h"
+#include "Renderer/weather.h"
 
 // ---- osw.cpp's globals that other units read (osw.h, win.h) ----
 
@@ -2274,3 +2276,23 @@ int32 MenuGetNumDisplays() { return PortWindowGetNumDisplays(); }
 int32 MenuGetDisplayInUse() { return displayInUse; }
 void MenuGetDisplayName(int32 Display, char *pName, int32 Size) { PortWindowGetDisplayName(Display, pName, Size); }
 void MenuSetDisplay(int32 Display) { PortSettingsSetInt(SETTINGS_SECTION, "Display", Display); }
+
+// A test pad file's "place" (window_sdl2.cpp)
+void PortTestPlace(const char *text)
+{
+    CVector place;
+    float heading;
+    int hour, weather;
+    CPed *player = FindPlayerPed();
+    if (!player || sscanf(text, "%f %f %f %f %d %d", &place.x, &place.y, &place.z, &heading, &hour, &weather) != 6)
+        return;
+    CGame::currArea = 0;
+    CStreaming::LoadScene(place);
+    CStreaming::LoadSceneCollision(place);
+    player->Teleport(place, true);
+    player->SetHeading(heading);
+    CClock::SetGameClock((uint8)hour, 0, 0);
+    CWeather::ForceWeatherNow((Int16)weather);
+    TheCamera.SetCameraDirectlyBehindForFollowPed_CamOnAString();
+    TheCamera.RestoreWithJumpCut();
+}

@@ -45,6 +45,7 @@ public:
     // The screen's width to height over 4:3's (16:9 1.333, 21:9 1.75, 32:9 2.667, 5:4 0.9375): how much wider than
     // 4:3's the horizontal view is, in tangent
     static float GetWideScreenScale();
+    static float GetScreenScale();
     // libGTASA's DWARF declares it here (Draw.h:57) and nothing has code for it; PC's copy is Main.obj's 53d480,
     // `ret`, ahead of Main.cpp's own copies as a precompiled record this early is (pch7)
     static void InitialiseFog() {}

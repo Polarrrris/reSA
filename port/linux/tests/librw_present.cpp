@@ -16,6 +16,7 @@ void rwvkSelectTarget(RwvkTarget *target, bool force)
     trace += 'D';
 }
 void PortRendererSetSwapFlags(RwInt32 value) { assert(value == flags); trace += 'F'; }
+void PortTakePs2Options() { trace += 'P'; }
 extern "C" int PortSmoothGradients() { trace += 'G'; return smooth ? 2 : 0; }
 void PortRendererSetSmoothGradients(bool value) { assert(value == smooth); trace += 'S'; }
 void rwvkFinish() { trace += '|'; }
@@ -34,7 +35,7 @@ int main()
         for (int left = 2; left >= 0; --left) {
             trace.clear();
             assert(PortShowRaster(NULL, NULL, flags));
-            assert(trace == (left ? "|D" : "|FGSVD") && skipFrame == (left ? left - 1 : 0));
+            assert(trace == (left ? "|D" : "|FGSPVD") && skipFrame == (left ? left - 1 : 0));
         }
     }
     puts("24 frame transitions passed");

@@ -11,6 +11,7 @@
 #include "color.h"
 #include "clouds.h"
 #include "Sprite.h"
+#include "Ps2Picture.h"
 #include "../Core/TimeCycle.h"
 // specialfx.h isn't in the unit's precompiled header (precompiled_vtimer.h): its line is where the original's run has
 // CSpecialFX::TriggerCameraFlash's copy (700c60), after CTimeCycle::GetHighLightMinIntensity
@@ -1827,6 +1828,33 @@ void CPostEffects::SetFilterMainColour(RwRaster *pRaster, RwRGBA colour)
     RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDINVSRCALPHA);
 }
 
+// The menu's PS2 Colour Tone (not PC's, docs/ps2-picture.md): the same two colours at the PlayStation 2's scale, where 128
+// is a colour's 1.0, and in place of the picture. PC, whose 255 is 1.0, adds them to it: as bright, half as tinted.
+// Worked out, not compared with a PlayStation 2 yet. Drawn in as many passes as the strongest channel needs
+static void Ps2ColourFilter(const RwRGBA &col1, const RwRGBA &col2)
+{
+    const float alpha1 = col1.alpha / 255.0f, alpha2 = col2.alpha / 255.0f;
+    Int32 left[3];
+    left[0] = (col1.red * alpha1 + col2.red * alpha2) * 255.0f / 128.0f + 0.5f;
+    left[1] = (col1.green * alpha1 + col2.green * alpha2) * 255.0f / 128.0f + 0.5f;
+    left[2] = (col1.blue * alpha1 + col2.blue * alpha2) * 255.0f / 128.0f + 0.5f;
+
+    RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDZERO);
+    do
+    {
+        Int32 now[3];
+        for (Int32 i = 0; i < 3; i++)
+        {
+            now[i] = MIN(left[i], 255);
+            left[i] -= now[i];
+        }
+        for (Int32 i = 0; i < PE_QUAD_NUM_VERTICES; i++)
+            RwIm2DVertexSetIntRGBA(&pe_vertex[i], now[0], now[1], now[2], 255);
+        RwIm2DRenderIndexedPrimitive(rwPRIMTYPETRILIST, pe_vertex, PE_QUAD_NUM_VERTICES, pe_index, PE_QUAD_NUM_INDICES);
+        RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDONE);
+    } while (left[0] > 0 || left[1] > 0 || left[2] > 0);
+}
+
 void CPostEffects::ColourFilter(RwRGBA col1, RwRGBA col2)
 {
     RwRenderStateSet(rwRENDERSTATETEXTUREFILTER, (void *)rwFILTERNEAREST);
@@ -1838,17 +1866,22 @@ void CPostEffects::ColourFilter(RwRGBA col1, RwRGBA col2)
     RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDSRCALPHA);
     RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDONE);
 
-    RwIm2DVertexSetIntRGBA(&pe_vertex[0], col1.red, col1.green, col1.blue, col1.alpha);
-    RwIm2DVertexSetIntRGBA(&pe_vertex[1], col1.red, col1.green, col1.blue, col1.alpha);
-    RwIm2DVertexSetIntRGBA(&pe_vertex[2], col1.red, col1.green, col1.blue, col1.alpha);
-    RwIm2DVertexSetIntRGBA(&pe_vertex[3], col1.red, col1.green, col1.blue, col1.alpha);
-    RwIm2DRenderIndexedPrimitive(rwPRIMTYPETRILIST, pe_vertex, PE_QUAD_NUM_VERTICES, pe_index, PE_QUAD_NUM_INDICES);
+    if (CPs2Picture::GetSetting(PS2_SETTING_COLOUR_TONE) != 0)
+        Ps2ColourFilter(col1, col2);
+    else
+    {
+        RwIm2DVertexSetIntRGBA(&pe_vertex[0], col1.red, col1.green, col1.blue, col1.alpha);
+        RwIm2DVertexSetIntRGBA(&pe_vertex[1], col1.red, col1.green, col1.blue, col1.alpha);
+        RwIm2DVertexSetIntRGBA(&pe_vertex[2], col1.red, col1.green, col1.blue, col1.alpha);
+        RwIm2DVertexSetIntRGBA(&pe_vertex[3], col1.red, col1.green, col1.blue, col1.alpha);
+        RwIm2DRenderIndexedPrimitive(rwPRIMTYPETRILIST, pe_vertex, PE_QUAD_NUM_VERTICES, pe_index, PE_QUAD_NUM_INDICES);
 
-    RwIm2DVertexSetIntRGBA(&pe_vertex[0], col2.red, col2.green, col2.blue, col2.alpha);
-    RwIm2DVertexSetIntRGBA(&pe_vertex[1], col2.red, col2.green, col2.blue, col2.alpha);
-    RwIm2DVertexSetIntRGBA(&pe_vertex[2], col2.red, col2.green, col2.blue, col2.alpha);
-    RwIm2DVertexSetIntRGBA(&pe_vertex[3], col2.red, col2.green, col2.blue, col2.alpha);
-    RwIm2DRenderIndexedPrimitive(rwPRIMTYPETRILIST, pe_vertex, PE_QUAD_NUM_VERTICES, pe_index, PE_QUAD_NUM_INDICES);
+        RwIm2DVertexSetIntRGBA(&pe_vertex[0], col2.red, col2.green, col2.blue, col2.alpha);
+        RwIm2DVertexSetIntRGBA(&pe_vertex[1], col2.red, col2.green, col2.blue, col2.alpha);
+        RwIm2DVertexSetIntRGBA(&pe_vertex[2], col2.red, col2.green, col2.blue, col2.alpha);
+        RwIm2DVertexSetIntRGBA(&pe_vertex[3], col2.red, col2.green, col2.blue, col2.alpha);
+        RwIm2DRenderIndexedPrimitive(rwPRIMTYPETRILIST, pe_vertex, PE_QUAD_NUM_VERTICES, pe_index, PE_QUAD_NUM_INDICES);
+    }
 
     RwRenderStateSet(rwRENDERSTATETEXTUREFILTER, (void *)rwFILTERLINEAR);
     RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)TRUE);

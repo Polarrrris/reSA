@@ -72,6 +72,8 @@ enum
     // Restore Defaults
     SCR_DISPLAY_SUBTITLES,
     SCR_DEFAULT_SUBTITLES,
+    // not PC's: Advanced's (Graphics') PS2 Graphics page (Ps2Picture.h)
+    SCR_DISPLAY_PS2,
     NUM_MENU_SCREENS,  // real name unknown: the tables' size
 };
 
@@ -195,6 +197,17 @@ enum
     MENUOPT_SUBTITLE_OPACITY,
     // Display's Screen page's Start-up Window row, Show or Skip (Frontend_PC.cpp's GetSkipDeviceWindow), not PC's
     MENUOPT_STARTUP_WINDOW,
+    // the PS2 Graphics page's rows, not PC's: ePs2Setting's, in its order (Ps2Picture.h), and Like the Original PS2
+    MENUOPT_PS2_GRAPHICS,
+    MENUOPT_PS2_COLOUR_TONE,
+    MENUOPT_PS2_RESOLUTION,
+    MENUOPT_PS2_SHAPE,
+    MENUOPT_PS2_SOFTENING,
+    MENUOPT_PS2_SCALING,
+    MENUOPT_PS2_COLOURS16,
+    MENUOPT_PS2_ALPHA_TEST,
+    MENUOPT_PS2_SHARP_HUD,
+    MENUOPT_PS2_ORIGINAL,
 };
 
 // what a menu entry shows (sMenuEntry's m_nTextType): Android's up to the slots. PC has no SLOTAUTO and CP slots,

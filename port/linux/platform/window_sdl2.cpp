@@ -287,6 +287,12 @@ void StartTestPads()
         fprintf(stderr, "test pad: %s: %s\n", path, strerror(errno));
 }
 
+// "place <x> <y> <z> <heading> <hour> <weather>": the player there, at that hour in that weather (osw_linux.cpp's), for
+// pictures of the same place to compare
+}
+void PortTestPlace(const char *text);
+namespace {
+
 pthread_mutex_t screenshotLock = PTHREAD_MUTEX_INITIALIZER;
 std::string screenshotPath;
 
@@ -367,6 +373,8 @@ void ReadTestPad()
             }
             else if (fields >= 1 && !strcmp(what, "key"))
                 PushTestKey(line.c_str());
+            else if (fields >= 1 && !strcmp(what, "place"))
+                PortTestPlace(line.c_str() + strlen("place"));
             else if (fields >= 2 && !strcmp(what, "mode"))
                 testMode = which;
             else if (fields == 3 && !strcmp(what, "mouse")) {

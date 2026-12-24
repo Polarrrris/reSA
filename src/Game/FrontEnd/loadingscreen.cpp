@@ -126,7 +126,7 @@ void CLoadingScreen::RenderSplash()
     // Widescreen (#5554): the splashes are 4:3 art, drawn as PC drew them on a 4:3 screen in the middle (CSprite2d's
     // 2D transform, as the loading bar's) with black at the sides; the sides being black, a fade from or to black
     // covers the middle only
-    if (CDraw::GetWideScreenScale() > 1.0f)
+    if (CDraw::GetScreenScale() > 1.0f)
     {
         CSprite2d::DrawRect(ScreenRect, CRGBA(0, 0, 0, 255));
         RwRenderStateSet(rwRENDERSTATETEXTUREADDRESS, (void *)rwTEXTUREADDRESSCLAMP);

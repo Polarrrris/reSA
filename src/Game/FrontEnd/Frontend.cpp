@@ -8,6 +8,7 @@
 // ahead of what brings in handlingMgr.h, as the original's .bss has Camera.h's MIN_HORIZONTAL_ACCEL first
 #include "../Core/Camera.h"
 #include "Menus.h"
+#include "../Renderer/Ps2Picture.h"
 #include "loadingscreen.h"  // Display > Other's Skip Intro row (#5683)
 int32 AntiAliasingInUse();  // Frontend_PC.cpp's: the Antialiasing row's value in use (#5683)
 #include "../Audio/AEAudioUtility.h"
@@ -504,6 +505,7 @@ void CMenuManager::DrawBackground()
     case SCR_DISPLAY_OTHER:
     case SCR_DISPLAY_HUD:  // Display's HUD page, and Interface's Subtitles page
     case SCR_DISPLAY_SUBTITLES:
+    case SCR_DISPLAY_PS2:
         backgroundToDraw = SPRITEI_MENU_BACKGROUND7;
         break;
     default:
@@ -1224,6 +1226,26 @@ void CMenuManager::DrawStandardMenus(bool8 DrawingCurrentScreen)
                 pExtraString = TheText.Get((char *)BackgroundKeys[GetSubtitleSetting(SUBTITLE_SETTING_BACKGROUND)]);
                 break;
             }
+            case MENUOPT_PS2_GRAPHICS:
+            case MENUOPT_PS2_COLOUR_TONE:
+            case MENUOPT_PS2_RESOLUTION:
+            case MENUOPT_PS2_SHAPE:
+            case MENUOPT_PS2_SOFTENING:
+            case MENUOPT_PS2_SCALING:
+            case MENUOPT_PS2_COLOURS16:
+            case MENUOPT_PS2_ALPHA_TEST:
+            case MENUOPT_PS2_SHARP_HUD:
+            {
+                const int32 Setting = aScreens[CurrentScreen].m_aEntries[OptionLoop].m_nAction - MENUOPT_PS2_GRAPHICS;
+                pExtraString = TheText.Get((char *)CPs2Picture::GetSettingText(Setting));
+                // a renderer that can't draw the picture: dark, as Mip Mapping's where it can't change
+                if (!CPs2Picture::IsAvailable() && Setting != PS2_SETTING_COLOUR_TONE)
+                {
+                    pExtraString = TheText.Get("FEM_OFF");
+                    CFont::SetColor(CRGBA(14, 30, 47, 255));
+                }
+                break;
+            }
             case MENUOPT_MENU_STYLE:
                 // Display's Menu Style row (#5680): "PS2" or "PC", the same in every language, so with no GXT key
                 AsciiToGxtChar(GetMenuStylePS2() ? "PS2" : "PC", PrintString);
@@ -1602,6 +1624,7 @@ void CMenuManager::DrawStandardMenus(bool8 DrawingCurrentScreen)
     case SCR_DISPLAY_OTHER:
     case SCR_DISPLAY_HUD:  // Display's HUD page, and Interface's Subtitles page
     case SCR_DISPLAY_SUBTITLES:
+    case SCR_DISPLAY_PS2:
         // not on the PlayStation 2 menu style's pages (#5680), which have the PS2's helper text (Frontend_PS2.cpp),
         // but its Display pages' apply and defaults messages (#5683), which are PC's rows' own
         if (!PS2IsPage(CurrentScreen) && (!PS2IsSubPage(CurrentScreen) || CurrentHelperMessage != HELPER_NONE))

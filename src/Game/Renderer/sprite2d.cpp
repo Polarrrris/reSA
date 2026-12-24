@@ -12,6 +12,7 @@
 #include "../skeleton/skeleton.h"
 // the original's file works out Camera.h's constants at startup (855340, #383)
 #include "../Core/Camera.h"
+#include "Ps2Picture.h"
 
 // The numbers left bare in this file (#4452) are the immediate-mode quads' and triangles' geometry: 4 vertices (6
 // indices) a quad, the corners as subscripts, 0.0009765625f and 1.0009765625f texture coordinates (1/1024 past the
@@ -42,7 +43,7 @@ bool CSprite2d::ms_bCentred43;
 // the 4:3 box: its x scale and its left edge, 1 and 0 on a screen no wider than 4:3
 static void Centred43Box(float &scale, float &offset)
 {
-    const float wide = CDraw::GetWideScreenScale();
+    const float wide = CDraw::GetScreenScale();
     scale = 1.0f;
     offset = 0.0f;
     if (wide > 1.0f)
@@ -82,7 +83,7 @@ void CSprite2d::SetHudAnchor(int32 Across, int32 Down, float Scale)
     // screen's middle is the box's)
     const float anchorX = RsGlobal.screenWidth * Across * 0.5f;
     const float anchorY = RsGlobal.screenHeight * Down * 0.5f;
-    const float placeX = GetHudWidescreen() ? anchorX : boxOffset + anchorX * boxScale;
+    const float placeX = GetHudWidescreen() && !CPs2Picture::Is43() ? anchorX : boxOffset + anchorX * boxScale;
 
     ms_fScreenXScale = boxScale * scale;
     ms_fScreenXOffset = placeX - anchorX * ms_fScreenXScale;

@@ -33,6 +33,7 @@ const int32 SETTINGS_FILE_VERSION = 6;
 #include "hud.h"  // Display > Interface > Subtitles' settings
 #include "../Renderer/PostEffects.h"
 #include "../Renderer/sprite2d.h"
+#include "../Renderer/Ps2Picture.h"
 #include "../SaveLoad/GenericGameStorage.h"
 #include "../SaveLoad/pcsave.h"
 #include "../Text/text.h"
@@ -431,6 +432,8 @@ void CMenuManager::LoadSettings()
     GetVerticalSync();
     GetSmoothGradients();
     GetFramePacing();
+    for (int32 i = 0; i < PS2_SETTING_COUNT; i++)
+        CPs2Picture::GetSetting(i);
 
     // The settings as they are (the constructor's defaults), and each one sa.ini has and can read in their place (one
     // it can't read is said, and keeps its default). PC took gta_sa.set's whole once its check bytes were right, else
@@ -1172,6 +1175,25 @@ bool8 CMenuManager::ProcessPCMenuOptions(int8 LeftRight, bool8 EnterMenuOption)
         break;
     case MENUOPT_SUBTITLE_OPACITY:
         ChangeSubtitleSetting(SUBTITLE_SETTING_OPACITY, LeftRight < 0 ? -1 : 1);
+        break;
+    // the PS2 Graphics page's: kept in sa.ini at once, and drawn so from the next frame
+    case MENUOPT_PS2_GRAPHICS:
+    case MENUOPT_PS2_RESOLUTION:
+    case MENUOPT_PS2_SHAPE:
+    case MENUOPT_PS2_SOFTENING:
+    case MENUOPT_PS2_SCALING:
+    case MENUOPT_PS2_COLOURS16:
+    case MENUOPT_PS2_ALPHA_TEST:
+    case MENUOPT_PS2_SHARP_HUD:
+        if (!CPs2Picture::IsAvailable())
+            break;
+        // fall through
+    case MENUOPT_PS2_COLOUR_TONE:
+        CPs2Picture::ChangeSetting(aScreens[CurrentScreen].m_aEntries[CurrentOption].m_nAction - MENUOPT_PS2_GRAPHICS,
+                                   LeftRight < 0 ? -1 : 1);
+        break;
+    case MENUOPT_PS2_ORIGINAL:
+        CPs2Picture::SetLikeOriginal();
         break;
     case MENUOPT_ONOFF_VIBRATION:
         SetVibration(!m_PrefsUseVibration);  // the pad's vibration (#5638), kept in sa.ini
@@ -3133,9 +3155,9 @@ void CMenuManager::UserInput()
 
     // the 4:3 front end in the middle (#5554, drawMenu): the pointer's place on PC's stretched
     // screen the menus are laid out on
-    if (CDraw::GetWideScreenScale() > 1.0f)
-        MousePosX = (Int32)((WinMousePosX - RsGlobal.screenWidth * (1.0f - 1.0f / CDraw::GetWideScreenScale()) * 0.5f) *
-                            CDraw::GetWideScreenScale());
+    if (CDraw::GetScreenScale() > 1.0f)
+        MousePosX = (Int32)((WinMousePosX - RsGlobal.screenWidth * (1.0f - 1.0f / CDraw::GetScreenScale()) * 0.5f) *
+                            CDraw::GetScreenScale());
 
     if (MousePosX < 0)
         MousePosX = 0;
@@ -3337,7 +3359,7 @@ void CMenuManager::UserInput()
             CurrentScreen == SCR_CONTROLLER_MOUSESETTINGS || CurrentScreen == SCR_PS2_CONTROLS ||
             CurrentScreen == SCR_DISPLAY_SCREEN || CurrentScreen == SCR_DISPLAY_INTERFACE ||
             CurrentScreen == SCR_DISPLAY_OTHER || CurrentScreen == SCR_DISPLAY_HUD ||
-            CurrentScreen == SCR_DISPLAY_SUBTITLES)
+            CurrentScreen == SCR_DISPLAY_SUBTITLES || CurrentScreen == SCR_DISPLAY_PS2)
         {
             switch (aScreens[CurrentScreen].m_aEntries[CurrentOption].m_nAction)
             {
