@@ -145,8 +145,8 @@ void nativeTexture(Out &out, const Chunk &texture)
         const uint32_t bytes = (pixels.u32(at + 64) & 0x7fff) * 16;
         const View from = pixels.part(at + 80, bytes);
         at += 80 + bytes;
-        // Small ones have the size of the smallest transfer.
-        const uint32_t sentW = depth == 32 ? w : std::max(w, 16u);
+        // Small ones have the size of the smallest transfer: 16 pixels of 16 bits or 8 of 32.
+        const uint32_t sentW = depth == 32 ? w : std::max(w, depth == 4 ? 32u : 16u);
         uint32_t logw = 0;
         while (1u << logw < sentW) ++logw;
         const uint32_t mask = (4u << logw) - 1;
