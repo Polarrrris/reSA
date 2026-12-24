@@ -22,6 +22,20 @@ void Picture(int begin)
     if (begin) rwvkBeginPicture();
     else rwvkEndPicture();
 }
+void Pass(const CPs2Pass *pass)
+{
+    RwvkConsolePass p = {};
+    p.kind = pass->Kind == PS2_PASS_FILTER ? RWVK_CONSOLE_FILTER : pass->Kind == PS2_PASS_GLOW ? RWVK_CONSOLE_GLOW : RWVK_CONSOLE_HAZE;
+    memcpy(p.color1, pass->Colour1, sizeof(p.color1));
+    memcpy(p.color2, pass->Colour2, sizeof(p.color2));
+    p.limit = pass->Limit;
+    p.strength = pass->Strength;
+    p.size[0] = p.size[1] = pass->RenderSize;
+    p.size[2] = p.size[3] = pass->ScanSize;
+    p.count = pass->NumParticles;
+    memcpy(p.sprites, pass->Particles, sizeof(pass->Particles));
+    rwvkConsolePass(p);
+}
 
 void Settings(RwvkSettings *now)
 {
@@ -134,7 +148,7 @@ bool PortRendererOpen()
     // Opened again after a close: the commands already run on this thread.
     if (rwvkRendererIsOpen()) return true;
     PortRendererReadSettings();
-    PortSetPs2Picture(Picture);
+    PortSetPs2Picture(Picture, Pass);
     PortTakePs2Options();
     if (!OpenRenderer()) return false;
     PortPrepareMeshes();

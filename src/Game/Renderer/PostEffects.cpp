@@ -1154,6 +1154,12 @@ void CPostEffects::HeatHazeFX(float fIntensity, bool bAlphaMaskMode)
     else
         m_bHeatHazeMaskModeTest = false;
 
+    if (!bAlphaMaskMode && CPs2Picture::IsDrawing())
+    {
+        CPs2Picture::HeatHaze(fIntensity);
+        return;
+    }
+
     if (fIntensity < 0.0f)
         fIntensity = 0.0f;
     if (fIntensity > 1.0f)
@@ -1907,6 +1913,11 @@ void CPostEffects::Ps2Glow(Int32 intensityLimit)
     static RwRaster *pGlowRaster;  // the corner's copy
     const Int32 width = RsGlobal.screenWidth / 4, height = RsGlobal.screenHeight / 4;
 
+    if (CPs2Picture::IsDrawing())
+    {
+        CPs2Picture::Glow(intensityLimit);
+        return;
+    }
     if (pGlowRaster && (RwRasterGetWidth(pGlowRaster) != width || RwRasterGetHeight(pGlowRaster) != height))
     {
         RwRasterDestroy(pGlowRaster);
@@ -1972,7 +1983,9 @@ void CPostEffects::ColourFilter(RwRGBA col1, RwRGBA col2)
     RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDSRCALPHA);
     RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDONE);
 
-    if (CPs2Picture::GetSetting(PS2_SETTING_COLOUR_TONE) != 0)
+    if (CPs2Picture::GetSetting(PS2_SETTING_COLOUR_TONE) != 0 && CPs2Picture::IsDrawing())
+        CPs2Picture::ColourFilter(col1, col2);
+    else if (CPs2Picture::GetSetting(PS2_SETTING_COLOUR_TONE) != 0)
         Ps2ColourFilter(col1, col2);
     else
     {

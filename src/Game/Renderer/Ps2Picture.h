@@ -38,9 +38,30 @@ struct CPs2PictureOptions
     bool Light;  // enabled or not: buildings' light on all of them, and up to twice a texture's own colour
     float Aspect;  // 0: the whole screen
 };
-// A renderer that can draw the picture gives its function as it opens: 1 begins it, 0 ends it. Without one, only the
-// colour tone works
-extern "C" void PortSetPs2Picture(void (*pPicture)(int bBegin));
+// One of the console's own passes over the finished scene, as in its GS commands: 640x448 pixels from the top left, 128 is
+// a colour's 1.0
+enum
+{
+    PS2_PASS_FILTER,
+    PS2_PASS_GLOW,
+    PS2_PASS_HEAT_HAZE
+};
+#define PS2_SCREEN_WIDTH 640
+#define PS2_SCREEN_HEIGHT 448
+#define NUM_PS2_HEAT_HAZE_PARTICLES 120
+struct CPs2Pass
+{
+    int32 Kind;
+    int32 Colour1[3], Colour2[3];  // the filter's
+    int32 Limit;  // the glow's
+    int32 Strength;  // the second colour's, the glow's or the haze's
+    int32 RenderSize, ScanSize;  // the haze's squares, and what each shows of the scene
+    int32 NumParticles;
+    int16 Particles[NUM_PS2_HEAT_HAZE_PARTICLES][4];  // x and y of both
+};
+// A renderer that can draw the picture gives its functions as it opens: 1 begins it, 0 ends it, and the passes in between.
+// Without them, only the colour tone works
+extern "C" void PortSetPs2Picture(void (*pPicture)(int bBegin), void (*pPass)(const CPs2Pass *pPass));
 extern "C" void PortGetPs2Options(CPs2PictureOptions *pOptions);
 
 // The console's light, measured or its stream.ini's
@@ -74,6 +95,12 @@ public:
     static bool Is43();
     // and is being drawn, on the whole of the screen's coordinates: the renderer narrows it
     static bool IsDrawing43() { return ms_bDrawing43; }
+    static bool IsDrawing() { return ms_bDrawing; }
+
+    // while it is drawn: CPostEffects' colour filter, glow and heat haze as the console does them
+    static void ColourFilter(const RwRGBA &col1, const RwRGBA &col2);
+    static void Glow(int32 limit);
+    static void HeatHaze(float intensity);
 
     static void Begin();
     static void EndScene();  // the end, if the HUD is drawn sharp

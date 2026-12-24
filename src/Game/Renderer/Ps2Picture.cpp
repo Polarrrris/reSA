@@ -1,6 +1,8 @@
 #include "Ps2Picture.h"
 #include "Draw.h"
 #include "../Core/TimeCycle.h"
+#include "../Core/Timer.h"
+#include "../Core/General.h"
 #include "../FrontEnd/Frontend.h"
 #include "../skeleton/skeleton.h"
 #include "../win/osw.h"
@@ -26,7 +28,7 @@ static Ps2Setting Ps2Settings[PS2_SETTING_COUNT] = {
     {"PS2Shape", 2, 1, 1, {"PS2_S0", "PS2_S1", NULL}, -1},
     {"PS2Softening", 2, 1, 1, {"FEM_OFF", "FEM_ON", NULL}, -1},
     {"PS2SharpScaling", 2, 0, 0, {"PS2_C0", "PS2_C1", NULL}, -1},
-    {"PS2Colours16Bit", 2, 0, 0, {"FEM_OFF", "FEM_ON", NULL}, -1},
+    {"PS2Colours16Bit", 2, 0, 1, {"FEM_OFF", "FEM_ON", NULL}, -1},
     {"PS2AlphaTest", 2, 1, 1, {"FEM_OFF", "FEM_ON", NULL}, -1},
     {"PS2SharpHUD", 2, 1, 1, {"FEM_OFF", "FEM_ON", NULL}, -1},
     {"PS2Glow", 2, 1, 1, {"FEM_OFF", "FEM_ON", NULL}, -1},
@@ -35,6 +37,7 @@ static Ps2Setting Ps2Settings[PS2_SETTING_COUNT] = {
 };
 
 static void (*gpPicture)(int bBegin);
+static void (*gpPass)(const CPs2Pass *pPass);
 bool CPs2Picture::ms_bDrawing;
 bool CPs2Picture::ms_bDrawing43;
 
@@ -114,7 +117,81 @@ void CPs2Picture::EndHud()
     ms_bDrawing43 = false;
 }
 
-extern "C" void PortSetPs2Picture(void (*pPicture)(int bBegin)) { gpPicture = pPicture; }
+void CPs2Picture::ColourFilter(const RwRGBA &col1, const RwRGBA &col2)
+{
+    CPs2Pass pass = {PS2_PASS_FILTER};
+    pass.Colour1[0] = col1.red;
+    pass.Colour1[1] = col1.green;
+    pass.Colour1[2] = col1.blue;
+    pass.Colour2[0] = col2.red;
+    pass.Colour2[1] = col2.green;
+    pass.Colour2[2] = col2.blue;
+    pass.Strength = col2.alpha;  // CTimeCycle::UsePs2Alphas's
+    gpPass(&pass);
+}
+
+void CPs2Picture::Glow(int32 limit)
+{
+    CPs2Pass pass = {PS2_PASS_GLOW};
+    pass.Limit = limit;
+    pass.Strength = 17;
+    gpPass(&pass);
+}
+
+// CPostEffects::HeatHazeFX's squares in the console's numbers: 120 instead of PC's 180, and the console's pixels
+void CPs2Picture::HeatHaze(float intensity)
+{
+    const int32 renderSize = 50, scanSize = 47, minSpeed = 12, maxSpeed = 18, strength = 40;
+    const int32 shift = (renderSize - scanSize) / 2;
+    static int32 X[NUM_PS2_HEAT_HAZE_PARTICLES], Y[NUM_PS2_HEAT_HAZE_PARTICLES], Speed[NUM_PS2_HEAT_HAZE_PARTICLES];
+    static float Fraction[NUM_PS2_HEAT_HAZE_PARTICLES];  // of a pixel, left over from the frames before
+    static bool bMade;
+    CPs2Pass pass = {PS2_PASS_HEAT_HAZE};
+    pass.Strength = strength * MAX(0.0f, MIN(intensity, 1.0f)) + 0.5f;
+    pass.RenderSize = renderSize;
+    pass.ScanSize = scanSize;
+    pass.NumParticles = NUM_PS2_HEAT_HAZE_PARTICLES;
+    for (int32 i = 0; i < NUM_PS2_HEAT_HAZE_PARTICLES; i++)
+    {
+        if (!bMade || Y[i] < 0)
+        {
+            X[i] = CGeneral::GetRandomNumberInRange(0, PS2_SCREEN_WIDTH - scanSize);
+            Y[i] = bMade ? PS2_SCREEN_HEIGHT - scanSize
+                         : CGeneral::GetRandomNumberInRange(0, PS2_SCREEN_HEIGHT - scanSize);
+            Speed[i] = CGeneral::GetRandomNumberInRange(minSpeed, maxSpeed);
+        }
+        int32 scan[2] = {X[i], Y[i]};
+        const int32 most[2] = {PS2_SCREEN_WIDTH - renderSize, PS2_SCREEN_HEIGHT - renderSize};
+        for (int32 j = 0; j < 2; j++)
+        {
+            int32 render = scan[j] - shift;
+            if (render < 0)
+            {
+                render = 0;
+                scan[j] += shift;
+            }
+            if (render > most[j])
+            {
+                render = most[j];
+                scan[j] -= shift;
+            }
+            pass.Particles[i][j] = render;
+            pass.Particles[i][j + 2] = scan[j];
+        }
+        const float rise = Speed[i] * (CTimer::GetTimeStep() * 0.5f) + Fraction[i];
+        const int32 whole = rise;
+        Fraction[i] = rise - whole;
+        Y[i] -= whole;
+    }
+    bMade = true;
+    gpPass(&pass);
+}
+
+extern "C" void PortSetPs2Picture(void (*pPicture)(int bBegin), void (*pPass)(const CPs2Pass *pPass))
+{
+    gpPicture = pPicture;
+    gpPass = pPass;
+}
 
 extern "C" void PortGetPs2Options(CPs2PictureOptions *pOptions)
 {

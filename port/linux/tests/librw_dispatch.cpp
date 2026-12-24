@@ -48,7 +48,7 @@ void testScreen()
     };
     bad([](RwvkScreen &v) { v.primitive = 0; });
     bad([](RwvkScreen &v) { v.primitive = 6; });
-    bad([](RwvkScreen &v) { v.flags = 4; });
+    bad([](RwvkScreen &v) { v.flags = RWVK_SCREEN_VARIANTS; });
     bad([](RwvkScreen &v) { v.vertices = nullptr; });
     bad([](RwvkScreen &v) { v.vertexCount = 0; });
     bad([](RwvkScreen &v) { v.indices = nullptr; });
@@ -209,10 +209,40 @@ void testMesh()
 }
 }
 
+// The PlayStation 2's passes: a copy of the record, and only what the shader's arrays hold.
+RwvkConsolePass received;
+void testConsolePass()
+{
+    RwvkDispatch target = {};
+    RwvkStream *s = rwvkStreamOpen(8192);
+    RwvkStreamRef r;
+    RwvkConsolePass p = {};
+    auto put = [&] { return rwvkStreamEnqueue(s, RWVK_CONSOLE_PASS, &p, sizeof(p), &r); };
+    p.kind = RWVK_CONSOLE_KINDS;
+    assert(put() == RWVK_STREAM_INVALID);
+    p.kind = RWVK_CONSOLE_HAZE;
+    p.count = 1;
+    assert(put() == RWVK_STREAM_INVALID); // Sprites without a size.
+    p.size[0] = p.size[1] = 50;
+    p.count = RWVK_CONSOLE_SPRITES + 1;
+    assert(put() == RWVK_STREAM_INVALID);
+    p.count = RWVK_CONSOLE_SPRITES;
+    p.sprites[RWVK_CONSOLE_SPRITES - 1][3] = -7;
+    assert(put() == RWVK_STREAM_OK);
+    p.sprites[RWVK_CONSOLE_SPRITES - 1][3] = 0;
+    assert(!rwvkStreamDrain(s, &target));
+    target.consolePass = [](const RwvkConsolePass *pass) { received = *pass; };
+    assert(rwvkStreamDrain(s, &target) && received.count == RWVK_CONSOLE_SPRITES && received.size[0] == 50 &&
+           received.sprites[RWVK_CONSOLE_SPRITES - 1][3] == -7);
+    RwvkStreamStats stats = {};
+    rwvkStreamClose(s, &stats);
+}
+
 int main()
 {
     testScreen();
     testMesh();
+    testConsolePass();
     RwvkDispatch target = {};
     target.state = stateTarget;
     target.texture = [](const RwvkTextureBinding *t) { assert(t->texture == &resource && t->slot == 2); ++textures; };
