@@ -147,14 +147,16 @@ float HudWideScreenScale();  // Draw.cpp: the screen's width over a 4:3 one's, a
 #define HUD_PLAYERINFO_ARMOUR_BAR_WIDTH 62.0f
 #define HUD_PLAYERINFO_BREATH_BAR_WIDTH 62.0f
 #define HUD_PLAYERINFO_WEAPON_Y 20.0f  // the weapon icon's top
-#define HUD_PLAYERINFO_WEAPON_ICON_WIDTH 47.0f
+// PC's icon is 47 wide, 47 x 62 pixels on a 4:3 screen (448 lines are 480 square pixels high), so its square picture was
+// squeezed. Here it's as wide as it's high, as re3's and reVC's, and grows to the left: its right edge stays
 #define HUD_PLAYERINFO_WEAPON_ICON_HEIGHT 58.0f
+#define HUD_PLAYERINFO_WEAPON_ICON_WIDTH (HUD_PLAYERINFO_WEAPON_ICON_HEIGHT * 480.0f / 448.0f)
 #define HUD_PLAYERINFO_AMMO_Y_OFFSET 43.0f  // the ammo count, below the weapon icon's top
 #define HUD_PLAYERINFO_PLAYER2_ARMOUR_Y 164.0f
 #define HUD_PLAYERINFO_PLAYER2_BREATH_Y (HUD_PLAYERINFO_PLAYER2_ARMOUR_Y + HUD_PLAYERINFO_BAR_HEIGHT + 6.0f)
 #define HUD_PLAYERINFO_PLAYER2_HEALTH_Y (HUD_PLAYERINFO_PLAYER2_BREATH_Y + HUD_PLAYERINFO_BAR_HEIGHT + 6.0f)
 #define HUD_PLAYERINFO_PLAYER2_WEAPON_Y 138.0f
-#define HUD_PLAYERINFO_PLAYER2_WEAPON_X_OFFSET 111.0f  // in pixels, unscaled
+#define HUD_PLAYERINFO_PLAYER2_WEAPON_X_OFFSET 126.0f  // in pixels, unscaled
 // the wanted stars, right to left from HUD_PLAYERINFO_WANTED_X
 #define HUD_PLAYERINFO_WANTED_X 29.0f
 #define HUD_PLAYERINFO_WANTED_Y 114.0f

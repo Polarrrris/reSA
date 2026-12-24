@@ -81,7 +81,7 @@ typedef enum
 #define HUD_SMALL_TEXT_SCALE_X 0.3f  // real name unknown
 #define HUD_SMALL_TEXT_SCALE_Y 0.7f  // real name unknown
 // the weapon icon's left, as a part of the screen's width, to the left of HUD_PLAYERINFO_RIGHT_MARGIN
-#define HUD_WEAPON_ICON_SCREEN_PART 0.17343046f  // real name unknown
+#define HUD_WEAPON_ICON_SCREEN_PART (0.17343046f + (HUD_PLAYERINFO_WEAPON_ICON_WIDTH - 47.0f) / DEFAULT_HUD_WIDTH)  // real name unknown
 
 // DrawVitalStats' window: its left (in pixels, unscaled), top (from the bottom), width and height, then the lines in it
 #define HUD_STATS_X 40.0f  // real name unknown

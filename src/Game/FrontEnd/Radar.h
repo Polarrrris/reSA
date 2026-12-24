@@ -18,11 +18,14 @@
 #define RADAR_MAP_HALF_WIDTH 3000.0f  // real name unknown; same as WORLD_HALF_SIZE (World.h), for Frontend.cpp
 
 // the radar's place on the 640 x 448 screen that SCALE_HUD_X and SCALE_HUD_Y scale from: its left edge, its top
-// as a distance up from the screen's bottom, and its size. Real names unknown: Android's radar is the touch widget's
+// as a distance up from the screen's bottom, and its size. Real names unknown: Android's radar is the touch widget's.
+// PC's is 94 x 76, 28 above the bottom: an ellipse on a 4:3 screen, whose 448 lines are 480 square pixels high. Here
+// it's a circle, 82 across and 40 from the left and the bottom in those square pixels, the place and size re3, reVC and
+// reLCS give it (the heights are times 448 / 480)
 #define RADAR_LEFT 40.0f  // real name unknown
-#define RADAR_TOP_FROM_BOTTOM 104.0f  // real name unknown
-#define RADAR_WIDTH 94.0f  // real name unknown
-#define RADAR_HEIGHT 76.0f  // real name unknown
+#define RADAR_TOP_FROM_BOTTOM ((40.0f + 82.0f) * 448.0f / 480.0f)  // real name unknown
+#define RADAR_WIDTH 82.0f  // real name unknown
+#define RADAR_HEIGHT (82.0f * 448.0f / 480.0f)  // real name unknown
 
 // CRadar::m_radarRange, in world units: on foot, zooming out with the vehicle's speed (or a plane's height / 200) from
 // RADAR_ZOOM_OUT_START to RADAR_ZOOM_OUT_END, and the frontend map's. Real names unknown: Android has the literals

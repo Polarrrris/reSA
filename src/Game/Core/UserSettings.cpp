@@ -311,7 +311,7 @@ const UserSettingsKey UserSettingsKeys[] = {
     {"Display", "RadarMode", "0 the map and blips, 1 the blips only, 2 off"},
     {"Display", "MapLegend", "0 or 1"},
     {"Display", "Widescreen", "PC's Widescreen row: kept, not used (the game is always widescreen)"},
-    {"Display", "HudAspect", "0 the HUD in a 4:3 box in the middle (the default), 1 at the screen's edges (Widescreen)"},
+    {"Display", "HudWidescreen", "1 the HUD at the screen's edges (the default), 0 in a 4:3 box in the middle"},
     {"Display", "HudScale", "The HUD's size in percent, 50 to 150 (100 the default); not the menus"},
     {"Display", "SubtitleSize", "The subtitles' size in percent, 50 to 200 (100 the default)"},
     {"Display", "SubtitleColour", "0 white (the default), 1 yellow, 2 cyan, 3 green, 4 orange, 5 pink"},
@@ -1147,7 +1147,7 @@ const NamedKey NamedKeys[] = {
     {"SmoothGradients", "Display", "SmoothGradients", false, NamedKey::BOOL, 0, 1, "1"},
     {"DrawDistanceToFog", "Display", "DrawDistanceToFog", false, NamedKey::BOOL, 0, 1, "1"},  // #5729
     {"PS2Menu", "Display", "PS2Menu", false, NamedKey::BOOL, 0, 1, "0"},
-    {"HudAspect", "Display", "HudAspect", false, NamedKey::BOOL, 0, 1, "0"},  // Display's HUD page
+    {"HudWidescreen", "Display", "HudWidescreen", false, NamedKey::BOOL, 0, 1, "1"},  // Display's HUD page
     {"HudScale", "Display", "HudScale", false, NamedKey::NUMBER, 50, 150, "100"},
     {"SubtitleSize", "Display", "SubtitleSize", false, NamedKey::NUMBER, 50, 200, "100"},
     {"SubtitleColour", "Display", "SubtitleColour", false, NamedKey::NUMBER, 0, 5, "0"},

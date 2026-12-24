@@ -31,7 +31,7 @@ mkdir -p profiles logs
 if [[ ! -d $GTASA_USER_DIR ]]; then
     mkdir -- "$GTASA_USER_DIR"
     if [[ $mode != original ]]; then
-        printf '[Display]\nHudAspect=1\n[Controls]\nControlMethod=1\n' > "$GTASA_USER_DIR/sa.ini"
+        printf '[Display]\nHudWidescreen=1\n[Controls]\nControlMethod=1\n' > "$GTASA_USER_DIR/sa.ini"
     fi
 fi
 log=$(mktemp "$here/logs/$mode-XXXXXX.log")

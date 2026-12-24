@@ -21,7 +21,7 @@ export GTASA_PORT_PLAY=1 GTASA_PORT_TRACE=1 GTASA_RENDERER=vulkan GTASA_LIBRW_VK
 mkdir "$GTASA_USER_DIR"
 smooth=${GTASA_TEST_SMOOTH:-1}
 [[ $smooth =~ ^[01]$ ]] || exit 2
-printf '[Display]\nHudAspect=1\nSmoothGradients=%s\n[Controls]\nControlMethod=1\n' "$smooth" > "$GTASA_USER_DIR/sa.ini"
+printf '[Display]\nHudWidescreen=1\nSmoothGradients=%s\n[Controls]\nControlMethod=1\n' "$smooth" > "$GTASA_USER_DIR/sa.ini"
 touch "$work/input"
 if [[ $scene == 1 ]]; then
     export GTASA_PORT_TEST_LIFECYCLE=1 GTASA_LIBRW_OBJECTS=${GTASA_LIBRW_OBJECTS:-1}
@@ -77,7 +77,7 @@ else
     grep -q 'back buffer written to' "$log"
 fi
 grep -Fx 'ControlMethod=1' "$GTASA_USER_DIR/sa.ini"
-grep -Fx 'HudAspect=1' "$GTASA_USER_DIR/sa.ini"
+grep -Fx 'HudWidescreen=1' "$GTASA_USER_DIR/sa.ini"
 grep -F 'pad glyphs: prompts for the pad' "$log"
 grep -F 'pad glyphs: prompts for the keyboard and mouse' "$log"
 grep -F 'Shutdown pool done' "$log"

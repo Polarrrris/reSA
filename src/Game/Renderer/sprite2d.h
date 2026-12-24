@@ -18,8 +18,8 @@
 // SetVerticesForSniper: the sniper scope's quads go this much behind the near screen z. Real name unknown
 #define SNIPER_SCREEN_Z_BIAS 1e-6f  // real name unknown
 
-// Display's HUD page's settings (Frontend_PC.cpp, sa.ini's [Display] HudAspect and HudScale): HUD Aspect Widescreen
-// (false: 4:3, the default) and HUD Scale in percent (50 to 150, 100 the default)
+// Display's HUD page's settings (Frontend_PC.cpp, sa.ini's [Display] HudWidescreen and HudScale): HUD Aspect Widescreen
+// (true, the default; false: 4:3) and HUD Scale in percent (50 to 150, 100 the default)
 bool8 GetHudWidescreen();
 int32 GetHudScalePercent();
 
@@ -53,7 +53,7 @@ public:
     static float SquareHeight(float width) { return width * ms_fScreenXScale / ms_fScreenYScale; }
     static void BeginCentred43();
     static void EndCentred43();
-    // Display > Interface's HUD Aspect and HUD Scale rows (#5554 follow-up; sa.ini's [Display] HudAspect and
+    // Display > Interface's HUD Aspect and HUD Scale rows (#5554 follow-up; sa.ini's [Display] HudWidescreen and
     // HudScale). Inside the transform, each HUD element sets the screen place it's measured from, its anchor: a
     // corner, an edge's middle or the screen's middle, HUD_ANCHOR_LEFT/CENTRE/RIGHT across and _TOP/_MIDDLE/_BOTTOM
     // down. The element, laid out as PC's on the stretched screen, is then drawn HudScale times its size around its

@@ -807,11 +807,12 @@ static void SetSmoothGradients(bool8 on)
     WriteRegistryString("SmoothGradients", on ? "1" : "0");
 }
 
-// Display's HUD page (the user's request, 2026-12-14): HUD Aspect, 4:3 (0, the default: the HUD in the 4:3 box in the
-// middle, #5554) or Widescreen (1: each element at the screen's own edge, at its 4:3 shape), and HUD Scale, 50% to
+// Display's HUD page (the user's request, 2026-12-14): HUD Aspect, Widescreen (1, the default: each element at the
+// screen's own edge, at its 4:3 shape) or 4:3 (0: the HUD in the 4:3 box in the middle, #5554), and HUD Scale, 50% to
 // 150% in steps of 10 (100 the default), around each element's anchor (CSprite2d::SetHudAnchor, which reads them every
-// frame, so a change shows at once). Kept in sa.ini, [Display] HudAspect and HudScale; a sa.ini without them gets the
-// defaults written, so the choice is there to find. A scale off the steps (sa.ini's own) is kept, clamped to 50-150
+// frame, so a change shows at once). Kept in sa.ini, [Display] HudWidescreen and HudScale; a sa.ini without them gets the
+// defaults written, so the choice is there to find. HudAspect was the first's key when 4:3 was the default, written as 0
+// to every sa.ini without a choice, so it isn't read. A scale off the steps (sa.ini's own) is kept, clamped to 50-150
 #define HUD_SCALE_LOWEST 50
 #define HUD_SCALE_HIGHEST 150
 #define HUD_SCALE_STEP 10
@@ -827,11 +828,11 @@ bool8 GetHudWidescreen()
     if (ChosenHudAspect < 0)
     {
         int32 value;
-        ChosenHudAspect = 0;
-        if (!ReadRegistryNumber("HudAspect", &value))
-            WriteRegistryString("HudAspect", "0");
-        else if (value == 1)
-            ChosenHudAspect = 1;
+        ChosenHudAspect = 1;
+        if (!ReadRegistryNumber("HudWidescreen", &value))
+            WriteRegistryString("HudWidescreen", "1");
+        else if (value == 0)
+            ChosenHudAspect = 0;
     }
     return ChosenHudAspect != 0;
 }
@@ -839,7 +840,7 @@ bool8 GetHudWidescreen()
 static void SetHudWidescreen(bool8 on)
 {
     ChosenHudAspect = on ? 1 : 0;
-    WriteRegistryString("HudAspect", on ? "1" : "0");
+    WriteRegistryString("HudWidescreen", on ? "1" : "0");
 }
 
 int32 GetHudScalePercent()
@@ -1068,7 +1069,7 @@ void CMenuManager::SetDisplayPageDefaults(int8 Screen)
             // PC's menu's Other has these rows, and Display Setup the gallery's
             SetFramePacing(false);
             SetSkipDeviceWindow(false);
-            SetHudWidescreen(false);
+            SetHudWidescreen(true);
             SetHudScalePercent(100);
         }
         break;
@@ -1083,7 +1084,7 @@ void CMenuManager::SetDisplayPageDefaults(int8 Screen)
         m_PrefsShowLegend = false;
         for (int32 i = 0; i < NUM_MAP_LEGEND_GROUPS; i++)
             m_field45[i] = true;
-        SetHudWidescreen(false);
+        SetHudWidescreen(true);
         SetHudScalePercent(100);
         break;
     }

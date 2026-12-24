@@ -11,7 +11,7 @@ export GTASA_USER_DIR="$work/user" GTASA_PORT_TEST_PAD="$work/pad" GTASA_PORT_TR
 export GTASA_RENDERER=vulkan GTASA_LIBRW_UI=1 GTASA_LIBRW_VK=1
 export GTASA_PORT_SCREENSHOT="5,35,90,160,240:$work/frame%d.ppm"
 mkdir "$GTASA_USER_DIR"
-printf '[Display]\nHudAspect=1\n[Controls]\nControlMethod=1\n' > "$GTASA_USER_DIR/sa.ini"
+printf '[Display]\nHudWidescreen=1\n[Controls]\nControlMethod=1\n' > "$GTASA_USER_DIR/sa.ini"
 touch "$work/pad"
 "$exe" --data "$data" > "$work/game.log" 2>&1 &
 pid=$!
