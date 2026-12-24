@@ -66,6 +66,7 @@
 #include "Control/replay.h"
 #include "Audio/AudioEngine.h"
 #include "Renderer/PostEffects.h"
+#include "Renderer/Ps2Picture.h"
 #include "Renderer/Streaming.h"
 #include "Renderer/weather.h"
 
@@ -149,6 +150,11 @@ void CGamma::setGamma(float fGamma, bool bApply)
         if (device)
         {
             float exponent = 1.0f - fGamma + 0.2f;
+            // (not PC's) the PS2's colours go to the screen as they are at the brightness slider's middle, where PC
+            // brightens the dark parts by a quarter: the console has no such ramp (docs/ps2-picture.md)
+            const bool bPs2 = CPs2Picture::GetSetting(PS2_SETTING_COLOUR_TONE) != 0;
+            if (bPs2)
+                exponent += PS2_GAMMA_EXPONENT_SHIFT;
 
             if (!bGammaSaved)
             {
@@ -159,6 +165,8 @@ void CGamma::setGamma(float fGamma, bool bApply)
             for (int i = 0; i < 256; i++)
             {
                 WORD value = (WORD)(pow((i + 1) * (1.0f / 256.0f), exponent) * 65535.0);
+                if (bPs2)
+                    value = (WORD)(pow(i / 255.0, exponent) * 65535.0 + 0.5);
 
                 gammaTable.blue[i] = value;
                 gammaTable.green[i] = value;

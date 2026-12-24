@@ -1,7 +1,9 @@
 #include "Ps2Picture.h"
 #include "Draw.h"
 #include "../Core/TimeCycle.h"
+#include "../FrontEnd/Frontend.h"
 #include "../skeleton/skeleton.h"
+#include "../win/osw.h"
 #include <stdio.h>
 #include <windows.h>
 
@@ -60,16 +62,22 @@ void CPs2Picture::SetSetting(int32 Setting, int32 value)
         CTimeCycle::UsePs2Alphas(value != 0);
 }
 
+// The colour tone has its own gamma ramp (CGamma::setGamma): sets it again after a change in the menu
+static void UpdateGamma() { gamma.setGamma(FrontEndMenuManager.m_field3c / BRIGHTNESS_GAMMA_SCALE, true); }
+
 void CPs2Picture::ChangeSetting(int32 Setting, int8 direction)
 {
     const int32 count = Ps2Settings[Setting].Count;
     SetSetting(Setting, (GetSetting(Setting) + (direction < 0 ? count - 1 : 1)) % count);
+    if (Setting == PS2_SETTING_COLOUR_TONE)
+        UpdateGamma();
 }
 
 void CPs2Picture::SetLikeOriginal()
 {
     for (int32 i = 0; i < PS2_SETTING_COUNT; i++)
         SetSetting(i, Ps2Settings[i].Original);
+    UpdateGamma();
 }
 
 const char *CPs2Picture::GetSettingText(int32 Setting) { return Ps2Settings[Setting].Texts[GetSetting(Setting)]; }

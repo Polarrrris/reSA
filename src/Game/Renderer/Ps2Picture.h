@@ -47,6 +47,8 @@ extern "C" void PortGetPs2Options(CPs2PictureOptions *pOptions);
 #define PS2_AMBIENT_MULT 2.0f
 #define PS2_EXTRA_MULT_CHANGE_RATE 0.0008f
 #define PS2_EXTRA_MULT_BASE_MULT 0.4f
+// what makes PC's gamma ramp the identity at the brightness slider's middle: 1.2 - 0.7 * 0.5 there
+#define PS2_GAMMA_EXPONENT_SHIFT 0.15f
 
 class CPs2Picture
 {
