@@ -928,6 +928,12 @@ add_executable(crash_notice_test tests/crash_notice.cpp platform/crash_notice.cp
 target_link_libraries(crash_notice_test PRIVATE gtasa_port_flags pthread)
 add_test(NAME crash_notice COMMAND crash_notice_test)
 
+# A data folder with the PlayStation 2's own models and textures, from the player's own disc (docs/ps2-picture.md)
+find_package(Threads REQUIRED)
+add_executable(ps2import tools/ps2import.cpp)
+set_target_properties(ps2import PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+target_link_libraries(ps2import PRIVATE Threads::Threads)
+
 # sa.ini (#5664): src/Game/Core/UserSettings.cpp as it is, the game's parts stood in for: the text file keeps what it
 # doesn't know, the controls' lines and the menu's settings read back, gta_sa.set is read with PC's checks, the import
 # takes the old settings as they were, and sa.ini is written through a temporary file and read again

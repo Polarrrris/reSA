@@ -64,17 +64,55 @@ from the disc's data files:
 | View distance and haze | `timecyc.dat`'s 800 to 1500 m | no more than 450 m in Los Santos, 450 to 550 in San Fierro, 550 in Las Venturas, 850 to 1000 in some of the country: eight boxes in the disc's `seabed.ipl` that PC's maps don't have. `PS2Haze=0` keeps PC's |
 | The sun's glow | cut off by trees and walls in front of it | over them, while the sun itself can be seen. `PS2Coronas=0` keeps PC's |
 | Brightness following the player from light to shade | 0.5 at 0.0005 a step | 0.4 at 0.0008 (`stream.ini`) |
-| Dark parts | as drawn | a little darker: the 16-bit frame buffer drops 3.5 of 255 on average each time it's written, twice before the glow |
+| Dark parts, without PS2 Graphics | as drawn | a little darker, as the passes' whole numbers leave them |
 
 A game installed from PC's own files also had no sunlight on people and cars, in every look: its `timecyc.dat` lacks the
 multiplier's column and it was read as 0. It's 1 now, as on the console, when the column is missing.
 
+## What the console's GS does (with PS2 Graphics; the Vulkan renderer)
+
+Not PC's picture made to look alike: while the picture is drawn, the renderer calculates as the GS does and the game
+draws the console's own passes. The numbers are from recorded GS commands (PCSX2's GS dumps of SLUS-20946 3.00) and from
+the code and VU programs in the disc's executable. The console's are the numbers in `CPs2Picture`, librw-vulkan's
+`gs.glsl`, `mesh.frag` and `console.frag`.
+
+| what | the console, and here |
+|---|---|
+| Every model | whole numbers, 128 is a colour's 1.0 (so up to twice the texture), colour and fog linear on the screen, always blended |
+| Alpha test | 64 of 128, half the material's for a faded one, and only the depth depends on it |
+| Colour filter, glow, heat haze | the console's passes over the finished 640x448 scene; the haze is 120 squares of 50 pixels |
+| 16-bit colours | dithered once, as the picture is copied to the screen |
+| Draw distance | `ms_lodDistScale` 1.0, PC has 1.2 (`PS2DrawDistance`) |
+| Vehicles | the environment and the light's reflection in passes of their own over the paint |
+| Shadows | dark spots under people and vehicles; no stencil shadows and none drawn in real time |
+| Sky | stars, low clouds and rainbow at 127 of 255; low clouds past the view distance are cut, which is most of them in Los Santos |
+| Grass | faded by the square of its distance between 5 and 78 m, the weather's ambient added, an intensity for each plant, the opaque part leaves its depth |
+
+PC's grass also has a fault: a triangle's random seed is a number below 1 that is made an integer, 0, so every patch has
+its plants in the same places. The console's starts from all of the seed's bits. Here, too, in the PS2 picture.
+
+The water needed nothing: PC's sums give the console's colours.
+
+## The disc's own models and textures
+
+PC's map isn't the console's (35,408 streamed objects, the disc has 26,006), nor are its textures and night colours.
+`ps2import` makes a data folder from the player's own disc:
+
+    build/linux/ps2import DISC GAME OUT
+
+DISC is a folder with the disc's files, GAME the PC version's. OUT gets the console's map, models, textures and vertex
+colours in PC's file formats, about 2 GB, and links to GAME for sounds, scripts, texts and menus. Then start the game
+with OUT as its data folder. Neither the disc's files nor OUT may be passed on.
+
+Not converted: effects, HUD, fonts, menus. Three models can't be read and are left out: `shirt` and `mohican` in
+PLAYER.IMG, `triad_buddha01` in GTA_INT.IMG.
+
 ## Compared, and what is left
 
-Ten pairs of pictures at the same place, hour and weather (`place`, `light` and `plain` in a test pad file): the alley
-where the game starts under six weathers, Grove Street, San Fierro, Las Venturas and the country. Walls, roads and people
-in the alley are mostly within a tenth of the original's.
+Pairs of pictures at the same place, hour and weather, with the disc's data: Grove Street, the alley, the beach, the pier
+at three hours, the wheat field, the desert, Las Venturas by day and night, cars at noon and in the evening. A recording
+made right after moving the player far has no grass near them: the console makes it only as a patch comes within 80 m,
+so walk there.
 
-Seen and not done: some buildings' own night colours are brighter on the disc than in PC's models (the hotel in Las
-Venturas), and PC has more trees. Not compared yet: car reflections, shadows, grass, water, rain, interiors. (The names
-of SkyGFX's options, by aap, served as a list of what to look at; no code or value is from it.)
+Not compared yet: rain, interiors, cutscenes. The camera looks a little higher than the original's. (The names of
+SkyGFX's options, by aap, served as a list of what to look at; no code or value is from it.)
