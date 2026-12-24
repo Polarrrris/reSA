@@ -7,7 +7,12 @@
 - **librw instead of RenderWare.** The game's frames, models, textures, animations, skins and effects are librw's own
   objects. In this build nothing of the decompiled RenderWare or of the mobile OpenGL ES renderer is linked.
 - **Vulkan only**, with a render worker thread and optional MSAA.
-- **PC's game and visuals**, with sa_modern's fixes, SDL2 for the window, keyboard, mouse and pads, and a resizable window.
+- **30 steps a second, smooth pictures.** The game always runs its original 30 steps a second; at a higher frame rate the
+  pictures between two steps are worked out ([docs/frame-steps.md](docs/frame-steps.md)).
+- **The PlayStation 2's picture**, as an option: the colours, light, fog, glow and passes of the console, measured on the
+  original. With your own PlayStation 2 disc, its map, models and textures too
+  ([docs/ps2-picture.md](docs/ps2-picture.md)).
+- **PC's game and visuals** without that option, with sa_modern's fixes, SDL2 for the window, keyboard, mouse and pads, and a resizable window.
 
 This repository contains no game files. You need your own copy of the game, version 1.0 for PC.
 
@@ -15,7 +20,7 @@ This repository contains no game files. You need your own copy of the game, vers
 
 - **x86-64:** plays on a Steam Deck. The opening is also run automatically under the Vulkan validation layer and
   AddressSanitizer.
-- **aarch64:** plays on an R36S (Mali-G31, 1 GB of memory) at 30 fps with occasional drops. The packaged port is
+- **aarch64:** plays on an R36S (Mali-G31, 1 GB of memory), with the PlayStation 2's picture and the disc's files too. The packaged port is
   [reSA-PortMaster](https://github.com/Polarrrris/reSA-PortMaster).
 - **Known issue:** a rare crash while skipping the opening cutscene.
 
@@ -73,9 +78,10 @@ reSA 是《俠盜獵車手：聖安地列斯》PC 1.0 版的 Linux 原生移植�
 re3、reVC 相同。
 
 - 這裡不包含遊戲檔案，請自備 PC 1.0 版。
+- 遊戲邏輯固定每秒 30 步，更高的幀率用補幀。Options > Graphics > PS2 Graphics 可以開啟 PS2 原版畫面；用自己的 PS2 光碟還能換上原版的地圖、模型和貼圖（見 [docs/ps2-picture.md](docs/ps2-picture.md)）。
 - 依照 **Build** 的指令建置。
 - 用 `build/linux/gta_sa --data "遊戲資料夾"` 啟動，存檔和設定放在 `~/.local/share/gtasa-pc`。
-- x86-64 已在 Steam Deck 上實際玩過；aarch64 已在 R36S 上玩過，30 fps，偶爾掉幀，安裝包見 [reSA-PortMaster](https://github.com/Polarrrris/reSA-PortMaster)。還沒有從頭到尾通關驗證，請先備份存檔。
+- x86-64 已在 Steam Deck 上實際玩過；aarch64 已在 R36S 上玩過，安裝包見 [reSA-PortMaster](https://github.com/Polarrrris/reSA-PortMaster)。還沒有從頭到尾通關驗證，請先備份存檔。
 
 ## Credits and licence
 
