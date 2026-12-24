@@ -41,3 +41,11 @@ void PortPipeResetEnvMap();
 void PortPipeSetSpecular(const RwV3d *direction, const RwRGBAReal *lightSpecular, RwReal materialSpecular, RwReal power,
                          RwReal lightAmbient, RwReal lightDiffuse);
 void PortPipeResetSpecular();
+
+// One of the PlayStation 2's own passes over a mesh PortPipeDrawMesh has drawn: the map alone, at its nearest texel,
+// times the grey (128 is 1) and added. The coordinates are the rows u and v of (x, y, z, 1), where that is the
+// world-space normal in the camera's axes (right, up and into the screen), plus texCoords1Scale times the second
+// texture coordinates. With light (the way it shines, in world space), it is instead the way the light is reflected
+// to, and only the vertices that reflect it towards the viewer have the grey
+void PortPipeDrawConsolePass(RwResEntry *repEntry, RwInt32 mesh, RwTexture *texture, RwInt32 grey, const RwReal *u,
+                             const RwReal *v, RwReal texCoords1ScaleU, RwReal texCoords1ScaleV, const RwV3d *light);

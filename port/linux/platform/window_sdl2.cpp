@@ -291,6 +291,7 @@ void StartTestPads()
 // pictures of the same place to compare
 }
 void PortTestPlace(const char *text);
+void PortTestCar(const char *text);
 void PortTestLight();
 void PortTestPlain(const char *text);
 namespace {
@@ -377,6 +378,8 @@ void ReadTestPad()
                 PushTestKey(line.c_str());
             else if (fields >= 1 && !strcmp(what, "place"))
                 PortTestPlace(line.c_str() + strlen("place"));
+            else if (fields >= 2 && !strcmp(what, "car"))
+                PortTestCar(line.c_str() + strlen("car"));
             else if (fields >= 1 && !strcmp(what, "light"))
                 PortTestLight();
             else if (fields >= 1 && !strcmp(what, "plain"))

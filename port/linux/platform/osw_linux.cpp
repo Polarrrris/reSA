@@ -56,6 +56,7 @@
 #include "Core/Stats.h"
 #include "Control/script.h"
 #include "Control/cheat.h"
+#include "Vehicles/Vehicle.h"
 #include "gtasamf/embed.h"
 #ifndef GTASA_VERSION
 #define GTASA_VERSION "unknown"
@@ -2312,6 +2313,19 @@ void PortTestPlace(const char *text)
     }
     TheCamera.SetCameraDirectlyBehindForFollowPed_CamOnAString();
     TheCamera.RestoreWithJumpCut();
+}
+
+// A test pad file's "car <model> [<colour 1> <colour 2>]": this vehicle before the player, as a cheat brings one
+void PortTestCar(const char *text)
+{
+    int model, colour1, colour2;
+    const int fields = sscanf(text, "%d %d %d", &model, &colour1, &colour2);
+    CVehicle *pVehicle = fields >= 1 && FindPlayerPed() ? CCheat::VehicleCheat(model) : NULL;
+    if (pVehicle && fields == 3)
+    {
+        pVehicle->m_colour1 = colour1;
+        pVehicle->m_colour2 = colour2;
+    }
 }
 
 // A test pad file's "light": the weather's current colours, to compare with the console's

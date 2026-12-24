@@ -55,3 +55,34 @@ void PortPipeSetSpecular(const RwV3d *direction, const RwRGBAReal *color, RwReal
     portDraw.specular = true;
 }
 void PortPipeResetSpecular() { portDraw.specular = false; }
+
+void PortPipeDrawConsolePass(RwResEntry *entry, RwInt32 index, RwTexture *texture, RwInt32 grey, const RwReal *u,
+                             const RwReal *v, RwReal scaleU, RwReal scaleV, const RwV3d *light)
+{
+    RwRaster *raster = texture ? RwTextureGetRaster(texture) : NULL;
+    RwvkTexture *map = raster ? LibrwRasterData(raster)->tex : NULL;
+    if (!map || grey <= 0) return;
+    static const RwRenderState states[] = {rwRENDERSTATEVERTEXALPHAENABLE, rwRENDERSTATESRCBLEND, rwRENDERSTATEDESTBLEND,
+                                           rwRENDERSTATEZWRITEENABLE, rwRENDERSTATEALPHATESTFUNCTION};
+    static const RwUInt32 values[] = {TRUE, rwBLENDONE, rwBLENDONE, FALSE, rwALPHATESTFUNCTIONALWAYS};
+    enum { COUNT = sizeof(states) / sizeof(*states) };
+    void *before[COUNT];
+    for (int i = 0; i < COUNT; ++i) {
+        PortGetRenderState(states[i], &before[i]);
+        PortSetState(states[i], values[i]);
+    }
+    const PortDrawState was = portDraw;
+    PortBindTexture(NULL);
+    const RwReal w[4] = {scaleU, scaleV, 0, 0};
+    PortSetStage(map, RWVK_MESH_ENV, u, v, w, RWVK_STAGE_CONSOLE_PASS, grey / 128.0f, light ? 1.0f : 0.0f, 0);
+    if (light) {
+        portDraw.block.specularDirection[0] = light->x;
+        portDraw.block.specularDirection[1] = light->y;
+        portDraw.block.specularDirection[2] = light->z;
+    }
+    portDraw.lighting = portDraw.specular = portDraw.textureMatrix = portDraw.materialColor = false;
+    PortDrawMesh(&Mesh(entry, index));
+    portDraw = was;
+    portDraw.textured = false; // Still none bound.
+    for (int i = 0; i < COUNT; ++i) PortSetRenderState(states[i], before[i]);
+}

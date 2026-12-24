@@ -15,6 +15,7 @@
 #include "Renderer/clouds.h"
 #include "RwStuff/lights.h"
 #include "RwStuff/VisibilityPlugins.h"
+#include "Renderer/Ps2Picture.h"
 
 #include "../glue/custompipes.h"
 
@@ -227,6 +228,85 @@ static bool CalculateEnvMapTransScale(RpAtomic *pAtomic, CustomEnvMapPipeMateria
     return true;
 }
 
+// The PlayStation 2's passes over a mesh (docs/ps2-picture.md), from its vehicle program: the first or the second env
+// map, then the light's reflection, each added to the car's paint by itself. Names ours
+#define PS2_ENVMAP_COLOUR 192.0f
+#define PS2_SPECMAP_COLOUR 96.0f
+// the way its first env map is turned: the matrix of a frame of its own that never moves (it is the inverse here, the
+// columns the program uses first), from its memory
+static const RwV3d ps2EnvMapAxisU = {0.34111813f, 0.76616365f, 0.54463899f};
+static const RwV3d ps2EnvMapAxisV = {-0.88681459f, 0.07013169f, 0.45677271f};
+
+// A texture coordinate's row: how a normal in the camera's axes (right, up, forward) adds to it. The console turns the
+// atomic's own normals by the clump's matrix, so a part that has turned by itself shows the map where the car does
+static void Ps2EnvMapRow(const RwMatrix *pAtomicLtm, const RwMatrix *pClumpLtm, const RwMatrix *pCamera, RwV3d axis,
+                         float scale, float offset, RwReal *pRow)
+{
+    const float right = RwV3dDotProduct(&pClumpLtm->right, &axis);
+    const float up = RwV3dDotProduct(&pClumpLtm->up, &axis);
+    const float at = RwV3dDotProduct(&pClumpLtm->at, &axis);
+    RwV3d way;
+    way.x = pAtomicLtm->right.x * right + pAtomicLtm->up.x * up + pAtomicLtm->at.x * at;
+    way.y = pAtomicLtm->right.y * right + pAtomicLtm->up.y * up + pAtomicLtm->at.y * at;
+    way.z = pAtomicLtm->right.z * right + pAtomicLtm->up.z * up + pAtomicLtm->at.z * at;
+    pRow[0] = -RwV3dDotProduct(&way, &pCamera->right) * scale;  // RenderWare's right is the screen's left
+    pRow[1] = RwV3dDotProduct(&way, &pCamera->up) * scale;
+    pRow[2] = RwV3dDotProduct(&way, &pCamera->at) * scale;
+    pRow[3] = offset;
+}
+
+static void Ps2RenderPasses(RwResEntry *repEntry, RwInt32 mesh, RpAtomic *pAtomic, bool bEnvMap1, bool bEnvMap2,
+                            bool bSpecMap, float fLightingMult)
+{
+    RpMaterial *pMaterial = PortPipeGetMeshMaterial(repEntry, mesh);
+    const RwMatrix *pAtomicLtm = RwFrameGetLTM(RpAtomicGetFrame(pAtomic));
+    RpClump *pClump = RpAtomicGetClump(pAtomic);
+    const RwMatrix *pClumpLtm = pClump ? RwFrameGetLTM(RpClumpGetFrame(pClump)) : pAtomicLtm;
+    const RwMatrix *pCamera = RwFrameGetLTM(RwCameraGetFrame(RwCameraGetCurrentCamera()));
+
+    if (bEnvMap1 || bEnvMap2)
+    {
+        CustomEnvMapPipeMaterialData *pEnvMatData = ENVMAPPIPEDATAPTR(pMaterial);
+        const float scaleU = pEnvMatData->GetfEnvScaleX();
+        const float scaleV = pEnvMatData->GetfEnvScaleY();
+        const int32 grey = (int32)MIN(PS2_ENVMAP_COLOUR * fLightingMult * pEnvMatData->GetfShininess(), 255.0f);
+        RwV2d trans = {0.0f, 0.0f};
+        RwReal u[4], v[4];
+
+        if (bEnvMap1)
+        {
+            D3D9GetTransScaleVector(pEnvMatData, pAtomic, &trans);
+            Ps2EnvMapRow(pAtomicLtm, pClumpLtm, pCamera, ps2EnvMapAxisU, -scaleU, trans.x * scaleU, u);
+            Ps2EnvMapRow(pAtomicLtm, pClumpLtm, pCamera, ps2EnvMapAxisV, -scaleV, trans.y * scaleV, v);
+            PortPipeDrawConsolePass(repEntry, mesh, pEnvMatData->pEnvTexture, grey, u, v, 0.0f, 0.0f, NULL);
+        }
+        else
+        {
+            const RwV3d axisU = {1.0f, 0.0f, 0.0f};
+            const RwV3d axisV = {0.0f, 1.0f, 0.0f};
+            CustomEnvMapPipeAtomicData *pAtomicData = CCustomCarEnvMapPipeline::AllocEnvMapPipeAtomicData(pAtomic);
+            if (pAtomicData)
+                CalculateEnvMapTransScale(pAtomic, pEnvMatData, pAtomicData, &trans);
+            trans.x = -trans.x;  // PC's is added, the console's taken away
+            Ps2EnvMapRow(pAtomicLtm, pClumpLtm, pCamera, axisU, -scaleU, trans.x * scaleU, u);
+            // the height also narrows how far the normal reaches
+            Ps2EnvMapRow(pAtomicLtm, pClumpLtm, pCamera, axisV, -scaleV * trans.y, trans.y * trans.y * scaleV, v);
+            PortPipeDrawConsolePass(repEntry, mesh, pEnvMatData->pEnvTexture, grey, u, v, -scaleU, -scaleV, NULL);
+        }
+    }
+
+    if (bSpecMap)
+    {
+        // a half of the reflected light's way, from the middle
+        const RwReal u[4] = {-0.5f, 0.0f, 0.0f, 0.5f};
+        const RwReal v[4] = {0.0f, 0.5f, 0.0f, 0.5f};
+        CustomSpecMapPipeMaterialData *pSpecMatData = SPECMAPPIPEDATAPTR(pMaterial);
+        const int32 grey = (int32)MIN(PS2_SPECMAP_COLOUR * fLightingMult * pSpecMatData->fSpecularity, 255.0f);
+        PortPipeDrawConsolePass(repEntry, mesh, pSpecMatData->pSpecularTexture, grey, u, v, 0.0f, 0.0f,
+                                &RwFrameGetMatrix(RpLightGetFrame(pDirect))->at);
+    }
+}
+
 void CCustomCarEnvMapPipeline::CustomPipeRenderCB(RwResEntry *repEntry, void *object, RwUInt8 type, RwUInt32 flags)
 {
     float fLightingMult = m_EnvMapLightingMult * 1.85f;
@@ -261,6 +341,13 @@ void CCustomCarEnvMapPipeline::CustomPipeRenderCB(RwResEntry *repEntry, void *ob
             bSpecMap = (passMask & CARFX_SPECMAP_PASS_BIT) && !bNoExtraPasses;
         if (bScorched)
             bSpecMap = false;
+
+        // The console draws the paint, and then its own passes
+        const bool bConsole = CPs2Picture::IsDrawing();
+        const bool bConsoleEnvMap1 = bConsole && bEnvMap1, bConsoleEnvMap2 = bConsole && bEnvMap2;
+        const bool bConsoleSpecMap = bConsole && bSpecMap && !bNoExtraPasses;
+        if (bConsole)
+            bEnvMap1 = bEnvMap2 = bSpecMap = false;
 
         if (bSpecMap && lighting)
         {
@@ -371,6 +458,10 @@ void CCustomCarEnvMapPipeline::CustomPipeRenderCB(RwResEntry *repEntry, void *ob
 
         if (bSpecMap && lighting)
             PortPipeResetSpecular();
+
+        if (bConsole)
+            Ps2RenderPasses(repEntry, mesh, atomic, bConsoleEnvMap1, bConsoleEnvMap2, bConsoleSpecMap,
+                            m_EnvMapLightingMult);
     }
 }
 
