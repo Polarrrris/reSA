@@ -1,6 +1,7 @@
 // Render states, and the pipelines made from them. A pipeline is one program, vertex layout, topology, blend and
 // target; everything else is dynamic state.
 #include "host.h"
+#include "../../platform/platform.h"
 #include <condition_variable>
 #include <map>
 #include <mutex>
@@ -276,7 +277,12 @@ bool PrepareDraw(const Program &program, VkPrimitiveTopology topology, const uin
         pipeline = rwvkWorldPipeline(World(), key.data(), key.size(), VK_NULL_HANDLE);
     }
     if (!pipeline) {
+        const unsigned long long start = Nanoseconds();
         pipeline = Make(program.vertex, program.fragment, st);
+        const unsigned long long took = Nanoseconds() - start;
+        PortRateAdd(portRatePipelines, 1u);
+        PortRateAdd(portRatePipelineTime, took);
+        if (trace) fprintf(stderr, "rwvk: a draw waited %.1f ms for %s\n", took / 1e6, EntryText(program, st).c_str());
         if (!pipeline) return false;
         pipeline = rwvkWorldPipeline(World(), key.data(), key.size(), pipeline);
         NotePipeline(EntryText(program, st));

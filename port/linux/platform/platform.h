@@ -42,6 +42,11 @@ extern unsigned portRateQueueFlushes, portRateQueueFinishes;
 // the CD stream's reads (cdstream_linux.cpp's CdStreamSync), and the reads asked for
 extern unsigned long long portRateCdWait, portRateCdBytes;
 extern unsigned portRateCdReads;
+// the pipelines a draw had to wait for (renderer/vulkan/pipelines.cpp), and the pipeline cache's saves
+// (cache.cpp): added to on the render thread, so with PortRateAdd
+extern unsigned long long portRatePipelineTime, portRateCacheSaveTime;
+extern unsigned portRatePipelines;
+template <class T> inline void PortRateAdd(T &counter, T value) { __atomic_fetch_add(&counter, value, __ATOMIC_RELAXED); }
 unsigned long long PortNanoseconds();
 
 // ---- the hang watchdog (hang_watchdog.cpp, #4843; docs/linux-port.md, "If the game hangs") ----

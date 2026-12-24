@@ -1761,6 +1761,8 @@ extern "C" int WINAPI ShowCursor(BOOL show)
 bool portRateTrace;
 unsigned long long portRateQueueWait, portRateCdWait, portRateCdBytes;
 unsigned portRateQueueFlushes, portRateQueueFinishes, portRateCdReads;
+unsigned long long portRatePipelineTime, portRateCacheSaveTime;
+unsigned portRatePipelines;
 
 unsigned long long PortNanoseconds()
 {
@@ -1770,21 +1772,32 @@ unsigned long long PortNanoseconds()
 }
 
 // a frame of 100 ms or longer, real time (the time step can't tell: it's 0 in the menu, clipped in play): what the
-// main thread waited on in it, the render queue's thread and the CD stream, and how much it read (#4681)
+// main thread waited on in it, the render queue's thread and the CD stream, and how much it read (#4681), and the
+// pipelines the render thread's draws built. $GTASA_PORT_RATE_LONG: another length than 100, in ms
 static void TraceLongFrame(bool afterAway)
 {
     static unsigned long long frameStart, queueWait, cdWait, cdBytes;
-    static unsigned queueFlushes, queueFinishes, cdReads;
+    static unsigned queueFlushes, queueFinishes, cdReads, pipelines;
+    static unsigned long long pipelineTime, saveTime;
+    static const char *const setting = getenv("GTASA_PORT_RATE_LONG");
+    static const unsigned long long longest = (setting && atof(setting) > 0 ? atof(setting) : 100.0) * 1e6;
     unsigned long long now = PortNanoseconds();
-    if (frameStart && !afterAway && now - frameStart >= 100000000ull)
+    const unsigned pipelinesNow = __atomic_load_n(&portRatePipelines, __ATOMIC_RELAXED);
+    const unsigned long long pipelineTimeNow = __atomic_load_n(&portRatePipelineTime, __ATOMIC_RELAXED);
+    const unsigned long long saveTimeNow = __atomic_load_n(&portRateCacheSaveTime, __ATOMIC_RELAXED);
+    if (frameStart && !afterAway && now - frameStart >= longest)
         fprintf(stderr,
                 "rate: long frame %.0f ms%s: waited %.0f ms on the render queue (%u flushes, %u finishes), %.0f ms on "
-                "the CD stream (%u reads, %.0f KB)\n",
+                "the CD stream (%u reads, %.0f KB); %u pipelines built %.1f ms, cache saved %.1f ms\n",
                 (now - frameStart) / 1e6, FrontEndMenuManager.m_field5c ? " in the menu" : "",
                 (portRateQueueWait - queueWait) / 1e6, portRateQueueFlushes - queueFlushes,
                 portRateQueueFinishes - queueFinishes, (portRateCdWait - cdWait) / 1e6, portRateCdReads - cdReads,
-                (portRateCdBytes - cdBytes) / 1024.0);
+                (portRateCdBytes - cdBytes) / 1024.0, pipelinesNow - pipelines, (pipelineTimeNow - pipelineTime) / 1e6,
+                (saveTimeNow - saveTime) / 1e6);
     frameStart = now;
+    pipelines = pipelinesNow;
+    pipelineTime = pipelineTimeNow;
+    saveTime = saveTimeNow;
     queueWait = portRateQueueWait;
     queueFlushes = portRateQueueFlushes;
     queueFinishes = portRateQueueFinishes;

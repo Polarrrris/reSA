@@ -149,6 +149,7 @@ void NotePipeline(const std::string &entry)
 void SaveCache(int frame, bool force)
 {
     if (!enabled || !pipelineCache || !grown || (!force && frame - savedFrame < 300)) return;
+    const unsigned long long start = Nanoseconds();
     size_t size = 0;
     if (vkGetPipelineCacheData(device, pipelineCache, &size, NULL) != VK_SUCCESS || !size) return;
     std::vector<uint8_t> data(size);
@@ -156,6 +157,7 @@ void SaveCache(int frame, bool force)
     Replace(cachePath, [&](FILE *file) { fwrite(data.data(), 1, size, file); });
     grown = false;
     savedFrame = frame;
+    PortRateAdd(portRateCacheSaveTime, Nanoseconds() - start);
 }
 
 void CloseCache()
