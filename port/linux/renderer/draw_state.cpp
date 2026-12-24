@@ -63,6 +63,8 @@ static void Draw(RwvkMesh &mesh)
                 memcpy(portDraw.block.lightColor[n++], light.color, sizeof(light.color));
             }
     }
+    const float alphaRef = portDraw.block.alphaRef;
+    if (portConsoleColors) portDraw.block.alphaRef = -63 / 128.0f; // The grass has this one at any distance.
     mesh.block = &portDraw.block;
     mesh.bones = palette[0];
     mesh.boneRows = paletteRows;
@@ -70,6 +72,7 @@ static void Draw(RwvkMesh &mesh)
     if (rwvkTrySend(RWVK_MESH, &mesh, sizeof(mesh)) != RWVK_STREAM_OK)
         fprintf(stderr, "rwvk: rejected mesh draw %05x (%u vertices, %u indices)\n", mesh.flags, mesh.vertexCount,
                 mesh.indexCount);
+    portDraw.block.alphaRef = alphaRef;
 }
 
 void PortDrawVertices(uint32_t primitive, const void *vertices, uint32_t vertexCount, const uint16_t *indices,

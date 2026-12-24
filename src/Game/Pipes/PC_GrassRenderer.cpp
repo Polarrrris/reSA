@@ -173,7 +173,9 @@ RwBool CGrassRenderer::DrawTriPlants(PPTriPlant *triPlants, RwInt32 numTriPlants
 
         RwMatrix *pRwMatrix = RwFrameGetMatrix(pFrame);
 
-        CGeneral::SetRandomSeed(pCurrTriPlant->seed);
+        // The seed is below 1: made an integer it is 0, and PC's plants stand at the same places in every triangle. The
+        // console's VU program starts its random numbers from all of the seed's bits
+        CGeneral::SetRandomSeed(bConsole ? pCurrTriPlant->seed * (1 << 23) : pCurrTriPlant->seed);
 
         RwRGBA PCcolour;
         const uint8 srcAlpha = pCurrTriPlant->color.alpha;

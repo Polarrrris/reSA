@@ -245,7 +245,8 @@ void CPlantMgr::Render()
     if (g_fx.GetFxQuality() == FX_QUALITY_LOW)
         return;
 
-    RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)FALSE);
+    // the console's grass leaves its depth where it is opaque, which it only is near the camera
+    RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)CPs2Picture::IsDrawing());
     RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)TRUE);
     RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)TRUE);
     RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDSRCALPHA);
