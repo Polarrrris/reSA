@@ -481,6 +481,7 @@ void CGame::InitialiseWhenRestarting()
     if (FrontEndMenuManager.WantsToLoad)
     {
         FrontEndMenuManager.MessageScreen("FELD_WR", true, false);
+        DoRWStuffEndOfFrame();  // not PC's: it drew the message and never showed it
 
         if (FrontEndMenuManager.WantsToLoad)
         {
@@ -518,6 +519,7 @@ void CGame::InitialiseWhenRestarting()
                     FrontEndMenuManager.MessageScreen("FES_LOC", true, false);
                 else
                     FrontEndMenuManager.MessageScreen("FED_LFL", true, false);
+                DoRWStuffEndOfFrame();  // not PC's, as above
             }
 
             TheCamera.SetFadeColour(0, 0, 0);

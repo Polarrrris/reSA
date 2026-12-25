@@ -108,7 +108,10 @@ NATIVE RwBool RwCameraDestroy(RwCamera *camera)
 // NULL without a frame, or a raster of any size: nothing may be drawn then.
 NATIVE RwCamera *RwCameraBeginUpdate(RwCamera *c)
 {
-    if (rw::engine->currentCamera) return NULL;
+    // RenderWare starts again over an update that nobody ended, and the game relies on it: CMenuManager::MessageScreen
+    // leaves one open (a save's loading, a required collision or map file that is late). Refused, no frame after it
+    // was drawn
+    if (rw::Camera *open = rw::engine->currentCamera) open->endUpdate();
     lib(c)->beginUpdate();
     return rw::engine->currentCamera ? c : NULL;
 }
