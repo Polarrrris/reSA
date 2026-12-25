@@ -4,7 +4,8 @@ Not PC's: Options > Graphics > **PS2 Graphics** (Graphics in the PlayStation 2 m
 default. The settings are in `sa.ini`'s `[Display]` ([settings.md](settings.md)); the code is
 `src/Game/Renderer/Ps2Picture.h` and librw-vulkan's `hosted/picture.cpp`.
 
-**Like the Original PS2** sets every row as the console had it.
+**Like the Original PS2** sets every row as the console had it, Frame Rate too: 30, a picture for each of the
+game's steps and none worked out in between. The row can be changed again afterwards.
 
 ## The picture (PS2 Graphics)
 

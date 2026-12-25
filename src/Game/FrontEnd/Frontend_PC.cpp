@@ -1204,6 +1204,8 @@ bool8 CMenuManager::ProcessPCMenuOptions(int8 LeftRight, bool8 EnterMenuOption)
         break;
     case MENUOPT_PS2_ORIGINAL:
         CPs2Picture::SetLikeOriginal();
+        SetFrameLimit(30);  // the console's pictures: one for each of the game's steps, none between
+        SaveSettings();
         break;
     case MENUOPT_ONOFF_VIBRATION:
         SetVibration(!m_PrefsUseVibration);  // the pad's vibration (#5638), kept in sa.ini
