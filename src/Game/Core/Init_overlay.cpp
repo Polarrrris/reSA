@@ -718,6 +718,13 @@ void CFont::Initialise()
     PS2Sprite[FO_PS2_DPAD_DOWN].SetTexture((char *)"down", (char *)"downA");
     PS2Sprite[FO_PS2_DPAD_LEFT].SetTexture((char *)"left", (char *)"leftA");
     PS2Sprite[FO_PS2_DPAD_RIGHT].SetTexture((char *)"right", (char *)"rightA");
+    // Not PC's: the PlayStation 2 disc's text names the buttons, and its dictionary has them all (docs/ps2-picture.md)
+    if (RwTexDictionaryFindNamedTexture(RwTexDictionaryGetCurrent(), "triangle"))
+    {
+        static const char *const Names[] = {"cross", "circle", "square", "triangle", "L1", "L2", "L3", "R1", "R2", "R3"};
+        for (int i = 0; i <= FO_PS2_R3 - FO_PS2_CROSS; i++)
+            PS2Sprite[FO_PS2_CROSS + i].SetTexture((char *)Names[i]);
+    }
     CTxdStore::PopCurrentTxd();
 
     // the pads' button glyphs (#5634): models/padbtns.txd, when it's there

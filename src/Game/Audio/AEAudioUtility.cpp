@@ -2,6 +2,7 @@
 
 #include "AEAudioUtility.h"
 #include "PC/SoundBanks.h"
+#include "../Core/FileMgr.h"
 #include "../Core/General.h"
 #include "../Core/Physical.h"
 #include "../Core/World.h"
@@ -60,6 +61,36 @@ Bool8 CAEAudioUtility::ResolveProbability(float Probability)
     return GetRandomNumberInRange(0.0f, 1.0f) < Probability;
 }
 
+// Not PC's (docs/ps2-picture.md): ps2import's list for the PlayStation 2 disc's scripts. For each of the disc's mission
+// banks, from the first script bank on, its place in PC's order, and then the same for each of its speech contexts.
+// Without the file both are PC's
+#define NUM_SCRIPT_BANKS (SND_BANK_SPC_EA_ARMY1 - SND_BANK_SCRIPT_SCANNER_AREAS)
+#define NUM_CONSOLE_CONTEXTS 354
+static Int16 ConsoleNumbers[NUM_SCRIPT_BANKS + NUM_CONSOLE_CONTEXTS];
+static bool ConsoleNumbersLoaded;
+
+void CAEAudioUtility::LoadConsoleNumbers()
+{
+    s_native File = CFileMgr::OpenFile("AUDIO\\CONFIG\\PS2NUMS.DAT", "rb");
+
+    ConsoleNumbersLoaded = false;
+    if (File <= 0)
+        return;
+    ConsoleNumbersLoaded =
+        CFileMgr::Read(File, (char *)ConsoleNumbers, sizeof(ConsoleNumbers)) == sizeof(ConsoleNumbers);
+    for (int i = 0; i < NUM_SCRIPT_BANKS + NUM_CONSOLE_CONTEXTS; i++)
+        if (ConsoleNumbers[i] < 0 || (i < NUM_SCRIPT_BANKS && ConsoleNumbers[i] >= NUM_SCRIPT_BANKS))
+            ConsoleNumbersLoaded = false;
+    CFileMgr::CloseFile(File);
+}
+
+int CAEAudioUtility::GetSpeechContextFromScript(int Context)
+{
+    if (ConsoleNumbersLoaded && Context >= 0 && Context < NUM_CONSOLE_CONTEXTS)
+        return ConsoleNumbers[NUM_SCRIPT_BANKS + Context];
+    return Context;
+}
+
 Bool8 CAEAudioUtility::GetBankAndSoundFromScriptSlotAudioEvent(tAudioEvent *pScriptSlotAudioEvent, int *pBankID,
                                                                int *pSoundID, int Slot)
 {
@@ -82,9 +113,12 @@ Bool8 CAEAudioUtility::GetBankAndSoundFromScriptSlotAudioEvent(tAudioEvent *pScr
     }
     else
     {
-        *pBankID = (int)CMaths::Floor((*pScriptSlotAudioEvent - AE_SCRIPT_SOUND_EVENTS_START) /
-                                      (float)AE_SCRIPT_SOUND_EVENTS_PER_BANK) +
-                   SND_BANK_SCRIPT_SCANNER_AREAS;
+        int Bank = (int)CMaths::Floor((*pScriptSlotAudioEvent - AE_SCRIPT_SOUND_EVENTS_START) /
+                                      (float)AE_SCRIPT_SOUND_EVENTS_PER_BANK);
+        // Not PC's: the PlayStation 2 disc's scripts count their banks in the disc's order
+        if (ConsoleNumbersLoaded && Bank >= 0 && Bank < NUM_SCRIPT_BANKS)
+            Bank = ConsoleNumbers[Bank];
+        *pBankID = Bank + SND_BANK_SCRIPT_SCANNER_AREAS;
         *pSoundID = (*pScriptSlotAudioEvent - AE_SCRIPT_SOUND_EVENTS_START) % AE_SCRIPT_SOUND_EVENTS_PER_BANK;
     }
 

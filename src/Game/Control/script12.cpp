@@ -65,6 +65,7 @@
 #include "../Peds/PedGroup.h"
 #include "../Peds/PlayerPed.h"
 #include "../Peds/PopCycle.h"
+#include "../Audio/AEAudioUtility.h"
 #include "../Peds/copped.h"
 #include "../Peds/population.h"
 #include "../Renderer/2DEffect.h"
@@ -1648,7 +1649,7 @@ Int8 CRunningScript::ProcessCommands2300To2399(Int32 CurrCommand)
     case COMMAND_SET_CHAR_SAY_CONTEXT:
         CollectParameters(2);
         pPed = CPools::GetPedPool().GetAt(ScriptParams[0]);
-        ScriptParams[0] = pPed->Say(ScriptParams[1], 0, 1.0f, false, false, false);
+        ScriptParams[0] = pPed->Say(CAEAudioUtility::GetSpeechContextFromScript(ScriptParams[1]), 0, 1.0f, false, false, false);
         StoreParameters(1);
         return 0;
     case COMMAND_ADD_EXPLOSION_VARIABLE_SHAKE:
@@ -2638,7 +2639,7 @@ Int8 CRunningScript::ProcessCommands2400To2499(Int32 CurrCommand)
         pPed = pVehicle->PickRandomPassenger();
         if (pPed)
         {
-            pPed->Say(ScriptParams[1], 0, 1.0f, FALSE, FALSE, FALSE);
+            pPed->Say(CAEAudioUtility::GetSpeechContextFromScript(ScriptParams[1]), 0, 1.0f, FALSE, FALSE, FALSE);
         }
         return 0;
     case COMMAND_HIDE_ALL_FRONTEND_BLIPS:

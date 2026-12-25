@@ -148,6 +148,7 @@
     <ClCompile Include="..\..\src\Game\Animation\MemoryHeap.cpp" />
     <ClCompile Include="..\..\src\Game\Animation\RpAnimBlend.cpp" />
     <ClCompile Include="..\..\src\Game\Animation\RpAnimBlendClump.cpp" />
+    <ClCompile Include="..\..\src\Game\Audio\AEAdpcmDecoder.cpp" />
     <ClCompile Include="..\..\src\Game\Audio\AEAmbienceTrackManager.cpp" />
     <ClCompile Include="..\..\src\Game\Audio\AEAudioChannel.cpp" />
     <ClCompile Include="..\..\src\Game\Audio\AEAudioEntity.cpp" />
@@ -589,6 +590,7 @@
     <ClInclude Include="..\..\src\Game\Animation\List.h" />
     <ClInclude Include="..\..\src\Game\Animation\MemoryHeap.h" />
     <ClInclude Include="..\..\src\Game\Animation\RpAnimBlend.h" />
+    <ClInclude Include="..\..\src\Game\Audio\AEAdpcmDecoder.h" />
     <ClInclude Include="..\..\src\Game\Audio\AEAmbienceTrackManager.h" />
     <ClInclude Include="..\..\src\Game\Audio\AEAudioChannel.h" />
     <ClInclude Include="..\..\src\Game\Audio\AEAudioEntity.h" />

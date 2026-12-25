@@ -210,6 +210,9 @@
     <ClCompile Include="..\..\src\Game\Animation\RpAnimBlendClump.cpp">
       <Filter>src\Game\Animation</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\src\Game\Audio\AEAdpcmDecoder.cpp">
+      <Filter>src\Game\Audio</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\src\Game\Audio\AEAmbienceTrackManager.cpp">
       <Filter>src\Game\Audio</Filter>
     </ClCompile>
@@ -1350,6 +1353,9 @@
     </ClInclude>
     <ClInclude Include="..\..\src\Game\Animation\RpAnimBlend.h">
       <Filter>src\Game\Animation</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\src\Game\Audio\AEAdpcmDecoder.h">
+      <Filter>src\Game\Audio</Filter>
     </ClInclude>
     <ClInclude Include="..\..\src\Game\Audio\AEAmbienceTrackManager.h">
       <Filter>src\Game\Audio</Filter>

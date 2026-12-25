@@ -94,22 +94,42 @@ its plants in the same places. The console's starts from all of the seed's bits.
 
 The water needed nothing: PC's sums give the console's colours.
 
-## The disc's own models and textures
+## The game from the PlayStation 2's disc
 
-PC's map isn't the console's (35,408 streamed objects, the disc has 26,006), nor are its textures and night colours.
-`ps2import` makes a data folder from the player's own disc:
+PC's map isn't the console's (35,408 streamed objects, the disc has 26,006), nor are its textures, night colours, sounds
+and texts. `ps2import` makes a whole data folder from the player's own disc. The PC version isn't needed:
 
-    build/linux/ps2import DISC GAME OUT
+    build/linux/ps2import DISC.iso NEW_FOLDER
+    build/linux/gta_sa --data NEW_FOLDER
 
-DISC is a folder with the disc's files, GAME the PC version's. OUT gets the console's map, models, textures and vertex
-colours in PC's file formats, 0.9 GB with the textures in 256 colours as they are (the Vulkan renderer reads those), and links to GAME for sounds, scripts, texts and menus. Then start the game
-with OUT as its data folder. Neither the disc's files nor OUT may be passed on.
+DISC.iso is an image of the American disc, version 3.00 (SLUS-20946), with sectors of 2048 bytes; others are refused.
+A `.chd` is unpacked first (`chdman extractdvd`). It takes seconds and 5.3 GB. Neither the image nor the folder may be
+passed on.
 
-The disc's own mark of which of the game's pipelines a model has decides about its light, and is taken over: a building's
-gets the weather's light once more, a model with none of them and without the light flag gets none.
+| what | how |
+|---|---|
+| map, scripts, paths, animations, settings of the world | the disc's files as they are |
+| models | PC's file format, with the console's day and night colours; which of the game's pipelines a model has decides about its light |
+| textures | in 256 colours as they are (the Vulkan renderer reads those) |
+| sound effects | decoded to PC's 16-bit samples, the banks in PC's order |
+| music, speech, cutscenes | as they are; `CAEAdpcmDecoder` plays the console's ADPCM in the place of Vorbis |
+| text | the disc's English, and the lines that only PC's menus have, in words of this project (`ps2texts.inc`) |
+| fonts | the disc's, with the few characters that PC's game looks for elsewhere moved there |
+| the mouse's pointer and crosshair | drawn by the tool |
 
-Not converted: effects, HUD, fonts, menus. Three models can't be read and are left out: `shirt` and `mohican` in
-PLAYER.IMG, `triad_buddha01` in GTA_INT.IMG.
+What the disc counts another way:
+
+- **Mission sounds and speech.** The scripts number the 218 mission banks and the 354 speech contexts as on the disc, the
+  game's code as on PC. `audio/config/ps2nums.dat` has PC's number of each; `CAEAudioUtility` reads it, and without
+  the file nothing changes.
+- **Memory for sounds.** `bankslot.dat` is made anew: PC's kinds of sound, with room for the disc's slightly longer ones.
+- **Tracks** without PC's encryption end in `.pak`. They're used when PC's file isn't there.
+- **Saves.** The two versions' scripts differ, so a save goes on only with the files it was made with. Give each its own
+  `GTASA_USER_DIR`.
+- **Button symbols.** The help texts show the console's buttons, not the keys that are set.
+
+Six sounds are only on PC and stay silent: three for picking up ammunition, two foghorns, `AMPFIX`. Two models on the disc,
+`shirt` and `mohican`, are damaged and nothing uses them.
 
 ## Compared, and what is left
 

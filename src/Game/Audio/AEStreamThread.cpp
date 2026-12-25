@@ -3,7 +3,6 @@
 #include "AEStreamingChannel.h"
 #include "AETrackLoader.h"
 #include "AEStreamingDecoder.h"
-#include "AEVorbisDecoder.h"
 
 #include "AEUserRadioTrackManager.h"
 
@@ -220,7 +219,7 @@ void CAEStreamThread::Service()
         if (bUserNextTrack)
             nextTrack = userTracksStuff.CreateDecoder(NextTrackID);
         else
-            nextTrack = new CAEVorbisDecoder(m_pTrackLoader->GetDataStream(NextTrackID), false);
+            nextTrack = m_pTrackLoader->CreateDecoder(NextTrackID);
 
         if (nextTrack && !nextTrack->Initialise())
         {
@@ -243,7 +242,7 @@ void CAEStreamThread::Service()
         if (bUserTrack)
             track = userTracksStuff.CreateDecoder(TrackID);
         else
-            track = new CAEVorbisDecoder(m_pTrackLoader->GetDataStream(TrackID), false);
+            track = m_pTrackLoader->CreateDecoder(TrackID);
 
         if (track && track->Initialise())
         {

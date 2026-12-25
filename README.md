@@ -10,11 +10,13 @@
 - **30 steps a second, smooth pictures.** The game always runs its original 30 steps a second; at a higher frame rate the
   pictures between two steps are worked out ([docs/frame-steps.md](docs/frame-steps.md)).
 - **The PlayStation 2's picture**, as an option: the colours, light, fog, glow and passes of the console, measured on the
-  original. With your own PlayStation 2 disc, its map, models and textures too
-  ([docs/ps2-picture.md](docs/ps2-picture.md)).
+  original ([docs/ps2-picture.md](docs/ps2-picture.md)).
+- **The PlayStation 2 version, too.** `ps2import` makes a complete game folder from your own disc, without the PC
+  version: its map, models, textures, sounds, music, scripts and text.
 - **PC's game and visuals** without that option, with sa_modern's fixes, SDL2 for the window, keyboard, mouse and pads, and a resizable window.
 
-This repository contains no game files. You need your own copy of the game, version 1.0 for PC.
+This repository contains no game files. You need your own copy of the game: version 1.0 for PC, or the
+American PlayStation 2 disc, version 3.00 (SLUS-20946).
 
 ## Status
 
@@ -58,6 +60,18 @@ settings file, go in `~/.local/share/gtasa-pc`; set `GTASA_USER_DIR` to use anot
 
 `gta_sa` loads `librw/libgtasa_librw_ui.so` from the build folder, so keep the two together.
 
+### From the PlayStation 2 disc
+
+```sh
+build/linux/ps2import DISC.iso NEW_FOLDER
+build/linux/gta_sa --data NEW_FOLDER
+```
+
+DISC.iso is an image of your disc; unpack a `.chd` first with `chdman extractdvd -i DISC.chd -o DISC.iso`. It takes
+5.3 GB. Then choose Options > Graphics > PS2 Graphics > Like the Original PS2. The two versions' scripts differ, so
+don't load one's saves with the other: give each its own `GTASA_USER_DIR`. More in
+[docs/ps2-picture.md](docs/ps2-picture.md#the-game-from-the-playstation-2s-disc).
+
 ## How it fits together
 
 | Path | What it is |
@@ -77,8 +91,9 @@ they are not tested here.
 reSA 是《俠盜獵車手：聖安地列斯》PC 1.0 版的 Linux 原生移植。遊戲程式碼來自 sa_modern，RenderWare 換成 librw，並用 Vulkan 繪圖，做法和
 re3、reVC 相同。
 
-- 這裡不包含遊戲檔案，請自備 PC 1.0 版。
-- 遊戲邏輯固定每秒 30 步，更高的幀率用補幀。Options > Graphics > PS2 Graphics 可以開啟 PS2 原版畫面；用自己的 PS2 光碟還能換上原版的地圖、模型和貼圖（見 [docs/ps2-picture.md](docs/ps2-picture.md)）。
+- 這裡不包含遊戲檔案，請自備 PC 1.0 版，或美版 PS2 光碟 3.00（SLUS-20946）。
+- 遊戲邏輯固定每秒 30 步，更高的幀率用補幀。Options > Graphics > PS2 Graphics 可以開啟 PS2 原版畫面（見 [docs/ps2-picture.md](docs/ps2-picture.md)）。
+- 只有 PS2 光碟也能玩：`build/linux/ps2import 光碟.iso 新資料夾` 會做出完整的遊戲資料夾（地圖、模型、貼圖、音效、音樂、劇本、文字），不需要 PC 版。`.chd` 要先用 `chdman extractdvd` 解開。PC 版和 PS2 版的存檔不要混用。
 - 依照 **Build** 的指令建置。
 - 用 `build/linux/gta_sa --data "遊戲資料夾"` 啟動，存檔和設定放在 `~/.local/share/gtasa-pc`。
 - x86-64 已在 Steam Deck 上實際玩過；aarch64 已在 R36S 上玩過，安裝包見 [reSA-PortMaster](https://github.com/Polarrrris/reSA-PortMaster)。還沒有從頭到尾通關驗證，請先備份存檔。

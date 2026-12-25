@@ -6,6 +6,8 @@
 #include "../Core/FileMgr.h"
 #include "../RwStuff/MemoryMgr.h"
 #include "AEDataStream.h"
+#include "AEVorbisDecoder.h"
+#include "AEAdpcmDecoder.h"
 // not in Android's, but the original's file works out Camera.h's and handlingMgr.h's constants at startup (84c600-84c6a0,
 // #383): their 0.005, 3.6 and 50 at 85f178 come right before this file's strings, after AEPCBankLoader.cpp's
 #include "../Core/Camera.h"
@@ -19,7 +21,8 @@
 
 CAETrackLoader::CAETrackLoader()
     : m_bInitialised(false),
-      m_pDvdGamePath(NULL)
+      m_pDvdGamePath(NULL),
+      m_bConsoleTracks(false)
 {
 }
 
@@ -56,6 +59,13 @@ bool CAETrackLoader::Initialise()
     lstrcatA(fileName, m_pStreamPackTable->BaseFilename);
 
     s_native hFile = CFileMgr::OpenFile(fileName, "r");
+
+    if (hFile <= 0)
+    {
+        lstrcatA(fileName, ".PAK");
+        hFile = CFileMgr::OpenFile(fileName, "r");
+        m_bConsoleTracks = hFile > 0;
+    }
 
     bool bFound = false;
 
@@ -180,10 +190,12 @@ CAEDataStream *CAETrackLoader::GetDataStream(unsigned int TrackID)
     lstrcatA(fileName, "AUDIO\\STREAMS\\");
 
     lstrcatA(fileName, m_pStreamPackTable[m_pTrackLookupTable[TrackID].PackFile].BaseFilename);
+    if (m_bConsoleTracks)
+        lstrcatA(fileName, ".PAK");
 
     CAEDataStream *stream =
         new CAEDataStream(TrackID, fileName, m_pTrackLookupTable[TrackID].FileOffset + sizeof(tTrackHeader),
-                          m_pTrackLookupTable[TrackID].NumBytes, true);
+                          m_pTrackLookupTable[TrackID].NumBytes, !m_bConsoleTracks);
 
     if (!stream->Initialise())
     {
@@ -194,6 +206,24 @@ CAEDataStream *CAETrackLoader::GetDataStream(unsigned int TrackID)
     }
 
     return stream;
+}
+
+CAEStreamingDecoder *CAETrackLoader::CreateDecoder(unsigned int TrackID)
+{
+    CAEDataStream *pStream = GetDataStream(TrackID);
+
+    if (!m_bConsoleTracks)
+        return new CAEVorbisDecoder(pStream, false);
+    if (!pStream)
+        return NULL;
+
+    tTrackHeader Header;
+    memset(&Header, 0, sizeof(Header));
+    // the header is ahead of the stream's start
+    pStream->Seek(-(long)sizeof(Header), FILE_BEGIN);
+    pStream->FillBuffer(&Header, sizeof(Header));
+    pStream->Seek(0, FILE_BEGIN);
+    return new CAEAdpcmDecoder(pStream, &Header);
 }
 
 tTrackHeader *CAETrackLoader::ReadTrackHeader(unsigned int TrackID)
@@ -225,11 +255,13 @@ tTrackHeader *CAETrackLoader::ReadTrackHeader(unsigned int TrackID)
         lstrcpyA(fileName, "AUDIO\\STREAMS\\");
 
     lstrcatA(fileName, m_pStreamPackTable[m_pTrackLookupTable[TrackID].PackFile].BaseFilename);
+    if (m_bConsoleTracks)
+        lstrcatA(fileName, ".PAK");
 
     tTrackHeader *header = new tTrackHeader;
 
     CAEDataStream *stream = new CAEDataStream(TrackID, fileName, m_pTrackLookupTable[TrackID].FileOffset,
-                                              m_pTrackLookupTable[TrackID].NumBytes, true);
+                                              m_pTrackLookupTable[TrackID].NumBytes, !m_bConsoleTracks);
 
     stream->Initialise();
     stream->FillBuffer(header, sizeof(tTrackHeader));

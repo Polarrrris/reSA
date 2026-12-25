@@ -10,6 +10,7 @@
 #define STREAM_PACK_BASENAME_SIZE 9
 
 class CAEDataStream;
+class CAEStreamingDecoder;
 
 typedef struct
 {
@@ -49,6 +50,7 @@ class CAETrackLoader
     tStreamPackFile *m_pStreamPackTable;
     bool m_bStreamsOnDvd;
     char *m_pDvdGamePath;
+    bool m_bConsoleTracks;  // not PC's: the PlayStation 2 disc's packs, *.PAK (AEAdpcmDecoder.h)
 
     friend class CAEAudioHardware;
 
@@ -60,6 +62,8 @@ public:
     bool isCurrentAudioStreamAvailable();
     bool Initialise();
     CAEDataStream *GetDataStream(unsigned int TrackID);
+    // not PC's: a track's decoder, for PC's packs or the PlayStation 2 disc's
+    CAEStreamingDecoder *CreateDecoder(unsigned int TrackID);
     // the copies at 4d8380 and 4d8390, which CAEAudioHardware's IsStreamingFromDVD and GetDVDDriveLetter call; PC
     // only, and nothing names them, so the names follow #3299's rule and need no tag (#2977)
     // real name unknown: named after CAEAudioHardware::IsStreamingFromDVD, which returns it (was sub_4D8380)

@@ -28,6 +28,8 @@ public:
     static Int32 GetRandomNumberInRange(Int32 Min, Int32 Max);
     static float GetRandomNumberInRange(float Min, float Max);
     static Bool8 ResolveProbability(float Probability);
+    static void LoadConsoleNumbers();                    // not PC's
+    static int GetSpeechContextFromScript(int Context);  // not PC's
     static Bool8 GetBankAndSoundFromScriptSlotAudioEvent(tAudioEvent *pScriptSlotAudioEvent, int *pBankID,
                                                          int *pSoundID, int Slot);
     static float GetPiecewiseLinear(float fRatio, Int16 Nodes, float (*Graph)[2]);

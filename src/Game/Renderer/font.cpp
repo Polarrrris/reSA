@@ -289,7 +289,7 @@ void CFont::Shutdown()
 
     CTxdStore::RemoveTxdSlot(fontTxdId);
 
-    for (uint8 c = FO_PS2_DPAD_UP; c < FO_PS2_CROSS; c++)  // the d-pad's four, the only ones Initialise loads
+    for (uint8 c = FO_PS2_DPAD_UP; c <= FO_PS2_R3; c++)  // PC's deletes the d-pad's four, the only ones it loads
         PS2Sprite[c].Delete();
 
     fontTxdId = CTxdStore::FindTxdSlot("ps2btns");

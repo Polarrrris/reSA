@@ -683,6 +683,8 @@ Bool8 CAEBankLoader::Initialise()
     if (!LoadSFXPakLookupFile())
         return false;
 
+    CAEAudioUtility::LoadConsoleNumbers();
+
     m_bInitialised = true;
 
     return true;

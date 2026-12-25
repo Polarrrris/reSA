@@ -1,4 +1,5 @@
 // ahead of AudioEngine.h's handlingMgr.h: the original's file works out MIN_HORIZONTAL_ACCEL first (84aa20)
+#include "../Audio/AEAudioUtility.h"
 #include "../Core/Camera.h"
 #include "script.h"
 #include "commands.h"
@@ -573,7 +574,7 @@ Int8 CRunningScript::ProcessCommands2500To2599(Int32 CurrCommand)
         CollectParameters(5);
         pPed = CPools::GetPedPool().GetAt(ScriptParams[0]);
 
-        ScriptParams[0] = pPed->Say(ScriptParams[1], 0, 1.0f, ScriptParams[2], ScriptParams[3], ScriptParams[4]);
+        ScriptParams[0] = pPed->Say(CAEAudioUtility::GetSpeechContextFromScript(ScriptParams[1]), 0, 1.0f, ScriptParams[2], ScriptParams[3], ScriptParams[4]);
         StoreParameters(1);
         return 0;
     case COMMAND_SET_CHAR_SAY_SCRIPT:

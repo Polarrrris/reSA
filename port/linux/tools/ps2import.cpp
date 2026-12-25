@@ -1,8 +1,10 @@
-// ps2import DISC GAME OUT: a data folder from the player's own PlayStation 2 disc (docs/ps2-picture.md).
+// ps2import DISC OUT: a game folder from the player's own PlayStation 2 disc (docs/ps2-picture.md), without any file of
+// the PC version.
 //
-// DISC is the disc's files, GAME the folder of the PC version. OUT gets the console's map, models, textures and
-// vertex colours in PC's file formats, and links to GAME for the rest (sounds, scripts, texts, menus). Nothing of either
-// is changed. The formats were read off the disc's own files; the texture order is librw's.
+// DISC is an image of the American version 3.00 (SLUS-20946), OUT a new folder. It gets the disc's map, models,
+// textures, sounds, music, scripts and text in the formats that the game reads. The image is only read. The formats
+// were read off the disc's own files; the textures' order is librw's, reading an image and the sounds' decoder are
+// reVC's ps2import's.
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -126,11 +128,17 @@ void nativeTexture(Out &out, const Chunk &texture)
     const uint32_t width = head.u32(0), height = head.u32(4), depth = head.u32(8), format = head.u32(12);
     const uint32_t pixelBytes = head.u32(48), paletteBytes = head.u32(52);
     if (!width || !height || width > 1024 || height > 1024 || width & (width - 1) || height & (height - 1) ||
-        (depth != 4 && depth != 8 && depth != 32) || (format & 0xf00) != 0x500 || !(format & 0x20000))
+        (depth != 4 && depth != 8 && depth != 32) || ((format & 0xf00) != 0x500 && !((format & 0xf00) == 0x100 && depth == 4)) || !(format & 0x20000))
         throw Error("a texture of an unknown format");
 
     uint32_t palette[256] = {};
-    if (depth != 32) {
+    if ((format & 0xf00) == 0x100) { // Colours of 16 bits
+        const View p = data.part(pixelBytes, paletteBytes).part(80, 32);
+        for (uint32_t i = 0; i < 16; ++i) {
+            const uint32_t c = p.get<uint16_t>(i * 2);
+            palette[i] = colour((c & 31) << 3 | (c >> 5 & 31) << 11 | (c >> 10 & 31) << 19 | (c >> 15) << 31);
+        }
+    } else if (depth != 32) {
         const View p = data.part(pixelBytes, paletteBytes).part(80, depth == 4 ? 64 : 1024);
         for (uint32_t i = 0; i < (depth == 4 ? 16u : 256u); ++i) {
             const uint32_t j = depth == 8 && ((i & 0x18) == 0x10 || (i & 0x18) == 8) ? i ^ 0x18 : i;
@@ -237,7 +245,7 @@ void finish(std::vector<Batch> &batches, Slots &slots, uint32_t count, uint32_t 
     b.skipped.assign(count, false);
     const float scale = pipe >= 0x84 && pipe <= 0x8b ? 1 / 1024.f : 1 / 128.f;
     const uint32_t normalSlot = pipe == 0 || pipe == 0x8f ? 3 : pipe == 0x89 ? 2 : pipe >= 0x84 ? 3 : 99;
-    const uint32_t colourSlot = pipe == 0 || pipe == 0x81 || pipe == 0x83 || pipe == 0x8f ? 2 : 99;
+    const uint32_t colourSlot = pipe == 0 || pipe == 0x81 || pipe == 0x83 || pipe == 0x8d || pipe == 0x8f ? 2 : 99;
     const uint32_t weightSlot = pipe == 0 ? 4 : pipe == 0x89 ? 3 : 99;
     for (const auto &entry : slots.at) {
         const uint32_t slot = entry.first;
@@ -574,166 +582,627 @@ Bytes convert(const View &file)
     return std::move(out.bytes);
 }
 
-// ---- Files ----
+// ---- The disc ----
 
 std::string lower(std::string s)
 {
     for (char &c : s) c = char(tolower((unsigned char)c));
     return s;
 }
-// Whatever the letters' case, which the disc has in capitals.
-fs::path inside(const fs::path &folder, const std::string &name)
+bool starts(const std::string &s, const char *with) { return s.compare(0, strlen(with), with) == 0; }
+bool ends(const std::string &s, const char *with)
 {
-    fs::path at = folder;
-    for (const fs::path &part : fs::path(name)) {
-        fs::path found;
-        std::error_code none;
-        for (const auto &entry : fs::directory_iterator(at, none))
-            if (lower(entry.path().filename().string()) == lower(part.string())) found = entry.path();
-        if (found.empty()) return {};
-        at = found;
+    const size_t n = strlen(with);
+    return s.size() >= n && s.compare(s.size() - n, n, with) == 0;
+}
+
+constexpr size_t SECTOR = 2048;
+
+struct Disc { // ISO 9660
+    struct File { uint64_t at; uint32_t size; };
+    std::ifstream in;
+    std::map<std::string, File> files; // Lower case, with /
+
+    explicit Disc(const fs::path &path) : in(path, std::ios::binary)
+    {
+        if (!in) throw Error("can't open " + path.string());
+        const Bytes start = bytes(0, 8);
+        if (!memcmp(start.data(), "MComprHD", 8)) throw Error("a .chd file: unpack it first, chdman extractdvd -i DISC.chd -o DISC.iso");
+        const Bytes d = bytes(16 * SECTOR, SECTOR);
+        if (memcmp(&d[1], "CD001", 5)) throw Error("not a disc image with sectors of 2048 bytes (.iso)");
+        const View v{d.data(), d.size()};
+        folder(v.u32(158), v.u32(166), "", 0);
     }
-    return at;
-}
-Bytes read(const fs::path &path)
-{
-    std::ifstream f(path, std::ios::binary);
-    Bytes b((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
-    if (!f && !f.eof()) throw Error("can't read " + path.string());
-    return b;
-}
-void write(const fs::path &path, const Bytes &b)
+    Bytes bytes(uint64_t at, size_t size)
+    {
+        Bytes b(size);
+        in.clear();
+        in.seekg(std::streamoff(at));
+        in.read(reinterpret_cast<char *>(b.data()), std::streamsize(size));
+        if (size_t(in.gcount()) != size) throw Error("the disc image is cut short");
+        return b;
+    }
+    void folder(uint32_t sector, uint32_t size, const std::string &path, int depth)
+    {
+        if (depth > 8 || size > 16 << 20) throw Error("not a valid disc image");
+        const Bytes d = bytes(uint64_t(sector) * SECTOR, size);
+        const View v{d.data(), d.size()};
+        for (size_t at = 0; at < d.size();) {
+            const size_t length = d[at];
+            if (!length) { // Entries don't cross sectors.
+                at = (at / SECTOR + 1) * SECTOR;
+                continue;
+            }
+            const View e = v.part(at, length);
+            at += length;
+            const View n = e.part(33, e.get<uint8_t>(32));
+            std::string name(reinterpret_cast<const char *>(n.data), n.size);
+            if (name == std::string(1, '\0') || name == "\1") continue;
+            name = lower(name.substr(0, name.find(';')));
+            // Names become paths of the new folder: only plain ones.
+            if (name.empty() || name == "." || name == ".." || name.find_first_of(std::string("/\\:\0", 4)) != std::string::npos)
+                throw Error("a file on the disc has an invalid name");
+            if (e.get<uint8_t>(25) & 2) folder(e.u32(2), e.u32(10), path + name + "/", depth + 1);
+            else files[path + name] = {uint64_t(e.u32(2)) * SECTOR, e.u32(10)};
+        }
+    }
+    const File &file(const std::string &name) const
+    {
+        const auto f = files.find(name);
+        if (f == files.end()) throw Error("the disc has no " + name);
+        return f->second;
+    }
+    Bytes read(const std::string &name) { return bytes(file(name).at, file(name).size); }
+};
+
+void save(const fs::path &path, const Bytes &b)
 {
     fs::create_directories(path.parent_path());
-    fs::remove(path); // Never through a link into the player's own folder.
     std::ofstream f(path, std::ios::binary);
     f.write(reinterpret_cast<const char *>(b.data()), std::streamsize(b.size()));
+    f.close();
     if (!f) throw Error("can't write " + path.string());
 }
+void copyOut(Disc &disc, const std::string &name, const fs::path &to)
+{
+    const Disc::File f = disc.file(name);
+    fs::create_directories(to.parent_path());
+    std::ofstream out(to, std::ios::binary);
+    for (uint32_t done = 0; done < f.size;) {
+        const Bytes b = disc.bytes(f.at + done, std::min(f.size - done, 8u << 20));
+        out.write(reinterpret_cast<const char *>(b.data()), std::streamsize(b.size()));
+        done += uint32_t(b.size());
+    }
+    out.close();
+    if (!out) throw Error("can't write " + to.string());
+}
+
+unsigned failures;
 
 struct Entry { uint32_t offset; uint16_t size, unused; char name[24]; };
 static_assert(sizeof(Entry) == 32, "An archive's entry");
-constexpr size_t SECTOR = 2048;
-unsigned failures;
 
-void archive(const fs::path &from, const fs::path &to)
+// Calls work(0) to work(count - 1) on all processors.
+template <class F> void spread(size_t count, const F &work)
 {
-    std::ifstream in(from, std::ios::binary);
-    char magic[4] = {};
-    uint32_t count = 0;
-    in.read(magic, 4).read(reinterpret_cast<char *>(&count), 4);
-    if (!in || memcmp(magic, "VER2", 4) || count > 65536) throw Error(from.string() + " isn't an archive");
+    std::atomic<size_t> next(0);
+    std::mutex saying;
+    std::string failed;
+    std::vector<std::thread> pool;
+    for (unsigned t = std::max(1u, std::min(std::thread::hardware_concurrency(), 8u)); t; --t)
+        pool.emplace_back([&] {
+            try {
+                for (size_t i; (i = next++) < count;) work(i);
+            } catch (const std::exception &e) {
+                std::lock_guard<std::mutex> lock(saying);
+                failed = e.what();
+            }
+        });
+    for (std::thread &t : pool) t.join();
+    if (!failed.empty()) throw Error(failed);
+}
+
+void archive(Disc &disc, const std::string &from, const fs::path &to)
+{
+    const Disc::File file = disc.file(from);
+    const Bytes start = disc.bytes(file.at, 8);
+    const uint32_t count = View{start.data(), start.size()}.u32(4);
+    if (memcmp(start.data(), "VER2", 4) || count > 65536) throw Error(from + " isn't an archive");
     std::vector<Entry> list(count);
-    in.read(reinterpret_cast<char *>(list.data()), std::streamsize(count * sizeof(Entry)));
+    const Bytes table = disc.bytes(file.at + 8, count * sizeof(Entry));
+    memcpy(list.data(), table.data(), table.size());
     fs::create_directories(to.parent_path());
-    fs::remove(to);
     std::ofstream out(to, std::ios::binary);
     size_t sector = (8 + count * sizeof(Entry) + SECTOR - 1) / SECTOR;
 
-    const unsigned workers = std::max(1u, std::min(std::thread::hardware_concurrency(), 8u));
     const size_t step = 512;
     for (size_t first = 0; first < count; first += step) {
-        const size_t last = std::min<size_t>(count, first + step);
-        std::vector<Bytes> files(last - first);
-        for (size_t i = first; i < last; ++i) {
-            files[i - first].resize(size_t(list[i].size) * SECTOR);
-            in.seekg(std::streamoff(list[i].offset) * std::streamoff(SECTOR));
-            in.read(reinterpret_cast<char *>(files[i - first].data()), std::streamsize(files[i - first].size()));
-            if (!in) throw Error(from.string() + " is cut short");
+        std::vector<Bytes> files(std::min<size_t>(count - first, step));
+        for (size_t i = 0; i < files.size(); ++i) {
+            const Entry &e = list[first + i];
+            if ((uint64_t(e.offset) + e.size) * SECTOR > uint64_t(file.size) + SECTOR) throw Error(from + " is cut short");
+            files[i] = disc.bytes(file.at + uint64_t(e.offset) * SECTOR, size_t(e.size) * SECTOR);
         }
-        std::atomic<size_t> next(0);
-        std::mutex saying;
-        std::vector<std::thread> pool;
-        for (unsigned t = 0; t < workers; ++t)
-            pool.emplace_back([&] {
-                for (size_t i; (i = next++) < files.size();) {
-                    const std::string name = lower(std::string(list[first + i].name, strnlen(list[first + i].name, 24)));
-                    if (name.size() < 4 || (name.compare(name.size() - 4, 4, ".dff") && name.compare(name.size() - 4, 4, ".txd"))) continue;
-                    try {
-                        files[i] = convert({files[i].data(), files[i].size()});
-                    } catch (const std::exception &e) {
-                        std::lock_guard<std::mutex> lock(saying);
-                        fprintf(stderr, "%s: %s: %s\n", from.filename().string().c_str(), name.c_str(), e.what());
-                        ++failures;
-                    }
-                }
-            });
-        for (std::thread &t : pool) t.join();
-        for (size_t i = first; i < last; ++i) {
-            Bytes &b = files[i - first];
+        spread(files.size(), [&](size_t i) {
+            const std::string name = lower(std::string(list[first + i].name, strnlen(list[first + i].name, 24)));
+            if (!ends(name, ".dff") && !ends(name, ".txd")) return;
+            if (name == "mohican.dff" || name == "shirt.dff") return; // Damaged on the disc, and nothing uses them.
+            try {
+                files[i] = convert({files[i].data(), files[i].size()});
+            } catch (const std::exception &e) {
+                static std::mutex saying;
+                std::lock_guard<std::mutex> lock(saying);
+                fprintf(stderr, "%s: %s: %s\n", from.c_str(), name.c_str(), e.what());
+                ++failures;
+            }
+        });
+        for (size_t i = 0; i < files.size(); ++i) {
+            Bytes &b = files[i];
+            Entry &e = list[first + i];
             b.resize((b.size() + SECTOR - 1) / SECTOR * SECTOR);
             if (b.size() / SECTOR > 65535) throw Error("a file is too big for the archive");
-            list[i].offset = uint32_t(sector);
-            list[i].size = uint16_t(b.size() / SECTOR);
+            e.offset = uint32_t(sector);
+            e.size = uint16_t(b.size() / SECTOR);
             out.seekp(std::streamoff(sector) * std::streamoff(SECTOR));
             out.write(reinterpret_cast<const char *>(b.data()), std::streamsize(b.size()));
-            sector += list[i].size;
+            sector += e.size;
         }
     }
     out.seekp(0);
     out.write("VER2", 4).write(reinterpret_cast<const char *>(&count), 4);
     out.write(reinterpret_cast<const char *>(list.data()), std::streamsize(count * sizeof(Entry)));
+    out.close();
     if (!out) throw Error("can't write " + to.string());
-    printf("%s: %u files, %zu MB\n", to.string().c_str(), count, sector * SECTOR >> 20);
 }
 
-void run(const fs::path &disc, const fs::path &game, const fs::path &out)
-{
-    if (inside(disc, "models/gta3.img").empty()) throw Error("no MODELS/GTA3.IMG in " + disc.string());
-    if (inside(game, "models/gta3.img").empty()) throw Error("no models/gta3.img in " + game.string());
-    fs::create_directories(out);
-    if (fs::equivalent(out, game) || fs::equivalent(out, disc)) throw Error("the new folder can't be one of the others");
+// ---- Sounds ----
 
-    // PC's folder, as links, a file at a time in the folders that get something of the console's.
-    const auto link = [](const fs::path &from, const fs::path &to) {
-        if (fs::exists(fs::symlink_status(to))) return;
-        fs::create_symlink(fs::absolute(from), to);
+#include "ps2sounds.inc"
+
+constexpr int BANKS = 710, FIRST_SCRIPT_BANK = 147, SCRIPT_BANKS = 218, TRACKS = 1922, BANK_SOUNDS = 400;
+struct Place { uint8_t pack, unused[3]; uint32_t offset, bytes; }; // Of a bank or a track
+static_assert(sizeof(Place) == 12, "A line of the disc's tables");
+struct Sound { uint32_t offset; int32_t loop; uint16_t rate; int16_t headroom; };
+struct BankHead { uint16_t count, unused; Sound sounds[BANK_SOUNDS]; };
+static_assert(sizeof(BankHead) == 4804, "A bank's head");
+
+// The console's ADPCM as samples of 16 bits. A sound's first line is empty.
+std::vector<int16_t> decode(const View &v)
+{
+    static const int filters[5][2] = {{0, 0}, {60, 0}, {115, -52}, {98, -55}, {122, -60}};
+    std::vector<int16_t> out;
+    int last = 0, before = 0;
+    for (size_t at = 16; at + 16 <= v.size; at += 16) {
+        const uint8_t *line = v.data + at;
+        const int shift = line[0] & 15, *filter = filters[std::min(line[0] >> 4, 4)];
+        if (line[1] == 7) break; // The end, no sound
+        for (int i = 4; i < 32; ++i) {
+            int s = line[i / 2] >> (i & 1) * 4 & 15;
+            if (s > 7) s -= 16;
+            s = (s * 4096 >> shift) + ((last * filter[0] + before * filter[1] + 32) >> 6);
+            s = std::max(-32768, std::min(32767, s));
+            before = last;
+            last = s;
+            out.push_back(int16_t(s));
+        }
+        if (line[1] & 1) break;
+    }
+    if (out.empty()) out.resize(28);
+    return out;
+}
+
+template <class T> std::vector<T> table(Disc &disc, const std::string &name, size_t count)
+{
+    const Bytes b = disc.read(name);
+    if (b.size() != count * sizeof(T)) throw Error(name + " isn't as on the American disc 3.00");
+    std::vector<T> list(count);
+    memcpy(list.data(), b.data(), b.size());
+    return list;
+}
+template <class T> void save(const fs::path &path, const std::vector<T> &list)
+{
+    const uint8_t *p = reinterpret_cast<const uint8_t *>(list.data());
+    save(path, Bytes(p, p + list.size() * sizeof(T)));
+}
+
+void sounds(Disc &disc, const fs::path &out)
+{
+    const char *const packs[] = {"feet", "genrl", "pain_a", "script", "spc_ea", "spc_fa", "spc_ga", "spc_na", "spc_pa"};
+    const std::vector<Place> from = table<Place>(disc, "audio/config/banklkup.dat", BANKS);
+    std::vector<Place> to(BANKS);
+    std::vector<int> bank(BANKS);
+    std::vector<std::vector<int>> order(BANKS); // Of the bank's sounds; empty: the disc's
+    for (int i = 0; i < BANKS; ++i) bank[i] = i;
+    for (const auto &m : movedBanks) {
+        bank[m.pc] = m.disc;
+        for (int r = m.first; r < m.first + m.runs; ++r)
+            for (int n = 0; n < soundRuns[r].count; ++n) order[m.pc].push_back(soundRuns[r].first < 0 ? -1 : soundRuns[r].first + n);
+    }
+    for (size_t p = 0; p < std::size(packs); ++p) {
+        const Disc::File file = disc.file(std::string("audio/sfx/") + packs[p] + "01.pak");
+        std::vector<int> mine;
+        for (int i = 0; i < BANKS; ++i) if (from[bank[i]].pack == p) mine.push_back(i);
+        fs::create_directories(out / "audio/sfx");
+        const fs::path path = out / "audio/sfx" / packs[p];
+        std::ofstream f(path, std::ios::binary);
+        uint32_t at = 0;
+        for (size_t first = 0; first < mine.size(); first += 16) {
+            std::vector<Bytes> raw(std::min<size_t>(mine.size() - first, 16)), done(raw.size());
+            for (size_t i = 0; i < raw.size(); ++i) {
+                const Place &b = from[bank[mine[first + i]]];
+                if (uint64_t(b.offset) + sizeof(BankHead) + b.bytes > file.size) throw Error("a sound bank is damaged");
+                raw[i] = disc.bytes(file.at + b.offset, sizeof(BankHead) + b.bytes);
+            }
+            spread(raw.size(), [&](size_t i) {
+                BankHead head, mineHead = {};
+                memcpy(&head, raw[i].data(), sizeof(head));
+                const View data = View{raw[i].data(), raw[i].size()}.part(sizeof(head), raw[i].size() - sizeof(head));
+                std::vector<int> list = order[mine[first + i]];
+                if (head.count > BANK_SOUNDS || list.size() > BANK_SOUNDS) throw Error("a sound bank is damaged");
+                if (list.empty()) for (int n = 0; n < head.count; ++n) list.push_back(n);
+                Out samples;
+                for (size_t n = 0; n < list.size(); ++n) {
+                    Sound &s = mineHead.sounds[n];
+                    std::vector<int16_t> pcm(28); // Nothing to hear
+                    s.loop = -1, s.rate = 22050;
+                    if (list[n] >= 0) {
+                        if (list[n] >= head.count) throw Error("a sound bank isn't as on the American disc 3.00");
+                        s = head.sounds[list[n]];
+                        const uint32_t end = list[n] + 1 < head.count ? head.sounds[list[n] + 1].offset : uint32_t(data.size);
+                        if (end < s.offset) throw Error("a sound bank is damaged");
+                        pcm = decode(data.part(s.offset, end - s.offset));
+                        if (s.loop >= 0) s.loop = std::max(0, s.loop / 16 - 1) * 28;
+                        if (s.loop >= int32_t(pcm.size())) s.loop = 0;
+                    }
+                    s.offset = uint32_t(samples.bytes.size());
+                    samples.raw(pcm.data(), pcm.size() * 2);
+                }
+                mineHead.count = uint16_t(list.size());
+                Out whole;
+                whole.put(mineHead);
+                whole.raw(samples.bytes.data(), samples.bytes.size());
+                done[i] = std::move(whole.bytes);
+            });
+            for (size_t i = 0; i < done.size(); ++i) {
+                Place &b = to[mine[first + i]];
+                b.pack = uint8_t(p), b.offset = at, b.bytes = uint32_t(done[i].size() - sizeof(BankHead));
+                f.write(reinterpret_cast<const char *>(done[i].data()), std::streamsize(done[i].size()));
+                at += uint32_t(done[i].size());
+            }
+        }
+        const Bytes rest(4 * SECTOR); // The game reads whole sectors, past the last bank's end.
+        f.write(reinterpret_cast<const char *>(rest.data()), std::streamsize(rest.size()));
+        f.close();
+        if (!f) throw Error("can't write " + path.string());
+    }
+    save(out / "audio/config/banklkup.dat", to);
+
+    // The memory each kind of sound is loaded to: the samples are 3.5 times the console's size, and PC's game counts the
+    // kinds another way. In KB.
+    static const uint16_t slots[45] = {
+        780, 172, 1526, 476, 333, 1130, 328, 82, 82, 82, 82, 82, 82, 82, 82, 82, 82, 266, 160, 884, 92, 92, 92,
+        92, 92, 108, 162, 162, 162, 274, 108, 54, 166, 20, 16, 12, 12, 34, 60, 44, 312, 114, 94, 4, 44};
+    const Bytes old = disc.read("audio/config/bankslot.dat");
+    constexpr size_t SLOT = 4820;
+    const View empty = View{old.data(), old.size()}.part(2 + 8, SLOT - 8);
+    Out slot;
+    slot.put(uint16_t(std::size(slots)));
+    uint32_t address = 0;
+    for (const uint16_t kb : slots) {
+        slot.put(address), slot.put(uint32_t(kb) * 1024), slot.raw(empty);
+        address += uint32_t(kb) * 1024;
+    }
+    save(out / "audio/config/bankslot.dat", slot.bytes);
+
+    // The scripts and the speech contexts in them count as on the disc: its numbers' places in PC's order, for the game
+    // (CAEAudioUtility::LoadConsoleNumbers).
+    std::vector<int16_t> numbers(SCRIPT_BANKS + NUM_CONTEXTS);
+    for (int i = 0; i < SCRIPT_BANKS; ++i) numbers[bank[FIRST_SCRIPT_BANK + i] - FIRST_SCRIPT_BANK] = int16_t(i);
+    for (int i = 0, pc = 0; i < NUM_CONTEXTS; ++i, ++pc) {
+        while (std::count(std::begin(missingContexts), std::end(missingContexts), pc)) ++pc;
+        numbers[SCRIPT_BANKS + i] = int16_t(pc);
+    }
+    save(out / "audio/config/ps2nums.dat", numbers);
+
+    // Music, speech and cutscenes as they are: the game plays the console's.
+    const std::vector<Place> tracks = table<Place>(disc, "audio/config/traklkup.dat", TRACKS);
+    std::vector<Place> moved = tracks;
+    for (const auto &m : movedTracks) moved[m.pc] = tracks[m.disc];
+    save(out / "audio/config/traklkup.dat", moved);
+    for (const char *name : {"eventvol", "pakfiles", "strmpaks"})
+        copyOut(disc, std::string("audio/config/") + name + ".dat", out / "audio/config" / (std::string(name) + ".dat"));
+    for (const auto &f : disc.files) if (starts(f.first, "audio/streams/")) copyOut(disc, f.first, out / f.first);
+}
+
+// ---- Text ----
+
+#include "ps2texts.inc"
+
+Bytes text(const Bytes &file)
+{
+    const View v{file.data(), file.size()};
+    if (memcmp(v.part(4, 4).data, "TABL", 4) || v.get<uint16_t>(2) != 8) throw Error("unknown text file");
+    const uint32_t tables = v.u32(8);
+    if (memcmp(v.part(12, 4).data, "MAIN", 4)) throw Error("unknown text file");
+    const uint32_t start = v.u32(20), keyBytes = v.u32(start + 4), textAt = start + 8 + keyBytes, textBytes = v.u32(textAt + 4);
+    std::map<uint32_t, uint32_t> keys; // In order, as the game looks them up
+    for (uint32_t i = 0; i < keyBytes / 8; ++i) keys[v.u32(start + 12 + i * 8)] = v.u32(start + 8 + i * 8);
+    const View old = v.part(textAt + 8, textBytes);
+    Bytes lines(old.data, old.data + old.size);
+    for (const auto &t : pcTexts) { // New ones, and in place of those about memory cards
+        keys[t.key] = uint32_t(lines.size());
+        lines.insert(lines.end(), t.text, t.text + strlen(t.text) + 1);
+    }
+    lines.resize((lines.size() + 3) & ~size_t(3));
+    Out out;
+    out.raw(v.part(0, start));
+    out.raw("TKEY", 4), out.put(uint32_t(keys.size() * 8));
+    for (const auto &k : keys) out.put(k.second), out.put(k.first);
+    out.raw("TDAT", 4), out.put(uint32_t(lines.size())), out.raw(lines.data(), lines.size());
+    const uint32_t rest = uint32_t((textAt + 8 + textBytes + 3) & ~3u), by = uint32_t(out.bytes.size()) - rest;
+    out.raw(v.part(rest, v.size - rest));
+    for (uint32_t at = 12 + 12; at + 12 <= 12 + tables; at += 12) {
+        const uint32_t moved = v.u32(at + 8) + by;
+        memcpy(&out.bytes[at + 8], &moved, 4);
+    }
+    return std::move(out.bytes);
+}
+
+// ---- Textures that PC's game asks for by other names ----
+
+struct Picture { std::string name; uint32_t w, h; std::vector<uint32_t> pixels; }; // Blue first
+void picture(Out &out, const Picture &p)
+{
+    const size_t whole = out.begin(NATIVE_TEXTURE), body = out.begin(STRUCT);
+    char name[64] = {};
+    memcpy(name, p.name.data(), std::min<size_t>(p.name.size(), 31));
+    out.put(uint32_t(9)), out.put(uint32_t(0x1102)), out.put(name);
+    out.put(uint32_t(0x500)), out.put(uint32_t(21)); // A8R8G8B8
+    out.put(uint16_t(p.w)), out.put(uint16_t(p.h));
+    out.put(uint8_t(32)), out.put(uint8_t(1)), out.put(uint8_t(4)), out.put(uint8_t(1));
+    out.put(uint32_t(p.pixels.size() * 4)), out.raw(p.pixels.data(), p.pixels.size() * 4);
+    out.end(body);
+    out.end(out.begin(EXTENSION));
+    out.end(whole);
+}
+// One of `parts` equal pieces, from top to bottom, of a texture that nativeTexture made, under a new name.
+void piece(Out &out, const Chunk &texture, const std::string &name, uint32_t part, uint32_t parts)
+{
+    const View from = chunks(texture.body).at(0).body;
+    const uint32_t w = from.get<uint16_t>(80), h = from.get<uint16_t>(82), size = from.get<uint8_t>(84) / 8;
+    const uint32_t levels = from.get<uint8_t>(85);
+    uint32_t used = 0;
+    while (used < levels && (h >> used) / parts) ++used;
+    const size_t whole = out.begin(NATIVE_TEXTURE), body = out.begin(STRUCT);
+    out.raw(from.part(0, 8));
+    char field[32] = {};
+    memcpy(field, name.data(), std::min<size_t>(name.size(), 31));
+    out.raw(field, 32), out.raw(from.part(40, 42));
+    out.put(uint16_t(h / parts)), out.raw(from.part(84, 1)), out.put(uint8_t(used)), out.raw(from.part(86, 2));
+    size_t at = 88;
+    if (size == 1) out.raw(from.part(at, 1024)), at += 1024;
+    for (uint32_t level = 0; level < used; ++level) {
+        const uint32_t bytes = from.u32(at), one = std::max(1u, w >> level) * ((h >> level) / parts) * size;
+        out.put(one), out.raw(from.part(at + 4 + size_t(part) * one, one));
+        at += 4 + bytes;
+    }
+    out.end(body);
+    out.end(out.begin(EXTENSION));
+    out.end(whole);
+}
+template <class F> Bytes dictionary(uint16_t count, const F &fill)
+{
+    Out out;
+    const size_t at = out.begin(TEXTURES), s = out.begin(STRUCT);
+    out.put(count), out.put(uint16_t(2));
+    out.end(s);
+    fill(out);
+    out.end(out.begin(EXTENSION));
+    out.end(at);
+    return std::move(out.bytes);
+}
+// A copy of one of a dictionary's textures added to it
+Bytes alias(const Bytes &file, const std::string &of, const std::string &name)
+{
+    const auto top = chunks({file.data(), file.size()});
+    const auto all = chunks(top.at(0).body);
+    const Chunk *from = nullptr;
+    uint16_t count = 0;
+    for (const Chunk &c : all)
+        if (c.id == NATIVE_TEXTURE) {
+            ++count;
+            const char *n = reinterpret_cast<const char *>(chunks(c.body).at(0).body.part(8, 32).data);
+            if (lower(std::string(n, strnlen(n, 32))) == lower(of)) from = &c;
+        }
+    if (!from) throw Error("no texture " + of);
+    return dictionary(uint16_t(count + 1), [&](Out &out) {
+        for (const Chunk &c : all) if (c.id == NATIVE_TEXTURE) copy(out, c);
+        piece(out, *from, name, 0, 1);
+    });
+}
+
+// PC's game draws some characters from other places of the fonts than the console's: these get the console's own there.
+constexpr uint32_t CELL_W = 32, CELL_H = 40;
+void fonts(Bytes &file)
+{
+    struct Font { uint8_t *palette, *pixels; } font[2] = {}; // font1, font2
+    const auto top = chunks({file.data(), file.size()});
+    for (const Chunk &c : chunks(top.at(0).body)) {
+        if (c.id != NATIVE_TEXTURE) continue;
+        const View t = chunks(c.body).at(0).body;
+        const char *name = reinterpret_cast<const char *>(t.part(8, 32).data);
+        const int n = !strncmp(name, "font1", 6) ? 0 : !strncmp(name, "font2", 6) ? 1 : -1;
+        if (n < 0) continue;
+        if (t.get<uint16_t>(80) != 512 || t.get<uint16_t>(82) != 512 || t.get<uint8_t>(84) != 8) throw Error("unknown fonts");
+        uint8_t *at = file.data() + (t.part(88, 1024 + 4 + 512 * 512).data - file.data());
+        font[n] = {at, at + 1024 + 4};
+    }
+    if (!font[0].pixels || !font[1].pixels) throw Error("a font is missing");
+    static const struct { uint8_t font, column, row, fromFont, fromColumn, fromRow; } moves[] = {
+        {0, 3, 0, 0, 10, 0},                       // #
+        {0, 10, 0, 0, 11, 3},                      // The heavy &
+        {0, 0, 2, 0, 0, 4},                        // The heavy !, upside down
+        {1, 13, 3, 0, 13, 3},                      // The wanted level's star
+        {0, 11, 3, 1, 8, 0}, {0, 13, 3, 1, 9, 0},  // [ and ]
+        {1, 10, 0, 1, 11, 3},                      // &
+        {1, 0, 2, 1, 0, 4},                        // !, upside down
     };
-    for (const auto &entry : fs::directory_iterator(game)) {
-        const std::string name = lower(entry.path().filename().string());
-        if (name != "data" && name != "models") link(entry.path(), out / name);
+    for (const auto &m : moves) {
+        const Font &to = font[m.font], &from = font[m.fromFont];
+        uint8_t as[256]; // The nearest of the other palette
+        for (int i = 0; i < 256; ++i) {
+            int best = 1 << 30;
+            for (int j = 0; j < 256; ++j) {
+                int d = 0;
+                for (int k = 0; k < 4; ++k) d += abs(from.palette[i * 4 + k] - to.palette[j * 4 + k]) * (k == 3 ? 4 : 1);
+                if (d < best) best = d, as[i] = uint8_t(j);
+            }
+        }
+        for (uint32_t y = 0; y < CELL_H; ++y)
+            for (uint32_t x = 0; x < CELL_W; ++x)
+                to.pixels[(m.row * CELL_H + y) * 512 + m.column * CELL_W + x] =
+                    as[from.pixels[(m.fromRow * CELL_H + y) * 512 + m.fromColumn * CELL_W + x]];
     }
-    for (const char *top : {"data", "models"}) {
-        const fs::path root = inside(game, top);
-        fs::create_directories(out / top);
-        for (const auto &entry : fs::recursive_directory_iterator(root)) {
-            const std::string name = lower(fs::relative(entry.path(), root).string());
-            if (entry.is_directory()) fs::create_directories(out / top / name);
-            else link(entry.path(), out / top / name);
+}
+// And their widths there: fonts.dat has a line of eight for each of the lines below.
+std::string fontWidths(const Bytes &file)
+{
+    std::string s(file.begin(), file.end());
+    static const struct { uint8_t font, character, width; } widths[] = {{0, 10, 28}, {0, 32, 10}, {1, 10, 21}, {1, 32, 10}};
+    for (const auto &w : widths) {
+        size_t at = 0;
+        for (int i = 0; i <= w.font; ++i) at = s.find("[PROP]", at + 1);
+        for (int i = 0; i <= w.character / 8 && at != std::string::npos; ++i) at = s.find('\n', at + 1);
+        if (at == std::string::npos) throw Error("unknown fonts.dat");
+        ++at;
+        for (int i = 0;; ++i) {
+            while (s[at] == ' ' || s[at] == '\t') ++at;
+            if (!isdigit((unsigned char)s[at])) throw Error("unknown fonts.dat");
+            size_t end = at;
+            while (isdigit((unsigned char)s[end])) ++end;
+            if (i == w.character % 8) {
+                s.replace(at, end - at, std::to_string(w.width));
+                break;
+            }
+            at = end;
         }
     }
-    for (const char *name : {"gta3.img", "gta_int.img", "player.img", "cutscene.img"})
-        archive(inside(disc, std::string("models/") + name), out / "models" / name);
-    for (const char *folder : {"generic", "grass"})
-        for (const auto &entry : fs::directory_iterator(inside(disc, std::string("models/") + folder))) {
-            const Bytes b = read(entry.path());
-            write(out / "models" / folder / lower(entry.path().filename().string()), convert({b.data(), b.size()}));
+    return s;
+}
+
+void menuPictures(const fs::path &out) // The mouse's, which the console hasn't
+{
+    constexpr uint32_t WHITE = 0xffffffff, BLACK = 0xff000000;
+    Picture mouse{"mouse", 32, 32, std::vector<uint32_t>(32 * 32)}, cross{"crosshair", 32, 32, std::vector<uint32_t>(32 * 32)};
+    static const char *const arrow[] = {
+        "X",
+        "XX",
+        "XoX",
+        "XooX",
+        "XoooX",
+        "XooooX",
+        "XoooooX",
+        "XooooooX",
+        "XoooooooX",
+        "XooooooooX",
+        "XoooooooooX",
+        "XooooooXXXXX",
+        "XoooXooX",
+        "XooXXooX",
+        "XoX  XooX",
+        "XX   XooX",
+        "X     XooX",
+        "      XooX",
+        "       XX",
+    };
+    for (uint32_t y = 0; y < 32; ++y) // At one and a half times its size
+        for (uint32_t x = 0; x < 32; ++x) {
+            const uint32_t row = y * 2 / 3, column = x * 2 / 3;
+            if (row >= std::size(arrow) || column >= strlen(arrow[row]) || arrow[row][column] == ' ') continue;
+            mouse.pixels[y * 32 + x] = arrow[row][column] == 'X' ? BLACK : WHITE;
         }
-    const Bytes particle = read(inside(disc, "models/particle.txd"));
-    write(out / "models/particle.txd", convert({particle.data(), particle.size()}));
-    // The map: what stands where, how far it's seen, and what grows on the ground.
-    const fs::path maps = inside(disc, "data/maps");
-    for (const auto &entry : fs::recursive_directory_iterator(maps))
-        if (entry.is_regular_file())
-            write(out / "data/maps" / lower(fs::relative(entry.path(), maps).string()), read(entry.path()));
-    for (const char *name : {"gta.dat", "default.dat", "default.ide", "vehicles.ide", "peds.ide", "txdcut.ide", "object.dat",
-                             "plants.dat", "procobj.dat", "water.dat", "water1.dat", "surfinfo.dat"})
-        write(out / "data" / name, read(inside(disc, std::string("data/") + name)));
+    for (int i = 0; i < 32; ++i) {
+        if (i > 11 && i < 20) continue;
+        for (int j = 14; j < 18; ++j) {
+            const uint32_t c = j == 14 || j == 17 ? BLACK : WHITE;
+            cross.pixels[i * 32 + j] = cross.pixels[j * 32 + i] = c;
+        }
+    }
+    save(out / "models/fronten_pc.txd", dictionary(2, [&](Out &o) { picture(o, mouse), picture(o, cross); }));
+}
+
+void run(const fs::path &image, const fs::path &out)
+{
+    Disc disc(image);
+    if (!disc.files.count("slus_209.46") || !disc.files.count("models/gta3.img"))
+        throw Error("this isn't San Andreas' American disc (SLUS-20946)");
+    const Bytes scripts = disc.read("data/script/main.scm");
+    if (scripts.size() != 3133206) throw Error("this is another version of the disc: only 3.00 is known");
+    fs::create_directories(out);
+    if (!fs::is_empty(out)) throw Error("the new folder isn't empty");
+
+    printf("Data, text and menus\n");
+    for (const auto &f : disc.files) {
+        const std::string &name = f.first;
+        if (starts(name, "data/") || starts(name, "anim/") || starts(name, "models/coll/") || ends(name, ".fxp") || name == "stream.ini")
+            copyOut(disc, name, out / name);
+        else if (starts(name, "models/") && (ends(name, ".txd") || ends(name, ".dff"))) {
+            const Bytes b = disc.read(name);
+            try {
+                save(out / name, convert({b.data(), b.size()}));
+            } catch (const std::exception &e) {
+                throw Error(name + ": " + e.what());
+            }
+        }
+    }
+    save(out / "text/american.gxt", text(disc.read("text/american.gxt")));
+    const auto made = [&](const char *name) {
+        std::ifstream f(out / name, std::ios::binary);
+        return Bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    };
+    fs::copy_file(out / "models/effects.txd", out / "models/effectspc.txd");
+    fs::copy_file(out / "models/ps2btns.txd", out / "models/pcbtns.txd");
+    save(out / "models/txd/loadscs.txd", alias(made("models/txd/loadscs.txd"), "loadsc0", "title_pc_US"));
+    save(out / "models/fronten1.txd", alias(made("models/fronten1.txd"), "radio_playback", "radio_TPLAYER"));
+    menuPictures(out);
+    Bytes letters = made("models/fonts.txd");
+    fonts(letters);
+    save(out / "models/fonts.txd", letters);
+    const std::string widths = fontWidths(made("data/fonts.dat"));
+    save(out / "data/fonts.dat", Bytes(widths.begin(), widths.end()));
+    const Bytes particle = made("models/particle.txd");
+    save(out / "models/grass/plant1.txd", dictionary(9, [&](Out &o) { // The console has the four of a kind in one.
+        for (const Chunk &c : chunks(chunks({particle.data(), particle.size()}).at(0).body)) {
+            if (c.id != NATIVE_TEXTURE) continue;
+            const std::string name = reinterpret_cast<const char *>(chunks(c.body).at(0).body.part(8, 32).data);
+            if (!starts(name, "txgrassbig")) continue;
+            for (uint32_t i = 0; i < 4; ++i) piece(o, c, "txgrass" + name.substr(10) + "_" + std::to_string(i), i, 4);
+            if (name == "txgrassbig0") piece(o, c, "gras07Si", 0, 4);
+        }
+    }));
+    printf("Sounds and music\n");
+    sounds(disc, out);
+    for (const char *name : {"gta3", "gta_int", "player", "cutscene"}) {
+        printf("%s.img\n", name);
+        archive(disc, std::string("models/") + name + ".img", out / "models" / (std::string(name) + ".img"));
+    }
 }
 } // namespace
 
 int main(int argc, char **argv)
 {
-    if (argc != 4) {
-        fprintf(stderr, "usage: ps2import DISC GAME OUT\nDISC: the files of your PlayStation 2 disc. GAME: PC's data folder. OUT: a new one\n");
+    if (argc != 3) {
+        fprintf(stderr, "usage: ps2import DISC.iso NEW_FOLDER\nThe disc is the American version 3.00. The folder takes 5 GB\n");
         return 2;
     }
+    setvbuf(stdout, nullptr, _IOLBF, 0);
     try {
-        run(argv[1], argv[2], argv[3]);
+        run(argv[1], argv[2]);
     } catch (const std::exception &e) {
         fprintf(stderr, "ps2import: %s\n", e.what());
         return 1;
     }
-    if (failures) fprintf(stderr, "ps2import: %u files weren't converted\n", failures);
-    return failures ? 1 : 0;
+    if (failures) fprintf(stderr, "ps2import: %u files weren't converted, the rest is complete\n", failures);
+    printf("Done. Start the game with --data %s\n", argv[2]);
+    return 0;
 }
