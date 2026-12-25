@@ -22,6 +22,12 @@
 #include <mutex>
 #include <vector>
 
+#ifdef DISC_IMAGE    // the packages for handhelds: reads .chd files, too (PortMaster-Ports, disc/image.h)
+#include DISC_IMAGE
+#else
+typedef std::ifstream DiscFile;
+#endif
+
 namespace fs = std::filesystem;
 typedef std::vector<uint8_t> Bytes;
 
@@ -600,7 +606,7 @@ constexpr size_t SECTOR = 2048;
 
 struct Disc { // ISO 9660
     struct File { uint64_t at; uint32_t size; };
-    std::ifstream in;
+    DiscFile in;
     std::map<std::string, File> files; // Lower case, with /
 
     explicit Disc(const fs::path &path) : in(path, std::ios::binary)
