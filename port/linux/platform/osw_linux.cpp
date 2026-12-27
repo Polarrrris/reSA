@@ -46,6 +46,7 @@
 #include "Text/text.h"
 #include "Core/FileMgr.h"
 #include "Core/Game.h"
+#include "Core/FrameSteps.h"
 #include "Core/Timer.h"
 #include "Core/Clock.h"
 #include "Core/TimeCycle.h"
@@ -2298,6 +2299,7 @@ void PortTestPlace(const char *text)
     CPed *player = FindPlayerPed();
     if (!player || sscanf(text, "%f %f %f %f %d %d %d %d %d", &place.x, &place.y, &place.z, &heading, &hour, &weather, &minute, &next, &area) < 6)
         return;
+    CFrameSteps::Reset();  // between two steps: what the next picture would move may be gone
     CGame::currArea = area;
     player->SetAreaCode(area);
     CStreaming::LoadScene(place);
@@ -2321,6 +2323,7 @@ void PortTestCar(const char *text)
 {
     int model, colour1, colour2;
     const int fields = sscanf(text, "%d %d %d", &model, &colour1, &colour2);
+    CFrameSteps::Reset();  // as PortTestPlace: the model's loading may take others out
     CVehicle *pVehicle = fields >= 1 && FindPlayerPed() ? CCheat::VehicleCheat(model) : NULL;
     if (pVehicle && fields == 3)
     {
