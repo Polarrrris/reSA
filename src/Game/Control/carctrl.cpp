@@ -1868,7 +1868,8 @@ void CCarCtrl::RemoveDistantCars()
         if (pVehicle)
         {
             PossiblyRemoveVehicle(pVehicle);
-            if (pVehicle->m_nVehicleFlags.bCreateRoadBlockPeds)
+            // A memory-safety fix of PC's own code: PC reads the flag of a car that was just deleted too
+            if (pool.GetSlot(i) && pVehicle->m_nVehicleFlags.bCreateRoadBlockPeds)
             {
                 CVector vecCentre = FindPlayerCentreOfWorld(CWorld::PlayerInFocus);
                 if (CMaths::Sqrt((pVehicle->GetPosition().x - vecCentre.x) * (pVehicle->GetPosition().x - vecCentre.x) +

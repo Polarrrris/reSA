@@ -565,6 +565,15 @@ void CTaskSimplePlayHandSignalAnim::StartAnim(CPed *pPed)
             }
         }
     }
+
+    // A memory-safety fix of PC's own code: the task keeps its hands without registering them. When the game quits,
+    // CWorld::ShutDown deletes the world sector by sector, so a hand that reaches into an earlier sector than the
+    // person's goes first, and the destructor then called Remove on a destroyed object: a crash. Registered, the
+    // pointer is NULL by then
+    if (m_pLeftHand)
+        REGREF(m_pLeftHand, (CEntity **)&m_pLeftHand);
+    if (m_pRightHand)
+        REGREF(m_pRightHand, (CEntity **)&m_pRightHand);
 }
 
 CTaskComplexPlayHandSignalAnim::CTaskComplexPlayHandSignalAnim(const AnimationId animId, const float fBlendDelta)
