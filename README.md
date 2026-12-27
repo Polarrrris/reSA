@@ -86,18 +86,6 @@ don't load one's saves with the other: give each its own `GTASA_USER_DIR`. More 
 documented in [its README](https://github.com/Almamu/sa_modern/blob/31319d32a8189b4870c819669834ed42b75c428a/README.md);
 they are not tested here.
 
-## 繁體中文快速說明
-
-reSA 是《俠盜獵車手：聖安地列斯》PC 1.0 版的 Linux 原生移植。遊戲程式碼來自 sa_modern，RenderWare 換成 librw，並用 Vulkan 繪圖，做法和
-re3、reVC 相同。
-
-- 這裡不包含遊戲檔案，請自備 PC 1.0 版，或美版 PS2 光碟 3.00（SLUS-20946）。
-- 遊戲邏輯固定每秒 30 步，更高的幀率用補幀。Options > Graphics > PS2 Graphics 可以開啟 PS2 原版畫面（見 [docs/ps2-picture.md](docs/ps2-picture.md)）。
-- 只有 PS2 光碟也能玩：`build/linux/ps2import 光碟.iso 新資料夾` 會做出完整的遊戲資料夾（地圖、模型、貼圖、音效、音樂、劇本、文字），不需要 PC 版。`.chd` 要先用 `chdman extractdvd` 解開。PC 版和 PS2 版的存檔不要混用。
-- 依照 **Build** 的指令建置。
-- 用 `build/linux/gta_sa --data "遊戲資料夾"` 啟動，存檔和設定放在 `~/.local/share/gtasa-pc`。
-- x86-64 已在 Steam Deck 上實際玩過；aarch64 已在 R36S 上玩過，安裝包見 [reSA-PortMaster](https://github.com/Polarrrris/reSA-PortMaster)。還沒有從頭到尾通關驗證，請先備份存檔。
-
 ## Credits and licence
 
 - [Almamu and the sa_modern contributors](https://github.com/Almamu/sa_modern) for the game's source and the Linux port
