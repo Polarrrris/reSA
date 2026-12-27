@@ -25,7 +25,9 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#if !defined(PLATFORM_MINGW)
 #include <pwd.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -37,6 +39,7 @@
 
 #include <map>
 #include <string>
+#include <vector>
 
 // the compat header's renames: this file works on real paths
 #undef fopen
@@ -55,12 +58,28 @@ std::string CurrentDirectory()
     char *text = getcwd(NULL, 0);  // glibc's: as long as it takes
     std::string folder = text ? text : ".";
     free(text);
+#if defined(PLATFORM_MINGW)
+    for (size_t i = 0; i < folder.size(); i++)
+        if (folder[i] == '\\')
+            folder[i] = '/';
+#endif
     return folder;
+}
+
+bool IsAbsolute(const std::string &path)
+{
+#if defined(PLATFORM_MINGW)
+    if (path.size() > 1 && path[1] == ':')
+        return true;
+    if (!path.empty() && path[0] == '\\')
+        return true;
+#endif
+    return !path.empty() && path[0] == '/';
 }
 
 std::string Absolute(const std::string &path)
 {
-    if (path.empty() || path[0] == '/')
+    if (path.empty() || IsAbsolute(path))
         return path;
     return CurrentDirectory() + "/" + path;
 }
@@ -69,7 +88,11 @@ void MakeFolders(const std::string &path)
 {
     for (size_t i = 1; i <= path.size(); i++) {
         if (i == path.size() || path[i] == '/')
+#if defined(PLATFORM_MINGW)
+            mkdir(path.substr(0, i).c_str());
+#else
             mkdir(path.substr(0, i).c_str(), 0755);
+#endif
     }
 }
 
@@ -77,6 +100,22 @@ void MakeFolders(const std::string &path)
 // opened once (and kept open: the game may chdir to it any time). A folder with a backslash in its path is given so
 // too, whatever its length (#4427, pathA): the game joins names with backslashes, and ResolvePath takes every one as
 // a separator, so "/home/me/a\\b" + "\\GTASAsf1.b" was looked for in /home/me/a/b
+#if defined(PLATFORM_MINGW)
+// On Windows every folder gets one, "/@0": nothing in the system stands for it, but all paths of the game go through
+// ResolvePath, which asks PortRealPath
+std::vector<std::string> gameFolders;
+std::string GamePath(const std::string &folder)
+{
+    size_t i = 0;
+    while (i < gameFolders.size() && gameFolders[i] != folder)
+        i++;
+    if (i == gameFolders.size())
+        gameFolders.push_back(folder);
+    char alias[16];
+    snprintf(alias, sizeof(alias), "/@%u", (unsigned)i);
+    return alias;
+}
+#else
 std::string GamePath(const std::string &folder)
 {
     if (folder.size() <= kGamePathLimit && folder.find('\\') == std::string::npos)
@@ -115,6 +154,7 @@ std::string GamePath(const std::string &folder)
         fprintf(stderr, "paths: %s is %s for the game\n", folder.c_str(), alias);
     return aliases[folder] = alias;
 }
+#endif
 
 bool IsGameFolder()
 {
@@ -181,6 +221,17 @@ std::string BundleFolder()
 
 }  // namespace
 
+#if defined(PLATFORM_MINGW)
+std::string PortRealPath(const std::string &path)
+{
+    if (path.compare(0, 2, "/@") != 0)
+        return path;
+    char *end;
+    unsigned long i = strtoul(path.c_str() + 2, &end, 10);
+    return i < gameFolders.size() && (*end == '/' || !*end) ? gameFolders[i] + end : path;
+}
+#endif
+
 const char *PortUserDirectory()
 {
     static std::string folder;
@@ -188,10 +239,14 @@ const char *PortUserDirectory()
         const char *own = getenv("GTASA_USER_DIR");
         const char *data = getenv("XDG_DATA_HOME");
         const char *home = getenv("HOME");
+#if defined(PLATFORM_MINGW)
+        home = getenv("USERPROFILE");
+#else
         if (!home || !*home) {
             struct passwd *user = getpwuid(getuid());
             home = user && user->pw_dir && *user->pw_dir ? user->pw_dir : NULL;
         }
+#endif
         if (own && *own)
             folder = Absolute(own);
 #if defined(__APPLE__)
@@ -225,10 +280,14 @@ const char *PortCacheDirectory()
         const char *own = getenv("GTASA_USER_DIR");
         const char *cache = getenv("XDG_CACHE_HOME");
         const char *home = getenv("HOME");
+#if defined(PLATFORM_MINGW)
+        home = getenv("USERPROFILE");
+#else
         if (!home || !*home) {
             struct passwd *user = getpwuid(getuid());
             home = user && user->pw_dir && *user->pw_dir ? user->pw_dir : NULL;
         }
+#endif
         if (own && *own)
             folder = std::string(PortUserDirectory()) + "/cache";
 #if defined(__APPLE__)
@@ -266,7 +325,7 @@ const char *PortStartDirectory()
 
 std::string PortStartPath(const char *name)
 {
-    if (name[0] == '/')
+    if (IsAbsolute(name))
         return name;
     return std::string(PortStartDirectory()) + "/" + name;
 }

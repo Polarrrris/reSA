@@ -1,0 +1,58 @@
+name: packages
+
+# Builds the Linux and the Windows package after every change, as files of the run. A tag v... makes a release with them,
+# one with a - (v1.0-test1) a pre-release that asks for reports.
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths-ignore: ["**.md"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      matrix:
+        include:
+          - { system: linux }
+          - { system: windows }
+    name: ${{ matrix.system }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        env:
+          VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          SYSTEM: ${{ matrix.system }}
+        run: JOBS=$(nproc) package/build.sh "$SYSTEM" "$VERSION"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.system }}-x86_64
+          path: |
+            reSA*-linux-x86_64.tar.gz
+            reSA*-windows-x86_64.zip
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: package
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: packages
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          case $GITHUB_REF_NAME in
+            *-*) cat package/TESTING.md package/NOTES.md > notes.md; kind=--prerelease ;;
+            *) cp package/NOTES.md notes.md; kind=--latest ;;
+          esac
+          gh release create "$GITHUB_REF_NAME" packages/* --verify-tag $kind --title "reSA $GITHUB_REF_NAME" --notes-file notes.md

@@ -2957,6 +2957,22 @@ TSAN_OPTIONS="suppressions=port/linux/tests/tsan.supp halt_on_error=0 history_si
   smooth-fade thread's stop flag, the reports' snapshot of the game, and `GTASA_PORT_RATE`'s trace counters. A Vulkan
   run needs its window focused, as the game pauses without focus, so run one game per display at a time.
 
+## <a id="windows"></a>Windows
+
+`package/build.sh windows` makes the package for Windows (x86-64). It isn't the original project's Windows build
+(`tools/windows.py`: MSVC, the original's renderers), but this port, compiled with clang and mingw-w64's headers and C
+library: the same platform layer, stand-in `windows.h`, librw and PlayStation 2 picture as on Linux. `PLATFORM_LINUX` is
+defined there too, `_WIN32` isn't (in the shared sources it means the original project's exes), and `PLATFORM_MINGW`
+says where Windows differs. What differs is in `port/mingw/`:
+
+- `posix.h`, included before everything else: the POSIX calls that mingw lacks, and other names for the layer's Win32
+  calls, because SDL and the C library in the same program need Windows' own.
+- Paths have forward slashes and are UTF-8 (the code page is in the program's manifest). The game's folders get short
+  names, `/@0`, that `ResolvePath` turns back (`paths.cpp`), so a long path fits the game's buffers.
+- A crash writes `crash-<date>-<time>.txt` with addresses in `gta_sa.exe`. There is no hang watchdog and no Discord.
+- librw is in the program itself, not in a library next to it.
+- No movies and no user tracks: both need FFmpeg.
+
 ## Modding: the symbols file
 
 Each link of `gta_sa` writes `gta_sa.symbols.txt` next to it (a POST_BUILD step running `tools/linksymbols.py` on the

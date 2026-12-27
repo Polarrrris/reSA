@@ -22,6 +22,9 @@
 #endif
 
 char *InitUserDirectories();  // osw.cpp's (osw_linux.cpp's): the user folder
+#ifdef PLATFORM_MINGW
+std::string ResolvePath(const char *path);  // the port's: the real folder of the game's name for it
+#endif
 
 namespace {
 
@@ -1317,6 +1320,9 @@ CIniDocument &TheDocument()
 std::string FolderPath(const char *name)
 {
     std::string folder = FolderForTests().empty() ? std::string(InitUserDirectories()) : FolderForTests();
+#ifdef PLATFORM_MINGW
+    folder = ResolvePath(folder.c_str());
+#endif
 #ifdef _WIN32
     return folder + "\\" + name;
 #else

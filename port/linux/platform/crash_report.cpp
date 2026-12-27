@@ -404,8 +404,8 @@ void CrashHandler(int signal, siginfo_t *info, void *context)
     if (fd >= 0) {
         Append(text, "crash: the report is in ");
         Append(text, crash.path);
-        Append(text, "\ncrash: please attach it to a \"Crash report\" issue: "
-                     "https://github.com/Almamu/sa_modern/issues/new?template=crash_report.md\n");
+        Append(text, "\ncrash: please attach it to an issue: "
+                     "https://github.com/Polarrrris/reSA/issues/new\n");
     } else {
         Append(text, "crash: no report file (the user folder can't be written)\n");
     }

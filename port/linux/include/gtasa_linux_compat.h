@@ -18,6 +18,14 @@
 #error "The Linux port needs a little-endian target: the game reads its files and saves in place"
 #endif
 
+/* The Windows package (port/mingw): the same layer on mingw's C library. `_WIN32` stands for the upstream project's own
+   Windows exes in the shared sources (DirectX, the real windows.h), so it isn't set here */
+#if defined(_WIN32)
+#define PLATFORM_MINGW
+#include "../../mingw/posix.h"
+#undef _WIN32
+#endif
+
 #include <stddef.h>
 #include <stdint.h> /* MSVC's <stddef.h> has uintptr_t */
 #include <stdlib.h>
@@ -38,14 +46,19 @@
 #endif
 
 /* MSVC's sized integer keywords */
+#if !defined(PLATFORM_MINGW)
 #define __int64 long long
 #define __int32 int
 #define __int16 short
 #define __int8 char
+#endif
 
 /* calling conventions: gcc and clang know them as attributes on i386; x86-64 has the one (System V's), and arm64 the
    one (AAPCS64's) */
 #if !defined(__i386__)
+#undef __cdecl
+#undef __stdcall
+#undef __fastcall
 #define __cdecl
 #define __stdcall
 #define __fastcall
@@ -59,9 +72,19 @@
 #ifndef __fastcall
 #define __fastcall __attribute__((fastcall))
 #endif
+#undef __forceinline
 #define __forceinline inline __attribute__((always_inline))
 /* src/ only uses __declspec(align(n)) */
+#undef __declspec
 #define __declspec(x) GTASA_DECLSPEC_##x
+#if defined(PLATFORM_MINGW) /* the system's headers and SDL's */
+#define GTASA_DECLSPEC_dllimport __attribute__((dllimport))
+#define GTASA_DECLSPEC_dllexport __attribute__((dllexport))
+#define GTASA_DECLSPEC_noreturn __attribute__((noreturn))
+#define GTASA_DECLSPEC_nothrow __attribute__((nothrow))
+#define GTASA_DECLSPEC_selectany __attribute__((selectany))
+#define GTASA_DECLSPEC_deprecated __attribute__((deprecated))
+#endif
 #define GTASA_DECLSPEC_align(n) __attribute__((aligned(n)))
 
 /* the CRT's underscore names, and the old names MSVC's CRT keeps without one. The case-insensitive compares go
@@ -100,13 +123,15 @@ char *gtasa_getcwd(char *buffer, size_t size);
 #define mkdir gtasa_mkdir
 #define getcwd gtasa_getcwd
 
-/* MSVC's CRT has these in place; they are written in port/linux/platform/crt.c */
+/* MSVC's CRT has these in place, and mingw's; they are written in port/linux/platform/crt.c */
+#if !defined(PLATFORM_MINGW)
 char *strupr(char *s);
 char *strlwr(char *s);
 char *_strupr(char *s);
 char *_strlwr(char *s);
 char *itoa(int value, char *buffer, int radix);
 char *_itoa(int value, char *buffer, int radix);
+#endif
 
 /* MSVC's rand: 0 to 0x7fff (glibc's goes to 0x7fffffff), from its own generator and seed per thread. The game counts
    on the range: CGeneral::GetRandomNumberInRange(int) scales rand() & 0xffff by 1/32768, so glibc's numbers index past

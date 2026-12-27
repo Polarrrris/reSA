@@ -6,7 +6,7 @@
 /* 16 bytes, as on every Windows ABI: Data1 is Windows' 32-bit `unsigned long`, so `unsigned int` where Linux's long is
    64-bit (as windows.h's DWORD, #4719) */
 typedef struct _GUID {
-#if defined(__LP64__)
+#if defined(__LP64__) || defined(_WIN64)
     unsigned int Data1;
 #else
     unsigned long Data1;

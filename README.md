@@ -1,6 +1,6 @@
 # reSA
 
-*Grand Theft Auto: San Andreas* (PC, 1.0) as a native Linux program, drawn with Vulkan by
+*Grand Theft Auto: San Andreas* (PC, 1.0) as a native Linux and Windows program, drawn with Vulkan by
 [librw-vulkan](https://github.com/Polarrrris/librw-vulkan). The game's code comes from
 [sa_modern](https://github.com/Almamu/sa_modern); its RenderWare is replaced by librw, the way re3 and reVC do it.
 
@@ -15,6 +15,9 @@
   version: its map, models, textures, sounds, music, scripts and text.
 - **PC's game and visuals** without that option, with sa_modern's fixes, SDL2 for the window, keyboard, mouse and pads, and a resizable window.
 
+**Want to play?** The [releases](https://github.com/Polarrrris/reSA/releases) have packages for Windows, Linux and the Steam
+Deck. `package/build.sh linux` or `package/build.sh windows` builds them, with Docker.
+
 This repository contains no game files. You need your own copy of the game: version 1.0 for PC, or the
 American PlayStation 2 disc, version 3.00 (SLUS-20946).
 
@@ -24,7 +27,6 @@ American PlayStation 2 disc, version 3.00 (SLUS-20946).
   AddressSanitizer.
 - **aarch64:** plays on an R36S (Mali-G31, 1 GB of memory), with the PlayStation 2's picture and the disc's files too. The packaged port is
   [reSA-PortMaster](https://github.com/Polarrrris/reSA-PortMaster).
-- **Known issue:** a rare crash while skipping the opening cutscene.
 
 The game has not been played from start to finish on this build. Keep backups of your saves.
 

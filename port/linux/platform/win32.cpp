@@ -11,7 +11,9 @@
 #include <algorithm>
 #include <errno.h>
 #include <fcntl.h>
+#if !defined(PLATFORM_MINGW)
 #include <fnmatch.h>
+#endif
 #include <map>
 #include <pthread.h>
 #include <set>
@@ -289,6 +291,9 @@ std::string ResolvePath(const char *path)
     for (size_t i = 0; i < text.size(); i++)
         if (text[i] == '\\')
             text[i] = '/';
+#if defined(PLATFORM_MINGW)
+    return PortRealPath(text);  // Windows does the rest itself: any case, trailing spaces and dots
+#endif
     if (access(text.c_str(), F_OK) == 0)
         return text;
     std::string key = ResolvedKey(text), kept;
@@ -819,6 +824,7 @@ void WINAPI OutputDebugStringA(LPCSTR string) { fputs(string, stderr); }
 // a "\r\n" line for an event and indexes its table with an unset number). A text-mode read here goes through a
 // cookie that drops them the same way; positions stay the file's own, as MSVC's do. Writes aren't translated: the
 // port reads back what it writes.
+#if !defined(PLATFORM_MINGW)
 struct TextReader
 {
     FILE *file;
@@ -878,12 +884,16 @@ static int TextClose(void *cookie)
     delete reader;
     return result;
 }
+#endif
 
 FILE *gtasa_fopen(const char *name, const char *mode)
 {
     FILE *file = fopen(ResolvePath(name).c_str(), mode);
     if (!file && getenv("GTASA_PORT_TRACE"))
         fprintf(stderr, "fopen: no %s (%s)\n", name, ResolvePath(name).c_str());
+#if defined(PLATFORM_MINGW)
+    return file;  // its C library has PC's text mode
+#else
     if (!file || strchr(mode, 'b') || strchr(mode, 'w') || strchr(mode, 'a') || strchr(mode, '+'))
         return file;
     TextReader *reader = new TextReader;
@@ -899,8 +909,13 @@ FILE *gtasa_fopen(const char *name, const char *mode)
         return file;
     }
     return text;
+#endif
 }
 int gtasa_chdir(const char *path) { return chdir(ResolvePath(path).c_str()); }
+#if defined(PLATFORM_MINGW)
+int gtasa_mkdir(const char *path, mode_t) { return mkdir(ResolvePath(path).c_str()); }
+#else
 int gtasa_mkdir(const char *path, mode_t mode) { return mkdir(ResolvePath(path).c_str(), mode); }
+#endif
 
 }  // extern "C"

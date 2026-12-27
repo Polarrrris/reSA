@@ -22,7 +22,7 @@
 #endif
 #include <pthread.h>
 
-#if !defined(__APPLE__)
+#if !defined(__APPLE__) && !defined(PLATFORM_MINGW)
 #include <dlfcn.h>
 #endif
 #include <errno.h>
@@ -409,7 +409,7 @@ void ReadTestPad()
     }
 }
 
-#if !defined(__APPLE__)
+#if !defined(__APPLE__) && !defined(PLATFORM_MINGW)
 // The X server gone (#4427, edgeA): Xlib calls its I/O error handler when the connection to the X server breaks (the
 // server killed or crashed, the session ended, XWayland stopped with the compositor), and its default prints "X
 // connection to :0 broken" and calls exit(1). SDL (SDL 3 under sdl2-compat too) leaves that default in place, so the
@@ -458,6 +458,9 @@ bool PortWindowInitialise()
     // non-Latin layout (Russian's, Greek's), the default's other half, which keeps those layouts' letter keys working.
     // Classic SDL 2 has no such option and gives the digits
     SDL_SetHint("SDL_KEYCODE_OPTIONS", "latin_letters");
+#if defined(PLATFORM_MINGW)
+    SDL_SetMainReady();  // main is the port's own
+#endif
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS) != 0) {
         fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
         return false;
@@ -1140,7 +1143,7 @@ bool PortWindowIsShiftDown(bool right)
     return keys[right ? SDL_SCANCODE_RSHIFT : SDL_SCANCODE_LSHIFT] != 0;
 }
 
-#if !defined(__APPLE__)
+#if !defined(__APPLE__) && !defined(PLATFORM_MINGW)
 // Shift held on the X server, whatever window has the focus: XQueryKeymap on a connection of its own, from the libX11
 // SDL's x11 driver loaded (the port doesn't link it). SDL's own keyboard state is only a focused window's
 static bool X11ShiftHeld()
@@ -1183,7 +1186,7 @@ bool PortWindowStartWindowRequested()
     // a test pad file's lines so far (a "button 4 1" written before the start holds its Back)
     ReadTestPad();
     bool shift = false;
-#if !defined(__APPLE__)
+#if !defined(__APPLE__) && !defined(PLATFORM_MINGW)
     const char *driver = SDL_GetCurrentVideoDriver();
     if (driver && strcmp(driver, "x11") == 0)
         shift = X11ShiftHeld();

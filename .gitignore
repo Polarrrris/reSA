@@ -14,3 +14,8 @@ deps
 # build outputs
 build/
 __pycache__/
+
+# package/build.sh
+/build-*/
+/*-x86_64.tar.gz
+/*-x86_64.zip

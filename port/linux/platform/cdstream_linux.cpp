@@ -122,7 +122,7 @@ void CdStreamInit(int count)
     memset(channels, 0, sizeof(Channel) * count);
     queue = new int[count + 1];
     queueFirst = queueLast = 0;
-#if !defined(__APPLE__)
+#if !defined(__APPLE__) && !defined(PLATFORM_MINGW)
     // CdStreamWait's timed wait counts on the monotonic clock, so a change of the wall clock can't stretch it. macOS
     // has no pthread_condattr_setclock: its wait is relative (pthread_cond_timedwait_relative_np)
     pthread_condattr_t attributes;
@@ -247,7 +247,7 @@ int CdStreamWait(int cid, unsigned int microseconds)
     Channel &channel = channels[cid];
     if (channel.size) {
         PortWaitNote("the CD stream's read of a channel (CdStreamWait)", &channel);
-#if defined(__APPLE__)
+#if defined(__APPLE__) || defined(PLATFORM_MINGW)
         unsigned long long until = PortNanoseconds() + microseconds * 1000ull;
         while (channel.size) {
             unsigned long long now = PortNanoseconds();

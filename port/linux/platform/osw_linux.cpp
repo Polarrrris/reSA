@@ -18,7 +18,9 @@
 #include <rwcore.h>
 #include <rwplcore.h>
 
+#if !defined(PLATFORM_MINGW)
 #include <execinfo.h>
+#endif
 #include <math.h>
 #include <pthread.h>
 #include <signal.h>
@@ -1936,7 +1938,7 @@ static void CrashTest(const char *which)
         fprintf(stderr, "crash test: $GTASA_PORT_CRASH_TEST is main or worker, not \"%s\"\n", which);
 }
 
-#if !defined(__APPLE__)  // Mach-O has no __executable_start: macOS keeps libSystem's handler
+#if !defined(__APPLE__) && !defined(PLATFORM_MINGW)  // Mach-O has no __executable_start: macOS keeps libSystem's handler
 // a hardened toolchain's stack protector names the function whose frame was overrun, which glibc's doesn't
 extern "C" char __executable_start;
 extern "C" void __stack_chk_fail(void)

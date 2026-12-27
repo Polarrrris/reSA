@@ -120,7 +120,7 @@ bool PortCrashNotice()
     char text[2048];
     snprintf(text, sizeof(text),
              "The game crashed last time, and wrote a report:\n\n%s\n\nPlease send it to us: open a \"Crash report\" "
-             "issue at\nhttps://github.com/Almamu/sa_modern/issues/new?template=crash_report.md\nattach the file, and "
+             "issue at\nhttps://github.com/Polarrrris/reSA/issues/new\nattach the file, and "
              "say what you were doing. It has nothing personal (your home folder is written ~).%s",
              path.c_str(), others);
 

@@ -7,6 +7,10 @@
 
 // A game path (backslashes, any case) as the file on disk, resolved against the working directory (win32.cpp)
 std::string ResolvePath(const char *path);
+#if defined(PLATFORM_MINGW)
+// The file that a path of the game's stands for, whose first folder may be a short name of paths.cpp's (GamePath)
+std::string PortRealPath(const std::string &path);
+#endif
 
 // ---- the folders (paths.cpp) ----
 

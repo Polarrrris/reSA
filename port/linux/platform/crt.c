@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#if !defined(PLATFORM_MINGW)
 char *strupr(char *s)
 {
     char *p;
@@ -46,6 +47,7 @@ char *itoa(int value, char *buffer, int radix)
 }
 
 char *_itoa(int value, char *buffer, int radix) { return itoa(value, buffer, radix); }
+#endif
 
 /* MSVC's rand and srand (its multithreaded CRT's: a seed per thread, 1 until srand), as gtasa_linux_compat.h maps
    rand and srand to these: the same numbers, from 0 to 0x7fff */

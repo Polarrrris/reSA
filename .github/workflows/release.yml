@@ -34,9 +34,8 @@
 # SHA256SUMS and the notes, and makes the release (gh release create).
 name: release
 
+# By hand only: this repository's tags make the packages of packages.yml
 on:
-  push:
-    tags: ['v*']
   workflow_dispatch:
     inputs:
       version:

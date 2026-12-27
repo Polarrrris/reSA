@@ -47,6 +47,11 @@ if(GTASA_PORT_ARCH STREQUAL "i386")
   # another image; every unit takes it, so off_t and struct stat agree across the build
   set(GTASA_ARCH_OPTIONS -m32)
   set(GTASA_ARCH_COMPILE_OPTIONS -msse2 -mfpmath=sse -D_FILE_OFFSET_BITS=64)
+elseif(GTASA_PORT_ARCH STREQUAL "x86_64" AND WIN32)
+  # the Windows package (port/mingw): clang with mingw's headers and C library. Bit fields as on Linux, and stat and off_t
+  # with 64 bits
+  set(GTASA_ARCH_OPTIONS -m64)
+  set(GTASA_ARCH_COMPILE_OPTIONS -mno-ms-bitfields -D_FILE_OFFSET_BITS=64 -D__USE_MINGW_ANSI_STDIO=1)
 elseif(GTASA_PORT_ARCH STREQUAL "x86_64" AND APPLE)
   set(GTASA_ARCH_OPTIONS)
   set(GTASA_ARCH_COMPILE_OPTIONS)
@@ -390,8 +395,8 @@ if(GTASA_LIBRW_DIR AND GTASA_RWVK_DIR AND GTASA_LIBRW_REGISTRY)
   set(use_rwvk ON)
   # The game's RenderWare structures take librw's layout (librw/native_layout.cpp).
   target_compile_definitions(gtasa_port_flags INTERFACE GTASA_LIBRW_NATIVE)
-  if(NOT VULKAN_FOUND OR NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT EXISTS "${GTASA_RWVK_DIR}/src/vulkan/vkborrow.h")
-    message(FATAL_ERROR "GTASA_RWVK_DIR needs Linux, Vulkan and the fork's host interface")
+  if(NOT VULKAN_FOUND OR NOT CMAKE_SYSTEM_NAME MATCHES "^(Linux|Windows)$" OR NOT EXISTS "${GTASA_RWVK_DIR}/src/vulkan/vkborrow.h")
+    message(FATAL_ERROR "GTASA_RWVK_DIR needs Linux or Windows, Vulkan and the fork's host interface")
   endif()
 endif()
 if(GL_BACKEND_FOUND OR METAL_FOUND)
@@ -571,6 +576,15 @@ if(NOT VORBISFILE_FOUND)
   # no (i386) libvorbisfile: PC's Vorbis streams open as failed until it's there (docs/linux-port.md#dependencies)
   list(APPEND PLATFORM_SOURCES stubs/vorbis_null.c)
 endif()
+if(WIN32)
+  # what is Linux' own there: the reports, Discord's socket
+  list(REMOVE_ITEM PLATFORM_SOURCES platform/diagnostics.cpp platform/hang_watchdog.cpp platform/crash_report.cpp
+       platform/crash_notice.cpp platform/discord_presence.cpp)
+  list(REMOVE_ITEM PLATFORM_GAME_SOURCES platform/discord_presence.cpp)
+  set(MINGW_DIR ${ROOT}/port/mingw)
+  list(APPEND PLATFORM_SOURCES platform/hang_watchdog.cpp ${MINGW_DIR}/diagnostics.cpp ${MINGW_DIR}/discord_null.cpp)
+  list(APPEND PLATFORM_GAME_SOURCES ${MINGW_DIR}/discord_null.cpp)
+endif()
 add_library(gtasa_platform OBJECT ${PLATFORM_SOURCES})
 # the build's git description for the crash and hang reports (#5619): the tag, the commits since and the commit, at the
 # configure (a build folder that's built again without one keeps its first)
@@ -581,6 +595,11 @@ if(NOT GTASA_PORT_BUILD_ID)
 endif()
 set_property(SOURCE platform/crash_report.cpp APPEND PROPERTY COMPILE_DEFINITIONS
              GTASA_PORT_BUILD_ID="${GTASA_PORT_BUILD_ID}")
+if(WIN32)
+  # with the real windows.h, so without the port's flags
+  add_library(gtasa_mingw OBJECT ${MINGW_DIR}/posix.cpp ${MINGW_DIR}/crash_report.cpp)
+  target_compile_definitions(gtasa_mingw PRIVATE GTASA_PORT_BUILD_ID="${GTASA_PORT_BUILD_ID}")
+endif()
 target_link_libraries(gtasa_platform PRIVATE gtasa_port_flags gtasa_glad)
 target_include_directories(gtasa_platform PRIVATE ${ROOT}/src/Game ${ROOT}/src/RenderWare)
 foreach(source ${PLATFORM_GAME_SOURCES})
@@ -658,6 +677,10 @@ set(GTASAMF_EMBED_ONLY ON CACHE BOOL "" FORCE)
 set(GTASAMF_EMBED_COMPILE_OPTIONS ${GTASA_ARCH_OPTIONS} ${GTASA_ARCH_COMPILE_OPTIONS})
 add_subdirectory(${ROOT}/thirdparty/gtasamf ${CMAKE_CURRENT_BINARY_DIR}/gtasamf)
 target_link_libraries(gta_sa PRIVATE gtasamf_embed)
+if(WIN32)
+  # its Windows backend is written for MSVC
+  target_compile_options(gtasamf_embed_core PRIVATE -fms-extensions "SHELL:-include ${ROOT}/port/mingw/seh.h")
+endif()
 execute_process(COMMAND git rev-parse --short=12 HEAD WORKING_DIRECTORY ${ROOT}
                 OUTPUT_VARIABLE GTASA_REVISION OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
 if(NOT GTASA_REVISION)
@@ -669,6 +692,10 @@ message(STATUS "gtasamf: ${GTASAMF_REVISION} (thirdparty/gtasamf), embedded")
 set_property(SOURCE platform/osw_linux.cpp APPEND PROPERTY COMPILE_DEFINITIONS
              GTASA_VERSION="${GTASA_PORT_BUILD_ID}" GTASA_REVISION="${GTASA_REVISION}")
 set_property(SOURCE platform/osw_linux.cpp APPEND PROPERTY INCLUDE_DIRECTORIES ${ROOT}/thirdparty/gtasamf/include)
+if(WIN32)
+  target_sources(gta_sa PRIVATE $<TARGET_OBJECTS:gtasa_mingw>)
+  target_link_options(gta_sa PRIVATE -mwindows)  # no console: what it prints goes where play.exe says
+endif()
 # dl: diagnostics.cpp opens the GL, EGL and Vulkan libraries it reports on (#4745); rq/vulkan opens shaderc and the
 # movies and user tracks open FFmpeg (#5663)
 target_link_libraries(gta_sa PRIVATE gtasa_port_flags gtasa_glad pthread m ${CMAKE_DL_LIBS})
@@ -680,12 +707,21 @@ if(APPLE)
 endif()
 # the exe's symbols file next to it, gta_sa.symbols.txt, from its own symbol table (#4750): `address name` lines at
 # the link's base, for a modding framework or a debugger. A failure fails the build, saying why
-if(NOT APPLE)
+if(NOT APPLE AND NOT WIN32)
   add_custom_command(TARGET gta_sa POST_BUILD
     COMMAND ${Python3_EXECUTABLE} ${ROOT}/tools/linksymbols.py $<TARGET_FILE:gta_sa>
     VERBATIM)
 endif()
 if(SDL2_FOUND)
+  if(WIN32) # without SDL's own main
+    foreach(property INTERFACE_COMPILE_OPTIONS INTERFACE_COMPILE_DEFINITIONS INTERFACE_LINK_LIBRARIES)
+      get_target_property(values PkgConfig::SDL2 ${property})
+      if(values)
+        list(FILTER values EXCLUDE REGEX "main")
+        set_target_properties(PkgConfig::SDL2 PROPERTIES ${property} "${values}")
+      endif()
+    endforeach()
+  endif()
   target_link_libraries(gta_sa PRIVATE PkgConfig::SDL2)
 endif()
 if(VULKAN_FOUND)
@@ -754,7 +790,7 @@ if(GTASA_LIBRW_DIR)
       set_source_files_properties(${native_sources} PROPERTIES INCLUDE_DIRECTORIES "${GTASA_RWVK_DIR}"
                                   COMPILE_DEFINITIONS RW_NULL COMPILE_OPTIONS "-std=gnu++11;-fvisibility=hidden")
       add_library(gtasa_registry OBJECT ${native_sources} librw/game_records.c librw/dxt.c)
-      if(NOT GTASA_PORT_SANITIZE) # Its runtime is in the executable.
+      if(NOT GTASA_PORT_SANITIZE AND NOT WIN32) # Its runtime is in the executable.
         target_link_options(gtasa_librw_ui PRIVATE -Wl,-z,defs)
       endif()
       target_sources(gtasa_platform PRIVATE librw/game_plugins.cpp)
@@ -835,6 +871,9 @@ if(use_rwvk)
   set_property(SOURCE stubs/render_null.cpp ${ROOT}/src/Game/RwStuff/TxdLoad.cpp APPEND PROPERTY
                COMPILE_DEFINITIONS GTASA_RWVK_STATES)
   target_include_directories(gtasa_renderer PRIVATE "${GTASA_RWVK_DIR}/src/vulkan")
+  if(WIN32) # no system folder that has them
+    target_include_directories(gtasa_renderer SYSTEM PRIVATE ${VULKAN_INCLUDE_DIRS})
+  endif()
   option(GTASA_LIBRW_HANDOFF_PROBE "Diagnostic executable only: exercise Vulkan worker-to-sync handoff" OFF)
   if(GTASA_LIBRW_HANDOFF_PROBE)
     target_sources(gtasa_renderer PRIVATE tests/librw_clip.cpp tests/librw_handoff.cpp)
