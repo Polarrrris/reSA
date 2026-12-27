@@ -38,7 +38,7 @@ enum : uint32_t {
     SKY_MIPMAP = 0x110, SKIN = 0x116, MESHES = 0x50e, NATIVE = 0x510, PS2_134 = 0x134, NIGHT_COLOURS = 0x253f2f9,
     PIPELINE = 0x253f2f3
 };
-constexpr uint32_t VERSION = 0x1803ffff, PS2_PLATFORM = 4, PS2_PIPES = 0x131, SKIN_RIGHTS = 1, PC_BUILDING = 0x53f2009c;
+constexpr uint32_t VERSION = 0x1803ffff, PS2_PLATFORM = 4, PS2_PIPES = 0x131, SKIN_RIGHTS = 1, PC_BUILDING = 0x53f2009c, PC_CAR = 0x53f2009a;
 enum : uint32_t { STRIP = 1, TEXTURED = 4, PRELIT = 8, NORMALS = 16, LIGHT = 32, TEXTURED2 = 128, NATIVE_FLAG = 0x01000000 };
 
 struct Error : std::runtime_error { using std::runtime_error::runtime_error; };
@@ -540,6 +540,8 @@ void geometry(Out &out, const Chunk &c)
     out.end(at);
 }
 
+bool cutscenes = false; // models/cutscene.img is being made
+
 void atomic(Out &out, const Chunk &c)
 {
     const size_t at = out.begin(ATOMIC, c.version);
@@ -551,6 +553,13 @@ void atomic(Out &out, const Chunk &c)
             if (x.body.u32(4) == 0x53f20080 || x.body.u32(4) == 0x53f20082) { // A building's, or it's lit as an object
                 const size_t r = out.begin(PIPELINE);
                 out.put(uint32_t(PC_BUILDING));
+                out.end(r);
+            }
+            // A vehicle's or a part's for one, and in cutscenes also RenderWare's own with a reflection. PC's files have
+            // this mark for parts and for cutscenes' vehicles; the others the game sets up itself
+            if (x.body.u32(4) == 0x53f20084 || (cutscenes && (x.body.u32(4) == 0x1100d || x.body.u32(4) == 0x1100e))) {
+                const size_t r = out.begin(PIPELINE);
+                out.put(uint32_t(PC_CAR));
                 out.end(r);
             }
             if (x.body.u32(4) != 0x53f20088) continue;
@@ -1190,6 +1199,7 @@ void run(const fs::path &image, const fs::path &out)
     sounds(disc, out);
     for (const char *name : {"gta3", "gta_int", "player", "cutscene"}) {
         printf("%s.img\n", name);
+        cutscenes = !strcmp(name, "cutscene");
         archive(disc, std::string("models/") + name + ".img", out / "models" / (std::string(name) + ".img"));
     }
 }

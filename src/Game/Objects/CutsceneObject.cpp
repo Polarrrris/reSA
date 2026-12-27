@@ -68,6 +68,22 @@ static void FixCutsceneVehiclePipe(int32 index, RpClump *pClump)
     }
 
     CClumpModelInfo *pClumpMI = (CClumpModelInfo *)CModelInfo::GetModelInfo(index);
+#ifdef PLATFORM_LINUX
+    // PC's files mark these vehicles as cars themselves (a pipeline ID of CUSTOM_CAR_ENVMAP_PIPE_ID in their atomics).
+    // Files that ps2import made from the PlayStation 2's disc before 2026-12-28 have no mark: RenderWare's own pipeline
+    // added the whole reflection, and the opening's taxi was white
+    static char *DiscCsVehicles[] = {"csbobcat92",   "csburrito92", "csglendale92", "cslegend566",  "csmonster",
+                                     "csremington92", "cssabre92",  "cssadler",     "cssavanna",    "cssecurica92",
+                                     "cstaxi92",     "cswashington", "cszr350"};
+    for (uint32 i = 0; i < sizeof(DiscCsVehicles) / sizeof(*DiscCsVehicles); i++)
+    {
+        if (pClumpMI->GetHashKey() == CKeyGen::GetUppercaseKey(DiscCsVehicles[i]))
+        {
+            RpClumpForAllAtomics(pClump, ForceVehiclePipeOnAtomicCB, NULL);
+            return;
+        }
+    }
+#endif
     for (int32 i = 0; i < NUM_WANTED_CS_VEHICLES; i++)
     {
         if (pClumpMI->GetHashKey() == WantedCsVehiclesHashTab[i])
