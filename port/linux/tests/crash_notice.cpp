@@ -137,7 +137,7 @@ int main()
     Check(askedText.find("~/.local/share/gtasa-pc/crash-20261210-231500.txt") != std::string::npos,
           "the box names the report, with the home folder as ~");
     Check(askedText.find(root) == std::string::npos, "the home folder's path isn't in it");
-    Check(askedText.find("issues/new?template=crash_report.md") != std::string::npos, "it says where to send it");
+    Check(askedText.find("https://github.com/Polarrrris/reSA/issues/new\n") != std::string::npos, "it says where to send it");
     Check(askedText.find("more new report") == std::string::npos, "one report: no count");
     Check(Shown() == "crash-20261210-231500.txt", "CrashReportShown is the report");
     Check(access(opened.c_str(), F_OK) != 0, "OK opens nothing");
