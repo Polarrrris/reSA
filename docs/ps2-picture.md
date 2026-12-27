@@ -80,7 +80,8 @@ the code and VU programs in the disc's executable. The console's are the numbers
 | what | the console, and here |
 |---|---|
 | Every model | whole numbers, 128 is a colour's 1.0 (so up to twice the texture), colour and fog linear on the screen, always blended |
-| Alpha test | 64 of 128, half the material's for a faded one, and only the depth depends on it |
+| Alpha test | 64 of 128, half the material's for a faded one, and only the depth depends on it: what writes no depth, as a headlight's beam, has none |
+| Back faces | left out, as on PC, but for vehicles, the models whose `.ide` flag says so, and the grass |
 | Colour filter, glow, heat haze | the console's passes over the finished 640x448 scene; the haze is 120 squares of 50 pixels |
 | 16-bit colours | dithered once, as the picture is copied to the screen |
 | Draw distance | `ms_lodDistScale` 1.0, PC has 1.2 (`PS2DrawDistance`) |
@@ -88,7 +89,7 @@ the code and VU programs in the disc's executable. The console's are the numbers
 | Vehicles | the environment and the light's reflection in passes of their own over the paint |
 | Shadows | dark spots under people and vehicles; no stencil shadows and none drawn in real time |
 | Sky | stars, low clouds and rainbow at 127 of 255; low clouds past the view distance are cut, which is most of them in Los Santos |
-| Grass | faded by the square of its distance between 5 and 78 m, the weather's ambient added, an intensity for each plant, the opaque part leaves its depth |
+| Grass | faded by the square of its distance between 5 and 78 m, the weather's ambient added, an intensity for each plant, the opaque part leaves its depth, both sides drawn |
 
 PC's grass also has a fault: a triangle's random seed is a number below 1 that is made an integer, 0, so every patch has
 its plants in the same places. The console's starts from all of the seed's bits. Here, too, in the PS2 picture.

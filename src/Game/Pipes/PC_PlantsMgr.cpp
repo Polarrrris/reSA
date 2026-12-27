@@ -245,7 +245,12 @@ void CPlantMgr::Render()
     if (g_fx.GetFxQuality() == FX_QUALITY_LOW)
         return;
 
-    // the console's grass leaves its depth where it is opaque, which it only is near the camera
+    // the console's grass leaves its depth where it is opaque, which it only is near the camera, and is drawn
+    // from both sides: PC drops the blades that face away
+    void *savedCullMode;
+    RwRenderStateGet(rwRENDERSTATECULLMODE, &savedCullMode);
+    if (CPs2Picture::IsDrawing())
+        RwRenderStateSet(rwRENDERSTATECULLMODE, (void *)rwCULLMODECULLNONE);
     RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)CPs2Picture::IsDrawing());
     RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)TRUE);
     RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)TRUE);
@@ -337,6 +342,7 @@ void CPlantMgr::Render()
         CGrassRenderer::FlushTriPlantBuffer();
     }
 
+    RwRenderStateSet(rwRENDERSTATECULLMODE, savedCullMode);
     RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)TRUE);
     RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)TRUE);
     RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTION, (void *)rwALPHATESTFUNCTIONGREATEREQUAL);
