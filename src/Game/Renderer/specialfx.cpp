@@ -1746,6 +1746,17 @@ void C3dMarkers::Shutdown()
     }
 }
 
+void C3dMarker::HangOver(const CVector &vecTarget, float fDelay)
+{
+    // as C3dMarkers::PlaceMarker does it, with the bob's angle C3dMarkers::Update had then
+    const bool bRoof = m_roofHeight < MARKER3D_NO_ROOF_HEIGHT;
+    const float fAngle = C3dMarkers::m_angleDiamond - 5.0f * TIMER_STEPS_PER_SECOND * fDelay;
+    m_mat.tx = vecTarget.x;
+    m_mat.ty = vecTarget.y;
+    m_mat.tz = bRoof ? m_roofHeight - ((RpAtomic *)m_pRwObject)->boundingSphere.radius * 0.1f : vecTarget.z;
+    m_mat.tz += (bRoof ? 0.15f : 0.3f) * CMaths::Sin(DEGTORAD(fAngle));
+}
+
 void C3dMarkers::Update()
 {
     m_angleDiamond += 5.0f * CTimer::GetTimeStep();

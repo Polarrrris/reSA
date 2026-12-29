@@ -251,6 +251,9 @@ public:
     void UpdateZCoordinate(CVector vecTempPlayerPos, float fSize);
     void SetZCoordinateIfNotUpToDate(float NewZ);
     bool IsZCoordinateUpToDate();
+    // New (not PC's), for the pictures between the steps: the cone of a blip over its target (without the bob), fDelay
+    // seconds before the last step
+    void HangOver(const CVector &vecTarget, float fDelay);
 };
 
 class C3dMarkers

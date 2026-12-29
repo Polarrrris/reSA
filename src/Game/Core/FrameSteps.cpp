@@ -8,12 +8,13 @@
 #include "Camera.h"
 #include "Physical.h"
 #include "Renderer.h"
+#include "RotationBetween.h"
 #include "Timer.h"
 #include "ropes.h"
 #include "../Animation/CutsceneMgr.h"
 #include "../Control/pickups.h"
 #include "../FrontEnd/Frontend.h"
-#include "../Maths/Quaternion.h"
+#include "../FrontEnd/Radar.h"
 #include "../ModelInfo/VehicleModelInfo.h"
 #include "../Objects/BreakObject.h"
 #include "../Peds/Ped.h"
@@ -109,21 +110,11 @@ static void WritePlace(CMatrix *pMat, const Place &place)
 
 static bool SamePlace(const Place &a, const Place &b) { return memcmp(&a, &b, sizeof(Place)) == 0; }
 
-static bool IsRotation(const Place &place)
-{
-    for (int32 i = 0; i < 3; i++)
-    {
-        if (fabsf(place.axis[i].MagnitudeSqr() - 1.0f) > 0.01f)
-            return false;
-    }
-    return DotProduct(CrossProduct(place.axis[0], place.axis[1]), place.axis[2]) > 0.98f;
-}
-
 static CVector Between(const CVector &from, const CVector &to, float alpha) { return from + (to - from) * alpha; }
 
 // The place between two: each axis goes straight from one to the other and keeps its length, which for the turns of a
 // step (up to 60 degrees) is the rotation between them, and takes scales and mirrored matrices too. A wheel's bigger
-// turns go through quaternions, the shorter way round
+// turns go through quaternions, the shorter way round (RotationBetween.h)
 static void PlaceBetween(Place *pResult, const Place &from, const Place &to, float alpha)
 {
     pResult->pos = Between(from.pos, to.pos, alpha);
@@ -145,21 +136,17 @@ static void PlaceBetween(Place *pResult, const Place &from, const Place &to, flo
     if (!bBigTurn)
         return;
 
-    if (IsRotation(from) && IsRotation(to))
+    float turn[2][3][3], result[3][3];
+    for (int32 i = 0; i < 3; i++)
     {
-        RwMatrix matrix;
-        memset(&matrix, 0, sizeof(matrix));
-        CQuaternion quatFrom, quatTo, quat;
-        WritePlace(&matrix, from);
-        quatFrom.Set(matrix);
-        WritePlace(&matrix, to);
-        quatTo.Set(matrix);
-        quat.Slerp(quatFrom, quatTo, alpha);
-        quat.Normalise();
-        quat.Get(&matrix);
-        pResult->axis[0] = matrix.right;
-        pResult->axis[1] = matrix.up;
-        pResult->axis[2] = matrix.at;
+        const CVector &a = from.axis[i], &b = to.axis[i];
+        turn[0][i][0] = a.x, turn[0][i][1] = a.y, turn[0][i][2] = a.z;
+        turn[1][i][0] = b.x, turn[1][i][1] = b.y, turn[1][i][2] = b.z;
+    }
+    if (RotationBetween::Mix(result, turn[0], turn[1], alpha))
+    {
+        for (int32 i = 0; i < 3; i++)
+            pResult->axis[i] = CVector(result[i][0], result[i][1], result[i][2]);
         return;
     }
     for (int32 i = 0; i < 3; i++)
@@ -549,6 +536,9 @@ static void AddStoredPoints(StoredPoints &stored, const StoredPoints &before, bo
 }
 
 
+static u_native gArrowKeys[MAX_NUM_3DMARKERS];  // 0: not the arrow of a blip
+static CVector gArrowPlaces[MAX_NUM_3DMARKERS];
+
 static void AddEffects(bool bCut)
 {
     gPoint = 0;
@@ -557,10 +547,17 @@ static void AddEffects(bool bCut)
     for (int32 i = 0; i < MAX_NUM_CORONAS; i++)
         AddPoint(&CCoronas::aCoronas[i].Coordinates, CCoronas::aCoronas[i].Identifier, JUMP_DIST);
 
+    // the arrow over a target hangs over the target's place in the picture: its own place is from when it was last
+    // drawn, some part of a step before
     for (int32 i = 0; i < MAX_NUM_3DMARKERS; i++)
     {
         C3dMarker &marker = C3dMarkers::m_aMarkerArray[i];
-        AddPointsOfMatrix(marker.m_mat, marker.m_bIsActive ? marker.m_nIdentifier : 0, JUMP_DIST);
+        const u_native key = marker.m_bIsActive ? marker.m_nIdentifier : 0;
+        const bool bArrow =
+            key != 0 && marker.m_nType == MARKER3D_CONE && CRadar::GetArrowPlace(key, &gArrowPlaces[i]);
+        gArrowKeys[i] = bArrow ? key : 0;
+        AddPoint(&gArrowPlaces[i], gArrowKeys[i], JUMP_DIST);
+        AddPointsOfMatrix(marker.m_mat, bArrow ? 0 : key, JUMP_DIST);
     }
 
     for (int32 i = 0; i < MAX_NUM_MOTIONBLUR_STREAKS; i++)
@@ -658,6 +655,13 @@ static void MoveEffects(float alpha)
         PointRecord &point = gPoints.items[i];
         if (point.bMoved)
             *point.pPoint = Between(point.from, point.to, alpha);
+    }
+    for (int32 i = 0; i < MAX_NUM_3DMARKERS; i++)
+    {
+        // drawing the step's other pictures may have given the marker away
+        C3dMarker &marker = C3dMarkers::m_aMarkerArray[i];
+        if (gArrowKeys[i] != 0 && marker.m_nIdentifier == gArrowKeys[i] && marker.m_nType == MARKER3D_CONE)
+            marker.HangOver(gArrowPlaces[i], CFrameSteps::GetPictureDelay());
     }
     for (int32 s = 0; s < NUM_STORED; s++)
     {

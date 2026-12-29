@@ -36,7 +36,8 @@ they're faster again (30 ms, so it doesn't change to and fro) it glides back.
 | the camera | its matrix and field of view, except over a cut |
 | particles | moved back along their velocity to the picture's time |
 | shadows, bright lights, point lights stored each step | they follow the entity that stored them |
-| coronas, 3D markers, streaks, the crosshair, search lights, birds, ropes, water cannons, glass, broken pieces | the points or the matrix they're drawn from |
+| the arrows over blips' targets | over the target's place, with the bob of the picture's time |
+| coronas, other 3D markers, streaks, the crosshair, search lights, birds, ropes, water cannons, glass, broken pieces | the points or the matrix they're drawn from |
 | the clock (`CTimer`) | the picture's time, so water, clouds and texture animations that follow the clock are smooth too |
 
 Something that appeared in the last step, or moved too far for one, is drawn where the step has it.
@@ -51,5 +52,6 @@ change the game's state by the frame: ask `CFrameSteps::IsRepeat()`.
 
 ## Tests
 
-`port/linux/tests/user_settings.cpp` checks the setting and the conversion of an old `sa.ini`. A test pad file's
+`port/linux/tests/rotation_between.cpp` checks the turn between two steps' matrices. `port/linux/tests/user_settings.cpp`
+checks the setting and the conversion of an old `sa.ini`. A test pad file's
 `screenshots <n> <file-%d.ppm>` writes the next n pictures one after the other, to compare neighbours.

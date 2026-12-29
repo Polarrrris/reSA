@@ -344,6 +344,7 @@ public:
     static void StreamRadarSections(const CVector &posn);
     static void RemoveRadarSections();
     static void Draw3dMarkers();
+    static bool GetArrowPlace(u_native nIdentifier, CVector *pPos, float *pSize = NULL);
     static void InitFrontEndMap();
     static void CalculateCachedSinCos();
     static void ShowRadarTrace(float fXPos, float fYPos, UInt32 Size, UInt8 R, UInt8 G, UInt8 B, UInt8 A);

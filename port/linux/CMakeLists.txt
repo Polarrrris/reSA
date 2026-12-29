@@ -987,6 +987,12 @@ target_link_libraries(timer_helpers_test PRIVATE gtasa_port_flags)
 target_include_directories(timer_helpers_test PRIVATE ${ROOT}/src/Game)
 add_test(NAME timer_helpers COMMAND timer_helpers_test)
 
+# The turn between two steps' matrices, for the pictures between them (docs/frame-steps.md)
+add_executable(rotation_between_test tests/rotation_between.cpp)
+target_link_libraries(rotation_between_test PRIVATE gtasa_port_flags)
+target_include_directories(rotation_between_test PRIVATE ${ROOT}/src/Game)
+add_test(NAME rotation_between COMMAND rotation_between_test)
+
 # The skin pipeline's reinstance (#4848): skinmbr.cpp as it is, its calls stubbed in the test, which locks an instanced
 # 4-weight skinned geometry and checks the array drawn after the reinstance holds the same vertex bytes
 if(TARGET gtasa_renderer AND GL_BACKEND_FOUND AND NOT TARGET gtasa_registry)

@@ -1610,9 +1610,6 @@ void CRadar::SetMapCentreToPlayerCoords()
 
 void CRadar::Draw3dMarkers()
 {
-    CEntity *pEntity;
-    int32 ActualPickupIndex;
-
     for (int32 nTrace = 0; nTrace < NUM_RADAR_TRACES; nTrace++)
     {
         if (ms_RadarTrace[nTrace].bTrackingBlip)
@@ -1648,90 +1645,97 @@ void CRadar::Draw3dMarkers()
             case BLIPTYPE_AIRSTRIP:
                 break;
             case BLIPTYPE_CAR:
-            {
-                CVehicle *pVehicle = CPools::GetVehiclePool().GetAt(ms_RadarTrace[nTrace].PoolIndex);
-                if (ms_RadarTrace[nTrace].nBlipDisplayFlag == BLIPDISPLAY_BOTH ||
-                    ms_RadarTrace[nTrace].nBlipDisplayFlag == BLIPDISPLAY_MARKERONLY)
-                {
-                    float fArrowSize = 2.0f;
-                    float fVehicleTop = pVehicle->GetColModel().GetBoundBoxMax().z;
-                    CVector vecPos = pVehicle->GetPosition();
-                    // the original multiplies in each arm and adds the result straight in, where Android scales
-                    // fVehicleTop first (libGTASA's select row 1646:12 is an if's condition; its braces are undetermined)
-                    if (pVehicle->GetModelIndex() == MODEL_NEVADA)
-                        vecPos.z += fVehicleTop * 0.6f + fArrowSize;
-                    else
-                        vecPos.z += fVehicleTop * 1.2f + fArrowSize;
-                    C3dMarkers::PlaceMarkerCone(nTrace | (ms_RadarTrace[nTrace].ReferenceIndex << BLIP_REFERENCE_SHIFT),
-                                                vecPos, fArrowSize, BlipColour >> 24, BlipColour >> 16, BlipColour >> 8,
-                                                255, BLIP_MARKER_CONE_PERIOD, BLIP_MARKER_PULSE_FRACTION,
-                                                BLIP_MARKER_CONE_ROTATE_RATE, true);
-                }
-                break;
-            }
             case BLIPTYPE_CHAR:
-            {
-                CPed *pPed = CPools::GetPedPool().GetAt(ms_RadarTrace[nTrace].PoolIndex);
-                if (pPed)
-                {
-                    if (pPed->m_nPedFlags.bInVehicle)
-                        pEntity = pPed->m_pMyVehicle;
-                    else
-                        pEntity = pPed;
-                }
-                else
-                    pEntity = NULL;
-                if (ms_RadarTrace[nTrace].nBlipDisplayFlag == BLIPDISPLAY_BOTH ||
-                    ms_RadarTrace[nTrace].nBlipDisplayFlag == BLIPDISPLAY_MARKERONLY)
-                {
-                    float fArrowSize = 1.2f;
-                    CVector vecPos = pEntity->GetPosition();
-                    vecPos.z += 2.7f;
-                    C3dMarkers::PlaceMarkerCone(nTrace | (ms_RadarTrace[nTrace].ReferenceIndex << BLIP_REFERENCE_SHIFT),
-                                                vecPos, fArrowSize, BlipColour >> 24, BlipColour >> 16, BlipColour >> 8,
-                                                255, BLIP_MARKER_CONE_PERIOD, BLIP_MARKER_PULSE_FRACTION,
-                                                BLIP_MARKER_CONE_ROTATE_RATE, true);
-                }
-                break;
-            }
             case BLIPTYPE_OBJECT:
             case BLIPTYPE_PICKUP:
                 if (ms_RadarTrace[nTrace].nBlipDisplayFlag == BLIPDISPLAY_BOTH ||
                     ms_RadarTrace[nTrace].nBlipDisplayFlag == BLIPDISPLAY_MARKERONLY)
                 {
-                    float fArrowSize = 0.8f;
-                    float fVehicleTop;
-                    CVector vecPos(0.0f, 0.0f, 0.0f);
-
-                    if (ms_RadarTrace[nTrace].BlipType == BLIPTYPE_OBJECT)
-                    {
-                        pEntity = CPools::GetObjectPool().GetAt(ms_RadarTrace[nTrace].PoolIndex);
-                        fVehicleTop = CModelInfo::GetColModel(pEntity->GetModelIndex()).GetBoundBoxMax().z;
-                        vecPos = pEntity->GetPosition();
-                    }
-                    else
-                    {
-                        fVehicleTop = 2.0f;  // Android sets it with the declaration, but the original stores it here
-                        ActualPickupIndex = CPickups::GetActualPickupIndex(ms_RadarTrace[nTrace].PoolIndex);
-                        if (ActualPickupIndex >= 0)
-                            vecPos = CPickups::aPickUps[ActualPickupIndex].GetCoors();
-                    }
-
-                    // the original has the whole sum in each arm, its constants folded to 1.8 and 1.6; Android adds 1.0 or 0.8
-                    // to fVehicleTop first
-                    if (CGame::currArea == AREA_MAIN_MAP && FindPlayerPed()->GetAreaCode() == AREA_MAIN_MAP)
-                        vecPos.z += fVehicleTop + 1.0f + fArrowSize;
-                    else
-                        vecPos.z += fVehicleTop + 0.8f + fArrowSize;
-                    C3dMarkers::PlaceMarkerCone(nTrace | (ms_RadarTrace[nTrace].ReferenceIndex << BLIP_REFERENCE_SHIFT),
-                                                vecPos, fArrowSize, BlipColour >> 24, BlipColour >> 16, BlipColour >> 8,
-                                                255, BLIP_MARKER_CONE_PERIOD, BLIP_MARKER_PULSE_FRACTION,
-                                                BLIP_MARKER_CONE_ROTATE_RATE, true);
+                    const u_native nIdentifier =
+                        nTrace | (ms_RadarTrace[nTrace].ReferenceIndex << BLIP_REFERENCE_SHIFT);
+                    CVector vecPos;
+                    float fArrowSize;
+                    if (GetArrowPlace(nIdentifier, &vecPos, &fArrowSize))
+                        C3dMarkers::PlaceMarkerCone(nIdentifier, vecPos, fArrowSize, BlipColour >> 24,
+                                                    BlipColour >> 16, BlipColour >> 8, 255, BLIP_MARKER_CONE_PERIOD,
+                                                    BLIP_MARKER_PULSE_FRACTION, BLIP_MARKER_CONE_ROTATE_RATE, true);
                 }
                 break;
             }
         }
     }
+}
+
+// Where the arrow of a blip's marker is, without its bob, and its size. False when the marker isn't the arrow of a blip
+// on something, or that is gone. Draw3dMarkers' own code in PC; apart here for CFrameSteps, whose pictures between the
+// steps need it too
+bool CRadar::GetArrowPlace(u_native nIdentifier, CVector *pPos, float *pSize)
+{
+    const int32 nTrace = (int32)(nIdentifier & ((1 << BLIP_REFERENCE_SHIFT) - 1));
+    if (nTrace >= NUM_RADAR_TRACES || !ms_RadarTrace[nTrace].bTrackingBlip ||
+        nIdentifier != (u_native)(nTrace | (ms_RadarTrace[nTrace].ReferenceIndex << BLIP_REFERENCE_SHIFT)))
+        return false;
+
+    const int32 PoolIndex = ms_RadarTrace[nTrace].PoolIndex;
+    CVector vecPos(0.0f, 0.0f, 0.0f);
+    float fArrowSize;
+    switch (ms_RadarTrace[nTrace].BlipType)
+    {
+    case BLIPTYPE_CAR:
+    {
+        CVehicle *pVehicle = CPools::GetVehiclePool().GetAt(PoolIndex);
+        if (!pVehicle)
+            return false;
+        fArrowSize = 2.0f;
+        vecPos = pVehicle->GetPosition();
+        vecPos.z += pVehicle->GetColModel().GetBoundBoxMax().z *
+                        (pVehicle->GetModelIndex() == MODEL_NEVADA ? 0.6f : 1.2f) +
+                    fArrowSize;
+        break;
+    }
+    case BLIPTYPE_CHAR:
+    {
+        CPed *pPed = CPools::GetPedPool().GetAt(PoolIndex);
+        CEntity *pEntity = pPed && pPed->m_nPedFlags.bInVehicle ? (CEntity *)pPed->m_pMyVehicle : pPed;
+        if (!pEntity)
+            return false;
+        fArrowSize = 1.2f;
+        vecPos = pEntity->GetPosition();
+        vecPos.z += 2.7f;
+        break;
+    }
+    case BLIPTYPE_OBJECT:
+    case BLIPTYPE_PICKUP:
+    {
+        fArrowSize = 0.8f;
+        float fTop = 2.0f;
+        if (ms_RadarTrace[nTrace].BlipType == BLIPTYPE_OBJECT)
+        {
+            CEntity *pEntity = CPools::GetObjectPool().GetAt(PoolIndex);
+            if (!pEntity)
+                return false;
+            fTop = CModelInfo::GetColModel(pEntity->GetModelIndex()).GetBoundBoxMax().z;
+            vecPos = pEntity->GetPosition();
+        }
+        else
+        {
+            const int32 ActualPickupIndex = CPickups::GetActualPickupIndex(PoolIndex);
+            if (ActualPickupIndex >= 0)
+                vecPos = CPickups::aPickUps[ActualPickupIndex].GetCoors();
+        }
+        if (CGame::currArea == AREA_MAIN_MAP && FindPlayerPed()->GetAreaCode() == AREA_MAIN_MAP)
+            vecPos.z += fTop + 1.0f + fArrowSize;
+        else
+            vecPos.z += fTop + 0.8f + fArrowSize;
+        break;
+    }
+    default:
+        return false;
+    }
+    *pPos = vecPos;
+    if (pSize)
+        *pSize = fArrowSize;
+    return true;
 }
 
 void CRadar::SetRadarMarkerState(int32 ActualIndex, Bool8 NewState)
