@@ -8,4 +8,4 @@ Needs a 64-bit PC with a Vulkan 1.3 driver, and Windows 10 or 11, or Linux with 
 
 For the R36S and other handhelds with PortMaster, see [reSA-PortMaster](https://github.com/Polarrrris/reSA-PortMaster).
 
-Built by GitHub from the source of this tag.
+Built from the source of this tag with `package/build.sh`.
