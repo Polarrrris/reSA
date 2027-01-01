@@ -1,3 +1,8 @@
+New since v1.0-test1, both reported by ZLau92 and only to be seen above 30 pictures per second:
+
+- The front wheel on the driver's side no longer wobbles while steering ([#2](https://github.com/Polarrrris/reSA/issues/2))
+- The arrows over people and cars follow them smoothly, and bob smoothly ([#3](https://github.com/Polarrrris/reSA/issues/3))
+
 GTA: San Andreas for Windows, Linux and the Steam Deck, ready to play. You need your own copy of the game: the image (`.iso` or `.chd`) of your American PlayStation 2 disc (SLUS-20946, version 3.00), or the files of the PC version 1.0, not the Definitive Edition. No game data is included.
 
 1. Unpack the `windows` or the `linux` package.
